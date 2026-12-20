@@ -8,7 +8,7 @@ import java.util.Locale;
 
 final class Optics {
     enum Control {
-        FOCUS("对焦距离"), BLADES("光圈叶片"), BOKEH("焦外光斑"), APERTURE("光圈"), ARC("镜内焦散"),
+        FOCUS("对焦模式"), BLADES("光圈叶片"), BOKEH("焦外光斑"), APERTURE("光圈"), ARC("镜内焦散"),
         DIFFUSER("镜前滤镜"), VIGNETTE("暗角"), FRINGE("色散"), FILTER("调色 LUT"), MIX("LUT 强度");
         final String title;
         Control(String title) { this.title = title; }
@@ -70,12 +70,11 @@ final class Optics {
             default -> throw new AssertionError(control);
         }
     }
-    private static final float[] DISTANCES = {0,.35f,.5f,.75f,1,1.5f,2,3,4,5,7,10,15,20,30,50,100,200,10000};
     private final Path directory = FabricLoader.getInstance().getConfigDir().resolve("one_mcoo_in_time/luts");
     private List<Path> files = List.of();
     private Path file;
     CubeLut lut;
-    int focus, blades=6, bokeh = 5, arc, vignette, fringe, mix = 10;
+    int blades=6, bokeh = 5, arc, vignette, fringe, mix = 10;
     private String filterName() {
         return switch(diffuser) { case 1 -> "黑柔"; case 2 -> "白柔"; case 3 -> "星光镜"; default -> "无"; };
     }
@@ -108,13 +107,12 @@ final class Optics {
                     .sorted().toList();
         }
     }
-    float distance() { return DISTANCES[focus]; }
     int spikes() { int n=diffractionBlades(); return n%2==0?n:2*n; }
-    String value(int index,float aperture) {
+    String value(int index,Viewfinder view) {
         return switch (Control.values()[index]) {
-            case FOCUS -> focus == 0 ? "AF-C" : distance() > 1000 ? "∞" : distance()+" m";
+            case FOCUS -> view.af.mode.label;
             case BLADES -> blades+" 片";
-            case APERTURE -> "F"+aperture;
+            case APERTURE -> "F"+view.aperture();
             case BOKEH -> bokeh*10+"%";
             case ARC -> arc*10+"%";
             case DIFFUSER -> filterName();
@@ -126,7 +124,6 @@ final class Optics {
     }
     void adjust(int index, int delta) throws IOException {
         switch (Control.values()[index]) {
-            case FOCUS -> focus = Math.floorMod(focus+delta,DISTANCES.length);
             case BLADES -> blades=4+Math.floorMod(blades-4+delta,6);
             case BOKEH -> bokeh = Math.floorMod(bokeh+delta,11);
             case ARC -> arc = Math.floorMod(arc+delta,11);

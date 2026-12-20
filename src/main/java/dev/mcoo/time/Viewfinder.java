@@ -23,10 +23,13 @@ public final class Viewfinder extends Screen {
     }
     private static final int[] LENSES = {14,18,24,28,35,50,70,85,105,135,200,300,400,600};
     private static final float[] STOPS = {0,1.2f,1.8f,2.8f,4,5.6f,8,11,16,22};
-    private static final int[] SPEEDS = {15,30,60,125,250,500,1000,2000,4000,8000};
+    // Nominal third-stop shutter dial, ordered from 1 s to 1/8000 s.
+    private static final double[] SPEEDS = {1,1.25,1/.6,2,2.5,1/.3,4,5,6,8,10,13,15,20,25,30,40,50,60,80,
+            100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000};
+    private static final int DEFAULT_SPEED=java.util.Arrays.binarySearch(SPEEDS,250);
     private static final int[] TEMPS = {5600,6500,7500,3200,4000,4800};
     private static final String[] LOOKS = {"STD", "CHROME", "CINE", "MONO"};
-    private int lens = 1, stop = 4, speed = 4, sensitivity, white;
+    private int lens = 1, stop = 4, speed = DEFAULT_SPEED, sensitivity, white;
     boolean grid, manual, menu, help;
     int page;
     Optics optics = new Optics();
@@ -35,8 +38,11 @@ public final class Viewfinder extends Screen {
     final LightLayers layers=new LightLayers();
     private boolean middle;
     int thirds, look, display, selected, drive;
-    float focusX = .5f, focusY = .5f, bank;
-    long countdown, focusUntil, flashUntil, noticeUntil;
+    float bank;
+    Focus af=new Focus();
+    private boolean touching;
+    private float touchLeft,touchBottom;
+    long countdown, flashUntil, noticeUntil;
     String notice, previousStatus;
     final PhotoPass pass = new PhotoPass();
     final Histogram histogram = new Histogram();
@@ -74,7 +80,7 @@ public final class Viewfinder extends Screen {
         layers.close();
         Capture.closeCamera();
         countdown = playing = 0;
-        middle = false;
+        middle = touching = false;
         overlay.close(); histogram.close(); pass.close();
         super.removed();
     }
@@ -84,7 +90,7 @@ public final class Viewfinder extends Screen {
         if (stop!=0 && STOPS[stop]<kit.lens.open) while (STOPS[stop]<kit.lens.open) stop++;
         optics.blades=kit.body==CameraKit.Body.INSTANT?6:kit.lens.blades==0?6:kit.lens.blades;
         optics.profile(kit.lens,kit.body==CameraKit.Body.INSTANT);
-        focusX=focusY=.5f;
+        af.center();
         overlay.invalidate();
     }
     int mm() { return kit.body==CameraKit.Body.INSTANT?65:LENSES[lens]; }
@@ -94,6 +100,22 @@ public final class Viewfinder extends Screen {
         return kit.body==CameraKit.Body.INSTANT?62*Math.max(1,ratio):36*Math.max(1,ratio/1.5f);
     }
     double cropRatio() { return switch (kit.body) { case INSTANT -> 1; case FILM -> 1.5; default -> (double)width/height; }; }
+    boolean inFrame(float x,float y) {
+        double aspect=(double)width/height, ratio=cropRatio();
+        return Math.abs(x-.5)<=.5*Math.min(1,ratio/aspect) && Math.abs(y-.5)<=.5*Math.min(1,aspect/ratio);
+    }
+    private void touch(double mx,double my) {
+        float x=touchLeft+(float)(mx/width)/af.magnification();
+        float y=touchBottom+(1-(float)(my/height))/af.magnification();
+        if(!inFrame(x,y)) return;
+        af.touch(x,y);
+        overlay.invalidate();
+    }
+    public void focusFrame() { pass.focusPending=true; }
+    public void assist(net.irisshaders.iris.targets.RenderTargets targets) {
+        if(minecraft.gui.screen()==this && !menu && !equipment.open && !help && display!=3 && (af.peaking || af.zoom!=0))
+            pass.assist(this,targets);
+    }
     public void beginOptics() {
         Capture.releaseBase();
         layers.reset();
@@ -105,8 +127,15 @@ public final class Viewfinder extends Screen {
     int kelvin() { return TEMPS[white]; }
     private double apertureFactor() { return aperture() == 0 ? 1 : Math.pow(4 / aperture(), 2); }
     float meter() { return kit.meter==3?0:histogram.correction; }
-    int shutter() { return manual ? SPEEDS[speed] : Math.clamp(Math.round(250 * apertureFactor() * iso() / 100 / Math.pow(2,meter())), 1, 8000); }
-    float exposure() { return thirds / 3f + (float) (Math.log(250.0 / shutter() * apertureFactor() * iso() / 100) / Math.log(2)); }
+    private double referenceSpeed() { return 250 * apertureFactor() * iso() / 100; }
+    private int autoSpeed() {
+        double ideal=referenceSpeed()/Math.pow(2,meter()+thirds/3.0);
+        // Compare in stops: the boundary is the geometric mean, not the arithmetic mean.
+        for(int i=1;i<SPEEDS.length;i++) if(ideal*ideal<SPEEDS[i-1]*SPEEDS[i]) return i-1;
+        return SPEEDS.length-1;
+    }
+    double shutter() { return SPEEDS[manual?speed:autoSpeed()]; }
+    float exposure() { return (manual?thirds/3f:0) + (float)(Math.log(referenceSpeed()/shutter())/Math.log(2)); }
     public void preview(net.irisshaders.iris.targets.RenderTargets targets) {
         if (kit.meter!=3 || display==1) histogram.sample(this);
         pass.render(this, targets);
@@ -143,7 +172,7 @@ public final class Viewfinder extends Screen {
     String value(Setting s) {
         return switch (s) {
             case MODE -> manual ? "M" : "A";
-            case SHUTTER -> "1/" + shutter();
+            case SHUTTER -> shutter()<4 ? String.format(Locale.ROOT,"%.1f\"",1/shutter()) : "1/"+(int)shutter();
             case APERTURE -> String.format(Locale.ROOT, "F%.1f", aperture());
             case ISO -> Integer.toString(iso());
             case EV -> String.format(Locale.ROOT, "%+.1f", thirds / 3f);
@@ -155,6 +184,22 @@ public final class Viewfinder extends Screen {
         };
     }
     private void adjust(Setting s, int delta) {
+        if(menu && page==3) {
+            switch(s.ordinal()) {
+                case 0 -> af.cycle(delta);
+                case 1 -> af.cycleArea(delta);
+                case 2 -> af.cycleTarget(delta);
+                case 3 -> af.sensitivity=Math.clamp(af.sensitivity+delta,0,4);
+                case 4 -> af.motor=Math.floorMod(af.motor+delta,3);
+                case 5 -> af.ring(delta);
+                case 6 -> af.peaking=!af.peaking;
+                case 7 -> af.zoom=Math.floorMod(af.zoom+delta,3);
+                case 8 -> af.center();
+                case 9 -> { af.refocus(); menu=false; }
+            }
+            overlay.invalidate();
+            return;
+        }
         if (menu && page==2) {
             optics.adjustGlass(s.ordinal(),delta,kit);
             overlay.invalidate();
@@ -163,7 +208,8 @@ public final class Viewfinder extends Screen {
         if (menu && page==1) {
             try {
                 var control=Optics.Control.values()[s.ordinal()];
-                if (control==Optics.Control.APERTURE) adjustStop(delta);
+                if (control==Optics.Control.FOCUS) af.cycle(delta);
+                else if (control==Optics.Control.APERTURE) adjustStop(delta);
                 else if (control==Optics.Control.BLADES && (kit.lens!=CameraKit.Lens.FREE || kit.body==CameraKit.Body.INSTANT))
                     notify("叶片由镜头决定，切换自由变焦可自定义");
                 else optics.adjust(s.ordinal(),delta);
@@ -173,11 +219,7 @@ public final class Viewfinder extends Screen {
         }
         switch (s) {
             case MODE -> {
-                if (!manual) {
-                    int target = shutter();
-                    for (int i = 0; i < SPEEDS.length; i++)
-                        if (Math.abs(SPEEDS[i]-target) < Math.abs(SPEEDS[speed]-target)) speed = i;
-                }
+                if (!manual) { speed=autoSpeed(); thirds=0; }
                 manual = !manual;
             }
             case SHUTTER -> {
@@ -200,7 +242,7 @@ public final class Viewfinder extends Screen {
         do { stop=Math.floorMod(stop+delta,STOPS.length); } while(STOPS[stop]<kit.lens.open && delta!=0);
     }
     private void openMenu(int next) {
-        menu = true; page = next; selected = 0;
+        menu = true; page = next; selected = 0; touching=false;
         if (page==1) try { optics.scan(); }
         catch (java.io.IOException e) { notify("滤镜目录不可用"); }
         overlay.invalidate();
@@ -221,13 +263,15 @@ public final class Viewfinder extends Screen {
         if (help) return true;
         int hit = overlay.hit(this, x, y);
         int d = (int) Math.signum(dy);
-        if (menu || hit >= 0) {
+        if (hit==FinderDisplay.AF) af.cycle(d);
+        else if (menu || hit >= 0) {
             if (hit >= 0) selected = hit;
             adjust(Setting.values()[selected], d);
         } else if (middle) {
             playing = 0;
             rig = new Pose(rig.pan,rig.tilt,rig.roll,rig.x,rig.y,Math.clamp(rig.z-d*.25f,-6,6));
-        } else if (kit.body!=CameraKit.Body.INSTANT) {
+        } else if (af.manual() || af.mode==Focus.Mode.DMF) af.ring(dy);
+        else if (kit.body!=CameraKit.Body.INSTANT) {
             int next=Math.clamp(lens+d,0,LENSES.length-1);
             if (LENSES[next]>=kit.lens.min && LENSES[next]<=kit.lens.max) lens=next;
         }
@@ -240,7 +284,8 @@ public final class Viewfinder extends Screen {
         if (hit >= 0) {
             selected = hit;
             adjust(Setting.values()[selected], e.button() == GLFW_MOUSE_BUTTON_RIGHT ? -1 : 1);
-        } else if (hit == FinderDisplay.BAG) bag();
+        } else if (hit == FinderDisplay.AF) openMenu(3);
+        else if (hit == FinderDisplay.BAG) bag();
         else if (hit == FinderDisplay.LENS) openMenu(1);
         else if (hit == FinderDisplay.GLASS) openMenu(2);
         else if (hit == FinderDisplay.FN) openMenu(0);
@@ -249,21 +294,21 @@ public final class Viewfinder extends Screen {
         else if (hit == FinderDisplay.HELP) help = true;
         else if (e.button() == GLFW_MOUSE_BUTTON_MIDDLE) middle = true;
         else if (e.button() == GLFW_MOUSE_BUTTON_LEFT) {
-            focusX = (float)e.x()/width;
-            focusY = 1-(float)e.y()/height;
-            optics.focus = 0;
-            if (stop == 0) { stop = 3; while(STOPS[stop]<kit.lens.open) stop++; }
-            focusUntil = System.nanoTime()+800_000_000L;
+            touching=true;
+            touchLeft=af.origin(af.x);
+            touchBottom=af.origin(af.y);
+            touch(e.x(),e.y());
         }
         return true;
     }
     @Override public boolean mouseReleased(MouseButtonEvent e) {
         if (e.button() == GLFW_MOUSE_BUTTON_MIDDLE) middle = false;
+        if (e.button() == GLFW_MOUSE_BUTTON_LEFT) touching = false;
         return true;
     }
     @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
         if (menu || help || equipment.open) return true;
-        if (e.button() == GLFW_MOUSE_BUTTON_LEFT) return true;
+        if (e.button() == GLFW_MOUSE_BUTTON_LEFT) { if(touching) touch(e.x(),e.y()); return true; }
         playing = 0;
         float scale = verticalFov()/height;
         if (e.button() == GLFW_MOUSE_BUTTON_RIGHT)
@@ -290,14 +335,15 @@ public final class Viewfinder extends Screen {
                 case GLFW_KEY_ENTER, GLFW_KEY_RIGHT_BRACKET -> adjust(Setting.values()[selected], 1);
                 case GLFW_KEY_LEFT_BRACKET -> adjust(Setting.values()[selected], -1);
                 case GLFW_KEY_SPACE -> shutterButton();
-                case GLFW_KEY_TAB -> openMenu((page+1)%3);
-                case GLFW_KEY_L, GLFW_KEY_X, GLFW_KEY_O -> {
-                    int next=event.key()==GLFW_KEY_L?1:event.key()==GLFW_KEY_O?2:0;
+                case GLFW_KEY_TAB -> openMenu((page+1)%4);
+                case GLFW_KEY_L, GLFW_KEY_X, GLFW_KEY_O, GLFW_KEY_J -> {
+                    int next=event.key()==GLFW_KEY_L?1:event.key()==GLFW_KEY_O?2:event.key()==GLFW_KEY_J?3:0;
                     if(page==next) menu=false; else openMenu(next);
                 }
                 case GLFW_KEY_R -> {
                     if(page==1) { optics=new Optics(); fitLens(); openMenu(1); }
                     if(page==2) { optics.automatic=true; optics.profile(kit.lens,kit.body==CameraKit.Body.INSTANT); overlay.invalidate(); }
+                    if(page==3) { af=new Focus(); overlay.invalidate(); }
                 }
                 case GLFW_KEY_ESCAPE -> menu = false;
             }
@@ -306,8 +352,14 @@ public final class Viewfinder extends Screen {
         switch (event.key()) {
             case GLFW_KEY_ESCAPE -> { if (countdown != 0) countdown = 0; else onClose(); }
             case GLFW_KEY_B -> bag();
+            case GLFW_KEY_J -> openMenu(3);
+            case GLFW_KEY_N -> af.cycle(1);
+            case GLFW_KEY_K -> af.peaking=!af.peaking;
+            case GLFW_KEY_Z -> af.zoom=(af.zoom+1)%3;
+            case GLFW_KEY_HOME -> af.center();
+            case GLFW_KEY_COMMA, GLFW_KEY_PERIOD -> af.ring((event.key()==GLFW_KEY_COMMA?-1:1)*.15);
             case GLFW_KEY_ENTER, GLFW_KEY_SPACE -> shutterButton();
-            case GLFW_KEY_D -> display = (display+1)%4;
+            case GLFW_KEY_D -> { display = (display+1)%4; if(display==3) af.zoom=0; }
             case GLFW_KEY_X -> openMenu(0);
             case GLFW_KEY_L -> openMenu(1);
             case GLFW_KEY_O -> openMenu(2);
@@ -333,8 +385,8 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_C -> adjust(Setting.LOOK,1);
             case GLFW_KEY_V -> { countdown = 0; Capture.toggleRecording(); }
             case GLFW_KEY_G -> grid = !grid;
-            case GLFW_KEY_H -> display = display == 3 ? 0 : 3;
-            case GLFW_KEY_R -> { rig = ZERO; optics = new Optics(); thirds = look = sensitivity = white = drive = 0; stop = speed = 4; lens = 1; manual = false; fitLens(); countdown = playing = 0; }
+            case GLFW_KEY_H -> { display = display == 3 ? 0 : 3; af.zoom=0; }
+            case GLFW_KEY_R -> { rig = ZERO; optics = new Optics(); af=new Focus(); thirds = look = sensitivity = white = drive = 0; stop=4; speed=DEFAULT_SPEED; lens = 1; manual = false; fitLens(); countdown = playing = 0; }
             case GLFW_KEY_TAB -> minecraft.setScreenAndShow(new CameraScreen(this));
             default -> { return super.keyPressed(event); }
         }

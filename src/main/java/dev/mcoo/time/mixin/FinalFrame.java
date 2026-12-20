@@ -22,9 +22,11 @@ abstract class FinalFrame {
     private void time$finish(CallbackInfo ci) {
         var view = Viewfinder.active();
         try {
+            if(view!=null) view.focusFrame();
             Capture.expose(view,renderTargets);
             if (view!=null) view.preview(renderTargets);
             Capture.finish();
+            if(view!=null) view.assist(renderTargets);
         } finally { Capture.releaseBase(); }
     }
 }

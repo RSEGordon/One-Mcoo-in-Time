@@ -52,7 +52,7 @@ final class Histogram {
                 int p=pixels[i];
                 int level=((p&255)*54+((p>>8)&255)*183+((p>>16)&255)*19)>>8;
                 bins[level>>2]++;
-                double dx=(x-(mode==2?v.focusX:.5))*aspect, dy=y-(mode==2?v.focusY:.5);
+                double dx=(x-(mode==2?v.af.x:.5))*aspect, dy=y-(mode==2?v.af.y:.5);
                 double r=dx*dx+dy*dy;
                 double weight=mode==2 ? (r<.0025?1:0) : mode==1 ? .08+Math.exp(-18*r) : 1;
                 sum+=Math.pow(level/255.,2.2)*weight;weights+=weight;
