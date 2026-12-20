@@ -15,11 +15,17 @@ final class Negative {
     private double unit;
     String caption="";
 
-    Negative(Path path) throws IOException {
-        try(var channel=FileChannel.open(path)) {
+    record Preview(BufferedImage image,String caption) {}
+    static Preview read(Path path,int ev,int kelvin,int edge,Recipe recipe) throws IOException {
+        // Explicitly unmap on completion so Windows can move a just-developed RAW.
+        try(var channel=FileChannel.open(path);var arena=java.lang.foreign.Arena.ofConfined()) {
             check(channel.size()>8 && channel.size()<420_000_000);
-            file=channel.map(FileChannel.MapMode.READ_ONLY,0,channel.size()).order(ByteOrder.LITTLE_ENDIAN);
+            var raw=new Negative(channel.map(FileChannel.MapMode.READ_ONLY,0,channel.size(),arena).asByteBuffer());
+            return new Preview(raw.develop(ev,kelvin,edge,recipe),raw.caption);
         }
+    }
+    private Negative(ByteBuffer data) throws IOException {
+        file=data.order(ByteOrder.LITTLE_ENDIAN);
         if(file.getInt(0)==0x002a4949) {
             int root=file.getInt(4),raw=tag(file,root,330);
             caption=caption(file,root);
@@ -82,10 +88,7 @@ final class Negative {
             return b.getInt(0)==0x002a4949?caption(b,b.getInt(4)):"";
         } catch(IndexOutOfBoundsException malformed) {return "";}
     }
-    BufferedImage develop(int thirds,int kelvin,boolean full,Recipe recipe) {
-        return develop(thirds,kelvin,full?Integer.MAX_VALUE:1280,recipe);
-    }
-    BufferedImage develop(int thirds,int kelvin,int edge,Recipe recipe) {
+    private BufferedImage develop(int thirds,int kelvin,int edge,Recipe recipe) {
         int step=Math.max(1,Math.max(width,height)/edge);
         int w=Math.max(1,width/step),h=Math.max(1,height/step);
         var image=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);

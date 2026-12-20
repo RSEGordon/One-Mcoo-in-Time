@@ -65,6 +65,7 @@ public final class Viewfinder extends Screen {
     int page;
     Optics optics = new Optics();
     final CameraKit kit = CameraKit.INSTANCE;
+    final Controls controls=new Controls(kit);
     final Equipment equipment = new Equipment();
     final LightLayers layers=new LightLayers();
     TimedDrive timing=new TimedDrive();
@@ -235,6 +236,7 @@ public final class Viewfinder extends Screen {
         overlay.invalidate();
     }
     public void focusFrame() {
+        if(album.open)return;
         if (Capture.tiles()==null && (kit.meter!=3 || display==1 || awb() || ae.mode==Exposure.Mode.AUTO)) histogram.sample(this);
         pass.focusPending=true;
     }
@@ -308,7 +310,7 @@ public final class Viewfinder extends Screen {
         return (ae.mode==Exposure.Mode.M && !ae.automatic()?thirds/3f:0) + (float)(Math.log(referenceSpeed()/shutter())/Math.log(2));
     }
     public void preview(net.irisshaders.iris.targets.RenderTargets targets) {
-        if(pass.stackDrawn) return;
+        if(pass.stackDrawn || album.open) return;
         pass.render(this, targets);
     }
     public float verticalFov() {
@@ -589,13 +591,13 @@ public final class Viewfinder extends Screen {
         overlay.invalidate();
     }
     private void quickAdjust(int d) {
-        if(menu && page==0 && selected==10) af.cycle(d);
-        else if(menu && page==0 && selected==11) af.cycleArea(d);
-        else if(menu && page==0 && dial!=CameraMenu.Dial.PHOTO && selected==Setting.FORMAT.ordinal()) {kit.log=!kit.log;kit.save();}
-        else if(menu && page==0 && dial!=CameraMenu.Dial.PHOTO && selected==Setting.DRIVE.ordinal()) {
+        int item=menu && page==0?controls.item(this,selected):selected;
+        if(menu && page==0 && item>=10) controls.adjust(this,item,d);
+        else if(menu && page==0 && dial!=CameraMenu.Dial.PHOTO && item==Setting.FORMAT.ordinal()) {kit.log=!kit.log;kit.save();}
+        else if(menu && page==0 && dial!=CameraMenu.Dial.PHOTO && item==Setting.DRIVE.ordinal()) {
             int[] rates=CameraKit.RATES;
             kit.fps=rates[Math.floorMod(java.util.Arrays.binarySearch(rates,kit.fps)+d,rates.length)];kit.save();
-        } else adjust(Setting.values()[selected],d);
+        } else adjust(Setting.values()[item],d);
         overlay.invalidate();
     }
     @Override public boolean keyReleased(KeyEvent event) {
@@ -635,6 +637,10 @@ public final class Viewfinder extends Screen {
         }
         if (menu) {
             int cells=page==0?12:10, columns=cells/2;
+            if(page==0 && (event.modifiers()&GLFW_MOD_SHIFT)!=0) {
+                if(event.key()==GLFW_KEY_LEFT || event.key()==GLFW_KEY_RIGHT){controls.edit(this,event.key()==GLFW_KEY_LEFT?-1:1);return true;}
+                if(event.key()==GLFW_KEY_R){controls.reset(this);return true;}
+            }
             switch (event.key()) {
                 case GLFW_KEY_LEFT -> selected = Math.floorMod(selected-1,cells);
                 case GLFW_KEY_RIGHT -> selected = (selected+1)%cells;
@@ -659,7 +665,8 @@ public final class Viewfinder extends Screen {
             }
             return true;
         }
-        switch (event.key()) {
+        int key=kit.digital()?controls.mapped(event.key()):event.key();
+        switch (key) {
             case GLFW_KEY_ESCAPE -> { if (countdown != 0) countdown = 0; else onClose(); }
             case GLFW_KEY_B -> bag();
             case GLFW_KEY_3,GLFW_KEY_4,GLFW_KEY_5 -> memory(event.key()-GLFW_KEY_3+1,(event.modifiers()&GLFW_MOD_CONTROL)!=0);
@@ -680,7 +687,7 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_M -> adjust(Setting.MODE, 1);
             case GLFW_KEY_U -> {if(kit.digital()){ae.lock(meter());overlay.invalidate();}}
             case GLFW_KEY_GRAVE_ACCENT -> {if(kit.digital()){ae.zebra=ae.zebra==0?6:0;overlay.invalidate();}}
-            case GLFW_KEY_I -> {if(kit.layout==CameraKit.Layout.NIKON) openMenu(0); else adjust(Setting.ISO,1);}
+            case GLFW_KEY_I -> {if(kit.layout==CameraKit.Layout.NIKON && event.key()==GLFW_KEY_I) openMenu(0); else adjust(Setting.ISO,1);}
             case GLFW_KEY_W -> adjust(Setting.WB, 1);
             case GLFW_KEY_T -> adjust(Setting.DRIVE, 1);
             case GLFW_KEY_Q, GLFW_KEY_E -> {

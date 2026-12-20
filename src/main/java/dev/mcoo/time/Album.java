@@ -81,8 +81,8 @@ final class Album {
                 if(!raw && print!=null) next=new Page(ImageIO.read(print.toFile()),Negative.caption(print),"");
                 else {
                     Path file=find(base,"exr","dng");
-                    var negative=new Negative(file);
-                    next=new Page(negative.develop(stops,temp,false,grade),negative.caption,"");
+                    var negative=Negative.read(file,stops,temp,1280,grade);
+                    next=new Page(negative.image(),negative.caption(),"");
                 }
             } catch(Exception e) {next=new Page(null,"","照片读取失败");}
             if(ticket==revision)page=next;
@@ -116,7 +116,17 @@ final class Album {
         try {
             if(key==GLFW_KEY_DELETE){confirm=true;return;}
             if(confirm && key==GLFW_KEY_ENTER){
-                library.archive(base);all=all.stream().filter(p->!p.equals(base)).toList();filter();return;
+                confirm=false;saving=true;int ticket=++revision;var catalog=library;
+                reader.execute(()->{
+                    boolean moved;
+                    try {catalog.archive(base);moved=true;}catch(java.io.IOException error){moved=false;}
+                    boolean success=moved;
+                    net.minecraft.client.Minecraft.getInstance().execute(()->{
+                        saving=false;if(ticket!=revision)return;
+                        if(success){all=all.stream().filter(p->!p.equals(base)).toList();filter();}
+                        else page=new Page(page.image,page.caption,"无法移动文件，请关闭占用原片的程序");
+                    });
+                });return;
             }
             boolean fav=library.favorite(base);
             library.mark(base,key==GLFW_KEY_S?library.rating(base):key-GLFW_KEY_0,key==GLFW_KEY_S?!fav:fav);
@@ -138,7 +148,7 @@ final class Album {
         reader.execute(()->{
             String status;
             try {
-                var image=new Negative(find(base,"exr","dng")).develop(stops,temp,true,grade);
+                var image=Negative.read(find(base,"exr","dng"),stops,temp,Integer.MAX_VALUE,grade).image();
                 Path dest=base.resolveSibling(base.getFileName()+"_EDIT_"+System.currentTimeMillis()+".png");
                 try(var out=Files.newOutputStream(dest,StandardOpenOption.CREATE_NEW)) {ImageIO.write(image,"png",out);}
                 status="已另存  "+dest.getFileName();
@@ -197,7 +207,7 @@ final class Album {
         if(!list.isEmpty())g.drawString((index+1)+" / "+list.size()+"     "+root.relativize(list.get(index))+"     ×"+zoom,20,29);
         g.drawString(grid?"方向键 选择    Enter 查看    G 单张":p.caption,20,h-56);
         g.setColor(new Color(255,190,75));
-        g.drawString(saving?"正在显影…":p.status,20,h/2);
+        g.drawString(saving?"正在处理…":p.status,20,h/2);
         g.drawString(develop?String.format(Locale.ROOT,"RAW  ↑↓ %+.1f EV   [ ] %d K   C %s   Enter 另存 PNG   Esc 返回",ev/3.,kelvin,recipe().name()):"← → 翻页   G 索引   Z 放大   D 显影   0–5 评级   S 收藏   F 筛选   Del 回收站   Esc 返回",20,h-20);
         if(confirm){g.setColor(Color.BLACK);g.fillRect(0,h/2-36,w,72);g.setColor(Color.WHITE);g.drawString("将本次拍摄的所有格式移到回收站？ Enter 确认，Esc 取消",w/2-220,h/2+6);}
     }

@@ -58,7 +58,7 @@ final class Library {
                     image=decoder.read(0,params);
                 }finally{decoder.dispose();}
             }
-        } else image=new Negative(Album.find(base,"exr","dng")).develop(0,5600,320,Recipe.PRESETS[0]);
+        } else image=Negative.read(Album.find(base,"exr","dng"),0,5600,320,Recipe.PRESETS[0]).image();
         thumbs.put(base,image);
         if(thumbs.size()>36)thumbs.pollFirstEntry();
         return image;

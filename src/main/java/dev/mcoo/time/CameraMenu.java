@@ -84,7 +84,7 @@ final class CameraMenu {
         Item movie=choices("文件格式（动态影像）",k.log?1:0,new String[]{"H.264 MP4","S-Log3 MOV"},i->k.log=i==1);
         Item mode=group("照相模式",exposure);
         Item delay=choices(still?"拍摄模式":"自拍定时",v.driveIndex(),still?new String[]{"单张拍摄","自拍定时 2秒","自拍定时 10秒","低速连拍 3 fps","高速连拍 8 fps"}:new String[]{"关","2秒","10秒"},v::setDrive);
-        Item steady=choices("取景防抖",t.stabilization,new String[]{"关","标准","水平摇拍"},i->t.stabilization=i);
+        Item steady=choices("取景防抖",t.stabilization,new String[]{"关","标准","仅俯仰"},i->t.stabilization=i);
         Item slow=group("慢门合成",choices("合成方式",t.trails?1:0,new String[]{"时间平均","光轨 · 变亮"},i->t.trails=i!=0),
                 choice("减光镜",t.nd,0,17,i->i==0?"自动 ND":i==1?"无 ND":"ND "+(i-1)+" 档",i->t.nd=i),follow);
         {
@@ -146,6 +146,12 @@ final class CameraMenu {
             Item corrections=group("镜头补偿",toggle("周边光量",o.correctShade,i->o.correctShade=i!=0),
                     toggle("横向色差",o.correctColor,i->o.correctColor=i!=0),toggle("畸变补偿",o.correctWarp,i->o.correctWarp=i!=0),
                     toggle("呼吸补偿",o.correctBreath,i->o.correctBreath=i!=0),action("最近对焦",o.minimum()+" m",null));
+            Item[] bindings=new Item[5];
+            for(int j=0;j<5;j++) {
+                int n=j;
+                bindings[n]=choices("按键  "+((n+6)%10),v.controls.button(n),Controls.BUTTONS,i->v.controls.assign(n,i));
+            }
+            Item buttons=group("自定义按键",bindings);
             Item optics=group("光学与色彩",glass,corrections,grade);
             Item playback=action("照片回放","Backspace",()->{close();v.playback();});
             Item user=alternate()?group("回放与记忆",playback,memory(1,false),memory(2,false),memory(3,false),
@@ -159,7 +165,7 @@ final class CameraMenu {
                                     v.dial==Dial.SQ?group("照相模式",exposure,sq):mode,group("拍摄选项",delay),group("快门/静音",slow));
                     case 1 -> colorGroups;
                     case 2 -> focusGroups;
-                    default -> List.of(group("操作自定义",layout,lens,glass,assist),group("器材",bag,hiore,corrections),user);
+                    default -> List.of(group("操作自定义",layout,buttons,lens,glass,assist),group("器材",bag,hiore,corrections),user);
                 };
                 return;
             }
@@ -167,13 +173,13 @@ final class CameraMenu {
                     new String[]{"照片","视频","慢和快动作","延时摄影"},i->{v.setDial(Dial.values()[Math.min(i,2)]);if(i>=2)t.slowQuick=i==2;});
             Item shutter=v.shutterItem(),aperture=v.apertureItem(),fps=rate(k);
             lapse=withMode(lapse,false); speed=withMode(speed,true);
-            Item system=group("设置",layout,bag,user,grid,lens,optics,assist);
+            Item system=group("设置",layout,bag,user,grid,lens,optics,assist,buttons);
             Item focus=first(focusGroups,0),area=first(focusGroups,1),target=first(focusGroups,2),peak=first(focusGroups,3);
             Item ev=first(colorGroups,1), meter=colorGroups.get(2), wb=first(colorGroups,3),look=first(colorGroups,4);
             groups=switch(k.layout) {
                 case DJI -> List.of(
                         group("控制中心",dial,grid,peak,bag,lens,optics,layout,user,auto,zebra,steady,frame),
-                        group("拍摄参数",dial,still?photo:movie,still?delay.named("快门释放"):fps,interval,lapse,speed,bulb,slow),
+                        group("拍摄参数",dial,still?photo:movie,still?delay.named("快门释放"):fps,interval,lapse,speed,bulb,slow,buttons),
                         group("PRO",exposure,shutter,aperture,iso,ev,wb,look,focus,area,target,meter,assist));
                 case NIKON -> List.of(
                         group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式"),frame),
@@ -186,7 +192,7 @@ final class CameraMenu {
                         group("HOME",fps.named("FPS"),shutter.named("SHUTTER"),iso.named("EI"),slow.children.get(1).named("ND"),look.named("LOOK"),wb.named("WB")),
                         group("Recording",dial,movie,fps,photo,interval,lapse,speed,steady),
                         group("Monitoring",look,grid,peak,assist,focus,area,target,zebra),
-                        group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",layout,bulb,delay,bag,user,lens,optics,frame));
+                        group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",layout,bulb,delay,bag,user,group("按键与镜头",buttons,lens),optics,frame));
                 default -> throw new IllegalStateException();
             };
         }

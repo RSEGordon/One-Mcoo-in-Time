@@ -336,13 +336,16 @@ final class FinderDisplay {
     private void quick(Viewfinder v,int hover) {
         int x=(w-700)/2,y=h-235;
         if(v.page==0) {
+            box(x,h-274,416,30,PANEL);
+            text("Shift + ← / → 更换项目     Shift + R 重置本页",x+208,h-259,15,DIM);
             box(x-5,y-5,706,170,new Color(4,6,8,215));
             for(int i=0;i<12;i++) {
                 int l=x+i%6*116,top=y+i/6*80;
                 boolean active=(hover>=0?hover:v.selected)==i;
-                var s=i<10?values()[i]:null;
-                String title=s==null?(i==10?"对焦模式":"对焦区域"):s.title;
-                String value=s==null?(i==10?v.af.mode.label:v.af.area.label):v.value(s);
+                int item=v.controls.item(v,i);
+                var s=item<10?values()[item]:null;
+                String title=s==null?Controls.EXTRA[item-10]:s.title;
+                String value=s==null?v.controls.value(v,item):v.value(s);
                 if(v.dial!=CameraMenu.Dial.PHOTO) {
                     if(s==DRIVE) {title="记录帧速率";value=v.kit.fps+"p";}
                     if(s==FORMAT) {title="文件格式";value=v.kit.log?"S-Log3":"MP4";}
