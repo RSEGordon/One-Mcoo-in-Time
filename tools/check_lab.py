@@ -18,6 +18,10 @@ def validate(png):
     exr = cv2.imread(str(png.with_suffix('.exr')), cv2.IMREAD_UNCHANGED)
     if exr is None or not np.isfinite(exr).all() or exr.max() <= 0:
         raise ValueError(f'{png}: invalid HDR capture')
+    with Image.open(png) as image:
+        if image.size != (exr.shape[1], exr.shape[0]):
+            raise ValueError(f'{png}: PNG and RAW framing disagree')
+        image.verify()
     with tifffile.TiffFile(png.with_suffix('.dng')) as tif:
         n, d = tif.pages[0].tags[50730].value
         step = 2 ** (n/d) / 65535

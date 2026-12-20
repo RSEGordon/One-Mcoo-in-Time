@@ -88,7 +88,7 @@ final class FinderDisplay {
         String progress=job==null?null:job.label(now);
         String note = now < v.noticeUntil ? v.notice : null;
         int timer = (int)Math.ceil((v.countdown-now)/1e9);
-        if (v.display == 3 && !v.settings.open && !v.menu && !v.help && !v.equipment.open && v.kit.stock()==null && rec == null && progress==null && timer <= 0 && note == null && now>=v.flashUntil) return;
+        if (v.display == 3 && !v.settings.open && !v.menu && !v.help && !v.equipment.open && v.kit.stock()==null && v.timing.aspect==0 && rec == null && progress==null && timer <= 0 && note == null && now>=v.flashUntil) return;
         var win = Minecraft.getInstance().getWindow();
         double ratio = Math.min(1, Math.min(1920.0/Math.max(1,win.getWidth()),1080.0/Math.max(1,win.getHeight())));
         int width = Math.max(1,(int)(win.getWidth()*ratio)), height = Math.max(1,(int)(win.getHeight()*ratio));
@@ -104,7 +104,7 @@ final class FinderDisplay {
         Focus af=v.af;
         int hash = Objects.hash(v.kit.layout,v.settings.open,v.dial,v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),Math.round(af.x*w),Math.round(af.y*h),af.mode,af.state,af.area,af.target,af.kind,af.zoom,af.peaking,af.distance(),v.optics.blades,
                 Math.round(af.frameW*w),Math.round(af.frameH*h),af.holdingPoint(),
-                Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture(),v.iso(),v.ae.mode,v.ae.locked,v.ae.zebra);
+                Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture(),v.iso(),v.ae.mode,v.ae.locked,v.ae.zebra,v.timing.aspect);
         if (dirty || hash != state) {
             g = surface.createGraphics();
             g.setComposite(AlphaComposite.Clear);
@@ -114,7 +114,7 @@ final class FinderDisplay {
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g.scale(scale,scale);
             g.setStroke(new BasicStroke(1.5f));
-            if (v.kit.stock()!=null) {
+            if (v.kit.stock()!=null || v.dial==CameraMenu.Dial.PHOTO && v.timing.aspect!=0) {
                 int side=Math.max(0,(int)((w-h*v.cropRatio())/2));
                 int top=Math.max(0,(int)((h-w/v.cropRatio())/2));
                 g.setColor(new Color(0,0,0,212));

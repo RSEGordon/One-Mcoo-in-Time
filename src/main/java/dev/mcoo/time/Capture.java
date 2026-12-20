@@ -133,6 +133,11 @@ public final class Capture {
 
     static String recordingLabel() { return recorder == null || recorder.lapse ? null : recorder.label(); }
     static TimedDrive.Run drive() { return run; }
+    public static int renderSize(int width,int height,boolean horizontal) {
+        int original=horizontal?width:height;
+        if(run==null || run.edge==0 || width<=0 || height<=0) return original;
+        return Math.max(2,2*(int)Math.round(original*.5*run.edge/Math.max(width,height)));
+    }
     static boolean stacking() { return run!=null && pending && run.stacking(); }
 
     static boolean startDrive(Viewfinder view,boolean lapse) {
@@ -177,6 +182,10 @@ public final class Capture {
             stopDrive(false);status="光影已切换，定时拍摄结束";return;
         }
         var target=Minecraft.getInstance().gameRenderer.mainRenderTarget();
+        if(run.warmup>0) {run.warmup--;return;}
+        if(run.edge!=0 && Math.max(target.width,target.height)!=run.edge) {
+            stopDrive(false);status="无法切换静帧分辨率";return;
+        }
         if(run.width==0) {run.width=target.width;run.height=target.height;}
         if(run.width!=target.width || run.height!=target.height) {
             stopDrive(false);status="分辨率改变，定时拍摄结束";return;
@@ -472,14 +481,19 @@ public final class Capture {
         var name = series?String.format(java.util.Locale.ROOT,"%06d",job.completed+1):shot.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
         var output = format;
         var stock = CameraKit.INSTANCE.stock();
+        var view=Viewfinder.active();
+        double ratio=stock==null && view!=null?TimedDrive.RATIOS[view.timing.aspect]:0;
+        int scale=job==null?1:job.scale;
         queued.incrementAndGet();
         status = "正在写入…";
         writer.execute(() -> {
             try {
                 Files.createDirectories(dir);
                 if (pixels!=null) {
-                    var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-                    image.setRGB(0, 0, width, height, pixels, width * (height - 1), -width);
+                    var frame=StillFrame.of(width,height,ratio,scale);
+                    int cw=frame.width(),ch=frame.height();
+                    var image = new BufferedImage(cw,ch,BufferedImage.TYPE_INT_RGB);
+                    image.setRGB(0,0,cw,ch,frame.resolve(pixels),cw*(ch-1),-cw);
                     String ext=output==Format.JPEG?"jpg":"png";
                     try (var out = Files.newOutputStream(dir.resolve(name + "."+ext), StandardOpenOption.CREATE_NEW)) {
                         if (!ImageIO.write(CameraKit.print(image,stock), ext, out)) throw new java.io.IOException("Encoder unavailable: "+ext);
@@ -487,10 +501,12 @@ public final class Capture {
                 }
                 CameraKit.INSTANCE.expose(stock);
                 if (data != null) {
+                    var frame=StillFrame.of(exrW,exrH,ratio,scale);
+                    float[] rgb=frame.resolve(data);
                     if (output == Format.EXR || output == Format.EXR_ONLY || output == Format.BOTH)
-                        Exr.write(dir.resolve(name + ".exr"), exrW, exrH, data);
+                        Exr.write(dir.resolve(name + ".exr"),frame.width(),frame.height(),rgb);
                     if (output == Format.DNG || output == Format.DNG_ONLY || output == Format.BOTH)
-                        Dng.write(dir.resolve(name + ".dng"), exrW, exrH, data, shot);
+                        Dng.write(dir.resolve(name + ".dng"),frame.width(),frame.height(),rgb,shot);
                     float peak = 0;
                     for (float v : data) if (Float.isFinite(v)) peak = Math.max(peak, v);
                     LOG.info("{} {} RGB peak: {}, Clair HDR: {}", name, output, peak, clair);

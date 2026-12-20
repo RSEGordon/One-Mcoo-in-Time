@@ -130,7 +130,7 @@ public final class Viewfinder extends Screen {
         float ratio=(float)width/height;
         return kit.body==CameraKit.Body.INSTANT?62*Math.max(1,ratio):36*Math.max(1,ratio/1.5f);
     }
-    double cropRatio() { return switch (kit.body) { case INSTANT -> 1; case FILM -> 1.5; default -> (double)width/height; }; }
+    double cropRatio() { return switch (kit.body) { case INSTANT -> 1; case FILM -> 1.5; default -> dial==CameraMenu.Dial.PHOTO && timing.aspect!=0?TimedDrive.RATIOS[timing.aspect]:(double)width/height; }; }
     boolean inFrame(float x,float y) {
         double aspect=(double)width/height, ratio=cropRatio();
         return Math.abs(x-.5)<=.5*Math.min(1,ratio/aspect) && Math.abs(y-.5)<=.5*Math.min(1,aspect/ratio);
@@ -349,7 +349,7 @@ public final class Viewfinder extends Screen {
     }
     private void shoot() {
         countdown = 0;
-        if (delayedMovie || timing.intervalPhotos || timing.burst!=0 || durationNs()!=0) {
+        if (delayedMovie || timing.intervalPhotos || timing.burst!=0 || durationNs()!=0 || timing.processed()) {
             boolean lapse=delayedMovie;
             delayedMovie=false;
             if(!Capture.startDrive(this,lapse)) notify(Capture.status);

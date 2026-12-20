@@ -93,7 +93,11 @@ final class CameraMenu {
                     choice("拍摄开始时间",t.delay,1,5999,i->i/60+"分 "+i%60+"秒",i->t.delay=i),
                     choice("拍摄间隔",t.interval,1,60,i->i+"秒",i->t.interval=i),
                     choice("拍摄次数",t.count,1,9999,i->i+"张",i->t.count=i),ae,follow);
-            Item quality=group("影像质量/记录",photo,movie,group("动态影像设置",rate(k)));
+            Item frame=group("静帧设置",
+                    choices("渲染长边",t.size,new String[]{"窗口原生","1920 px","2560 px","3840 px","3840 → 1920"},i->t.size=i),
+                    choices("纵横比",t.aspect,new String[]{"原生","3:2","4:3","1:1","16:9","2.39:1"},i->t.aspect=i),
+                    choices("多帧降噪",t.noise,new String[]{"关","4 帧","8 帧","16 帧"},i->t.noise=i));
+            Item quality=group("影像质量/记录",photo,frame,movie,group("动态影像设置",rate(k)));
             Item grid=toggle("网格线显示",v.grid,i->v.grid=i!=0);
             int[] rates={1,2,4,8,15,24,25,30,50,60};
             Item sq=choices("拍摄模式（S&Q/延时）",t.slowQuick?0:1,new String[]{"慢和快动作","缩时摄影"},i->t.slowQuick=i==0);
@@ -140,11 +144,11 @@ final class CameraMenu {
             Item ev=first(colorGroups,1), meter=first(colorGroups,2), wb=first(colorGroups,3),look=first(colorGroups,4);
             groups=switch(k.layout) {
                 case DJI -> List.of(
-                        group("控制中心",dial,grid,peak,bag,lens,glass,layout,hiore,auto,zebra,steady),
+                        group("控制中心",dial,grid,peak,bag,lens,glass,layout,hiore,auto,zebra,steady,frame),
                         group("拍摄参数",dial,still?photo:movie,still?delay.named("快门释放"):fps,interval,lapse,speed,bulb,slow),
                         group("PRO",exposure,shutter,aperture,iso,ev,wb,look,focus,area,target,meter,assist));
                 case NIKON -> List.of(
-                        group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式")),
+                        group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式"),frame),
                         group("视频录制菜单",movie.named("视频文件类型"),fps,wb,look.named("设定优化校准"),speed,focus,area),
                         group("自定义设定",group("a  自动对焦",focus,area,target,focusGroups.get(0).children.get(1)),group("b  测光 / 曝光",meter,ev,exposure,auto),
                                 group("d  拍摄 / 显示",grid,peak,bulb,slow,zebra,steady)),system.named("设定菜单"),
@@ -154,7 +158,7 @@ final class CameraMenu {
                         group("HOME",fps.named("FPS"),shutter.named("SHUTTER"),iso.named("EI"),slow.children.get(1).named("ND"),look.named("LOOK"),wb.named("WB")),
                         group("Recording",dial,movie,fps,photo,interval,lapse,speed,steady),
                         group("Monitoring",look,grid,peak,assist,focus,area,target,zebra),
-                        group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",layout,bulb,delay,bag,hiore,lens,glass));
+                        group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",layout,bulb,delay,bag,hiore,lens,glass,frame));
                 default -> throw new IllegalStateException();
             };
         }
