@@ -235,15 +235,15 @@ final class PhotoPass {
                 }
                 if (aperture>0.0 && nearStrength>0.0) color=spill(color,p0,size,dir,squeezeAmount);
                 if (scatterOn) color += texture(highlights,p0).rgb;
-                if (diffuser!=0 || halo>0.0) {
+                if (halo>0.0) {
                     float lod=max(1.0,log2(size.y/110.0));
                     vec3 closeGlow=decode(textureLod(scene,p0,lod).rgb);
                     vec3 wideGlow=decode(textureLod(scene,p0,lod+2.0).rgb);
                     vec3 soft=mix(closeGlow,wideGlow,.35);
-                    vec3 bright=max(soft-.09,vec3(0));
-                    if (diffuser==1) color=mix(color,soft,.09*diffusion)+bright*.5*diffusion;
-                    if (diffuser==2) color=mix(color,soft,.32*diffusion)+(.018+.24*wideGlow)*diffusion;
-                    color+=halo*bright*vec3(.75,.34,.15);
+                    vec3 bright=max(soft-(sensorPath?.42:.22),vec3(0));
+                    if (diffuser==1) color=mix(color,soft,.055*diffusion)+bright*.19*diffusion;
+                    if (diffuser==2) color=mix(color,soft,.19*diffusion)+(.009+.13*wideGlow)*diffusion;
+                    color+=halo*bright*vec3(.75,.63,.49);
                 }
                 color *= exp(-vignette*r2*r2*.95);
                 color *= exp2(ev);

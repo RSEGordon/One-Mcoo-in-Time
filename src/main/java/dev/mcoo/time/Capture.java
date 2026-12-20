@@ -193,11 +193,22 @@ public final class Capture {
         }
         int end = point.end();
         var bloom = java.util.regex.Pattern.compile("DoBloom\\s*\\(\\s*color\\s*,\\s*texCoord\\s*,\\s*dither\\s*,\\s*lViewPos\\s*\\)\\s*;").matcher(source);
-        if (bloom.find(end)) end = bloom.end();
-        return source.substring(0, main.start()) + "uniform bool mcooCapture;\n"
-                + source.substring(main.start(), end)
-                + "\nif (mcooCapture) { gl_FragData[0] = vec4(color, 1.0); return; }\n"
-                + source.substring(end);
+        String capture = "\nif (mcooCapture) { gl_FragData[0] = vec4(color, 1.0); return; }\n";
+        if (bloom.find(end)) {
+            // Retain the pack's attenuation of bright cores; scale only positive
+            // spill, after the depth-dependent fog gain has already been removed.
+            capture = "\nvec3 mcooBeforeBloom = color;\n" + source.substring(end,bloom.end()) + """
+
+                    if (mcooCapture) {
+                        vec3 spill = max(color - mcooBeforeBloom, vec3(0.0));
+                        gl_FragData[0] = vec4(color - spill * (1.0 - mcooScatter), 1.0);
+                        return;
+                    }
+                    """;
+            end=bloom.end();
+        }
+        return source.substring(0, main.start()) + "uniform bool mcooCapture;\nuniform float mcooScatter;\n"
+                + source.substring(main.start(),point.end()) + capture + source.substring(end);
     }
 
     public static void beforeToneMap(int mode, int count, int type, long offset) {
@@ -216,6 +227,8 @@ public final class Capture {
                 if (shutter) throw new IllegalStateException("Missing capture branch");
                 return;
             }
+            var view=Viewfinder.active();
+            if (view!=null) glUniform1f(glGetUniformLocation(program,"mcooScatter"),view.optics.packScatter());
             replay(capture, mode, count, type, offset);
         } catch (RuntimeException e) { fail(e); }
     }

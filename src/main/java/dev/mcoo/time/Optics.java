@@ -29,7 +29,7 @@ final class Optics {
         switch(lens) {
             case WIDE -> { warp=-5; cat=5; axial=1; breath=2; }
             case STANDARD -> { cat=4; breath=2; }
-            case PRIME -> { cat=7; axial=2; sphere=-4; breath=4; coating=1; }
+            case PRIME -> { cat=7; axial=2; sphere=-4; breath=4; }
             case TELE -> { warp=2; cat=4; sphere=-2; breath=5; }
             case SUPER -> { warp=3; cat=2; axial=1; breath=6; }
             case FREE -> { }
@@ -85,8 +85,11 @@ final class Optics {
         return switch(grade) {case 0 -> "1/8"; case 1 -> "1/4"; case 2 -> "1/2"; default -> "1";};
     }
     float diffusion() { return diffuser==1 || diffuser==2 ? (1<<grade)/8f : 0; }
-    float halo() { return .035f + coating*.09f + diffusion()*(diffuser==2?.48f:.31f); }
-    float bloomGain() { return 1f + coating*.08f + diffusion()*.32f; }
+    // Separate lens scatter from source radiance. A clean multicoated lens should
+    // not inherit the full game Bloom response on top of the shader pack's glow.
+    float halo() { return coating*.055f + diffusion()*(diffuser==2?.18f:.12f); }
+    float bloomGain() { return .075f + .16f*coating + diffusion()*(diffuser==2?.72f:.49f); }
+    float packScatter() { return .18f + .19f*coating + diffusion()*.39f; }
     int diffractionBlades() { return diffuser==3 ? 4+2*(grade%3) : blades; }
     // Relative response, not a calibrated diffraction simulation. A cross screen
     // diffracts even wide open; a bare lens develops spikes as the iris stops down.
@@ -95,7 +98,7 @@ final class Optics {
         float t=Math.clamp(stops/6f,0f,1f);
         float iris=t*t*(3f-2f*t);
         if (diffuser==3) return 1.45f+.25f*iris;
-        return (.045f+1.35f*iris)*(1-.52f*diffusion())*(1-.09f*coating);
+        return (.012f+.72f*iris)*(1-.52f*diffusion())*(1-.09f*coating);
     }
 
     void scan() throws IOException {
