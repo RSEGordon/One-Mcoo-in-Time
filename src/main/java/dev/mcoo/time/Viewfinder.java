@@ -74,6 +74,7 @@ public final class Viewfinder extends Screen {
         var m=new CameraMemory(kit.memory,slot);
         m.put("isoScale",2);
         m.put("mode",ae.mode);m.put("stop",stop);m.put("speed",speed);m.put("iso",sensitivity);
+        m.put("lensCorrections",(optics.correctWarp?1:0)|(optics.correctShade?2:0)|(optics.correctColor?4:0)|(optics.correctBreath?8:0));
         m.put("auto",ae.autoIso);m.put("low",ae.minIso);m.put("high",ae.maxIso);m.put("floor",ae.minSpeed);
         m.put("ev",thirds);m.put("wb",white);m.put("look",look);m.put("zebra",ae.zebra);m.put("signal",ae.signal);
         m.put("meter",kit.meter);m.put("grid",grid);m.put("focus",af.mode);m.put("area",af.area);
@@ -87,6 +88,9 @@ public final class Viewfinder extends Screen {
     private boolean restore(String slot) {
         var m=new CameraMemory(kit.memory,slot);
         if(!m.has("mode"))return false;
+        int corrections=m.get("lensCorrections",7,0,15);
+        optics.correctWarp=(corrections&1)!=0;optics.correctShade=(corrections&2)!=0;
+        optics.correctColor=(corrections&4)!=0;optics.correctBreath=(corrections&8)!=0;
         ae=new Exposure();ae.mode=m.option("mode",Exposure.Mode.A);
         stop=m.get("stop",4,1,STOPS.length-1);
         speed=m.get("speed",DEFAULT_SPEED,0,SPEEDS.length-1);
@@ -183,6 +187,8 @@ public final class Viewfinder extends Screen {
         if (stop!=0 && STOPS[stop]<kit.lens.open) while (STOPS[stop]<kit.lens.open) stop++;
         optics.blades=kit.body==CameraKit.Body.INSTANT?6:kit.lens.blades==0?6:kit.lens.blades;
         optics.profile(kit.lens,kit.body==CameraKit.Body.INSTANT);
+        af.minimum=optics.minimum();
+        if(af.manual())af.manualDistance(af.plane);
         af.center();
         overlay.invalidate();
     }
@@ -623,7 +629,7 @@ public final class Viewfinder extends Screen {
                 case GLFW_KEY_R -> {
                     if(page==1) { optics=new Optics(); fitLens(); openMenu(1); }
                     if(page==2) { optics.automatic=true; optics.profile(kit.lens,kit.body==CameraKit.Body.INSTANT); overlay.invalidate(); }
-                    if(page==3) { af=new Focus(); overlay.invalidate(); }
+                    if(page==3) { af=new Focus();af.minimum=optics.minimum(); overlay.invalidate(); }
                 }
                 case GLFW_KEY_ESCAPE -> menu = false;
             }

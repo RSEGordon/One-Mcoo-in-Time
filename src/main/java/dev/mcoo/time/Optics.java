@@ -22,7 +22,44 @@ final class Optics {
     // Percentage controls, signed tenths for spherical aberration and distortion.
     int near=8, cat=3, axial, sphere, breath, warp, diffuser, grade=1, coating;
     boolean automatic=true;
+    boolean correctWarp=true,correctColor=true,correctShade=true,correctBreath;
+    // Native falloff in EV at a corner, lateral shift, pupil curvature and minimum focus in metres.
+    record Design(float shade,float lateral,float curve,float minimum) {}
+    private Design design=new Design(0,0,.86f,.35f);
+    float minimum(){return design.minimum;}
+    float curve(){return design.curve;}
+    float warp(Viewfinder v) {
+        if(!automatic || !v.kit.digital())return warp*.009f;
+        if(correctWarp)return 0;
+        float t=zoom(v);
+        return switch(v.kit.lens) {
+            case WIDE -> -.045f+.037f*t;
+            case STANDARD -> -.021f+.035f*t;
+            case TELE -> .006f+.012f*t;
+            default -> warp*.009f;
+        };
+    }
+    private float zoom(Viewfinder v) {
+        var lens=v.kit.lens;
+        return (v.mm()-lens.min)/(float)Math.max(1,lens.max-lens.min);
+    }
+    float breath(Viewfinder v){return automatic && v.kit.digital() && correctBreath?0:breath*.1f;}
+    float pupilRatio(Viewfinder v){return Math.min(1,v.maxAperture()/v.aperture());}
+    float shade(Viewfinder v){
+        if(!automatic || !v.kit.digital() || correctShade)return vignette*.1f;
+        float r=pupilRatio(v);
+        return vignette*.1f+design.shade*(.15f+.85f*r*r)*.1824f;
+    }
+    float lateral(Viewfinder v){return fringe*.1f+(automatic && v.kit.digital() && !correctColor?design.lateral:0);}
     void profile(CameraKit.Lens lens, boolean instant) {
+        design=switch(lens) {
+            case FREE -> new Design(0,0,.86f,.35f);
+            case WIDE -> new Design(1.8f,.22f,.78f,.35f);
+            case STANDARD -> new Design(1.2f,.12f,.73f,.38f);
+            case PRIME -> new Design(1.5f,.07f,.55f,.8f);
+            case TELE -> new Design(.95f,.09f,.65f,1.1f);
+            case SUPER -> new Design(.8f,.12f,.62f,2.4f);
+        };
         if(!automatic) return;
         near=8; cat=3; axial=sphere=breath=warp=coating=0;
         if(instant) { warp=-3; sphere=-3; coating=2; return; }

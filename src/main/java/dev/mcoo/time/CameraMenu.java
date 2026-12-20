@@ -132,6 +132,11 @@ final class CameraMenu {
             Item lens=action("镜头与滤镜","L",()->jump(1)), glass=action("镜头特性","O",()->jump(2)), assist=action("对焦辅助","J",()->jump(3));
             Item bag=action("器材库","B",()->{close();v.bag();}), hiore=action("HiOre 快速拍摄","›",()->{close();v.hiore();});
             Item layout=action("菜单样式",k.layout.title,()->{close();v.bag();v.equipment.styles();});
+            var o=v.optics;
+            Item corrections=group("镜头补偿",toggle("周边光量",o.correctShade,i->o.correctShade=i!=0),
+                    toggle("横向色差",o.correctColor,i->o.correctColor=i!=0),toggle("畸变补偿",o.correctWarp,i->o.correctWarp=i!=0),
+                    toggle("呼吸补偿",o.correctBreath,i->o.correctBreath=i!=0),action("最近对焦",o.minimum()+" m",null));
+            Item optics=group("光学",glass,corrections);
             Item playback=action("照片回放","Backspace",()->{close();v.playback();});
             Item user=alternate()?group("回放与记忆",playback,memory(1,false),memory(2,false),memory(3,false),
                     memory(1,true),memory(2,true),memory(3,true),hiore):group("回放与记忆",playback,
@@ -144,7 +149,7 @@ final class CameraMenu {
                                     v.dial==Dial.SQ?group("照相模式",exposure,sq):mode,group("拍摄选项",delay),group("快门/静音",slow));
                     case 1 -> colorGroups;
                     case 2 -> focusGroups;
-                    default -> List.of(group("操作自定义",layout,lens,glass,assist),group("器材",bag,hiore),user);
+                    default -> List.of(group("操作自定义",layout,lens,glass,assist),group("器材",bag,hiore,corrections),user);
                 };
                 return;
             }
@@ -152,12 +157,12 @@ final class CameraMenu {
                     new String[]{"照片","视频","慢和快动作","延时摄影"},i->{v.setDial(Dial.values()[Math.min(i,2)]);if(i>=2)t.slowQuick=i==2;});
             Item shutter=v.shutterItem(),aperture=v.apertureItem(),fps=rate(k);
             lapse=withMode(lapse,false); speed=withMode(speed,true);
-            Item system=group("设置",layout,bag,user,grid,lens,glass,assist);
+            Item system=group("设置",layout,bag,user,grid,lens,optics,assist);
             Item focus=first(focusGroups,0),area=first(focusGroups,1),target=first(focusGroups,2),peak=first(focusGroups,3);
             Item ev=first(colorGroups,1), meter=colorGroups.get(2), wb=first(colorGroups,3),look=first(colorGroups,4);
             groups=switch(k.layout) {
                 case DJI -> List.of(
-                        group("控制中心",dial,grid,peak,bag,lens,glass,layout,user,auto,zebra,steady,frame),
+                        group("控制中心",dial,grid,peak,bag,lens,optics,layout,user,auto,zebra,steady,frame),
                         group("拍摄参数",dial,still?photo:movie,still?delay.named("快门释放"):fps,interval,lapse,speed,bulb,slow),
                         group("PRO",exposure,shutter,aperture,iso,ev,wb,look,focus,area,target,meter,assist));
                 case NIKON -> List.of(
@@ -171,7 +176,7 @@ final class CameraMenu {
                         group("HOME",fps.named("FPS"),shutter.named("SHUTTER"),iso.named("EI"),slow.children.get(1).named("ND"),look.named("LOOK"),wb.named("WB")),
                         group("Recording",dial,movie,fps,photo,interval,lapse,speed,steady),
                         group("Monitoring",look,grid,peak,assist,focus,area,target,zebra),
-                        group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",layout,bulb,delay,bag,user,lens,glass,frame));
+                        group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",layout,bulb,delay,bag,user,lens,optics,frame));
                 default -> throw new IllegalStateException();
             };
         }

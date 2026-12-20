@@ -48,7 +48,7 @@ final class PhotoPass {
             vec2 fullUV(vec2 p) {return p*tile.xy+tile.zw;}
             uniform vec2 focus, projection;
             uniform float lens, aperture, maxAperture, manualFocus, bokeh, arc, stars, sensorWidth, softness;
-            uniform float catEye, longitudinal, spherical, nearStrength, distortion, breathing;
+            uniform float catEye, longitudinal, spherical, nearStrength, distortion, breathing, irisCurve;
             uniform int blades, spikes;
             const float PI = 3.14159265;
             float distanceAt(vec2 p) {
@@ -102,7 +102,7 @@ final class PhotoPass {
                 // Wide open, the lens barrel defines the pupil. Only stopped-down
                 // blades shape the opening; curved blades soften the polygon corners.
                 float stops = 2.0 * log2(max(aperture / maxAperture, 1.0));
-                return mix(1.0, polygon, 0.86 * smoothstep(0.0, 3.5, stops));
+                return mix(1.0, polygon, irisCurve * smoothstep(0.0, 3.5, stops));
             }
             """;
     // Reject isolated edge samples. The center receives the most weight for small targets.
@@ -578,14 +578,17 @@ final class PhotoPass {
         glUniform1f(glGetUniformLocation(id,"maxAperture"),view.maxAperture());
         glUniform1f(glGetUniformLocation(id,"softness"),view.kit.softness*.5f);
         glUniform1f(glGetUniformLocation(id,"catEye"),lens.cat*.1f);
-        glUniform1f(glGetUniformLocation(id,"longitudinal"),lens.axial*.1f);
-        glUniform1f(glGetUniformLocation(id,"spherical"),lens.sphere*.1f);
+        float pupil=lens.pupilRatio(view);
+        glUniform1f(glGetUniformLocation(id,"irisCurve"),lens.curve());
+        glUniform1f(glGetUniformLocation(id,"longitudinal"),lens.axial*.1f*pupil);
+        glUniform1f(glGetUniformLocation(id,"spherical"),lens.sphere*.1f*pupil*pupil);
         glUniform1f(glGetUniformLocation(id,"nearStrength"),lens.near*.1f);
-        glUniform1f(glGetUniformLocation(id,"distortion"),lens.warp*.009f);
-        glUniform1f(glGetUniformLocation(id,"breathing"),lens.breath*.1f);
+        glUniform1f(glGetUniformLocation(id,"distortion"),lens.warp(view));
+        glUniform1f(glGetUniformLocation(id,"breathing"),lens.breath(view));
         glUniform1f(glGetUniformLocation(id,"sensorWidth"),view.sensorWidth());
         var job=Capture.drive();
-        glUniform1f(glGetUniformLocation(id,"manualFocus"),job==null?view.af.plane:job.plane(view.af.plane));
+        float focusPlane=job==null?view.af.plane:job.plane(view.af.plane);
+        glUniform1f(glGetUniformLocation(id,"manualFocus"),focusPlane<=0?0:Math.max(lens.minimum(),focusPlane));
         glUniform1i(glGetUniformLocation(id,"blades"),lens.blades);
         glUniform2f(glGetUniformLocation(id,"focus"),view.af.x,view.af.y);
         glUniform1f(glGetUniformLocation(id,"aperture"),depth==0 || projection==null ? 0 : view.aperture());
@@ -826,8 +829,8 @@ final class PhotoPass {
             glUniform1f(uniform("halo"),o.halo());
             glUniform1i(uniform("scatterOn"),lights?1:0);
             glUniform1i(uniform("grade"),3);
-            glUniform1f(uniform("vignette"),o.vignette*.1f);
-            glUniform1f(uniform("fringe"),o.fringe*.1f);
+            glUniform1f(uniform("vignette"),o.shade(v));
+            glUniform1f(uniform("fringe"),o.lateral(v));
             glUniform1f(uniform("lutMix"),o.mix*.1f);
             glUniform1i(uniform("lutSize"),o.lut==null ? 0 : (o.lut.volume()?1:-1)*o.lut.size());
             if (o.lut!=null) {

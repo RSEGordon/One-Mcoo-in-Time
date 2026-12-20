@@ -53,7 +53,7 @@ final class Focus {
     int sensitivity=2;
     float anchorX=.5f,anchorY=.5f;
     State state=State.SEEK;
-    float x=.5f,y=.5f,plane=0;
+    float x=.5f,y=.5f,plane=0,minimum=.35f;
     boolean peaking;
     int zoom, motor=1;
     private float goal;
@@ -109,7 +109,7 @@ final class Focus {
         forget();
         fine=mode==Mode.DMF;
         if(!fine) mode=Mode.MANUAL;
-        acquire=false; plane=goal=Math.clamp(distance,.35f,FAR); state=State.MANUAL;
+        acquire=false; plane=goal=Math.clamp(distance,minimum,FAR); state=State.MANUAL;
     }
     void ring(double delta) {
         float from=plane>0?plane:3;
@@ -146,8 +146,8 @@ final class Focus {
         float aspect=(float)mc.getWindow().getWidth()/Math.max(1,mc.getWindow().getHeight());
         float dx=local.x*k/aspect,dy=local.y*k;
         // Invert PhotoPass.sourceUV so a tracked point follows barrel/pincushion and breathing.
-        float warp=view.optics.warp*.009f;
-        float expand=(1+view.optics.breath*.1f*Math.min(.15f,view.mm()*.001f/Math.max(.35f,plane)))*(1+Math.max(-warp,0));
+        float warp=view.optics.warp(view);
+        float expand=(1+view.optics.breath(view)*Math.min(.15f,view.mm()*.001f/Math.max(minimum,plane)))*(1+Math.max(-warp,0));
         float r2=4*(dx*dx*aspect*aspect+dy*dy)/(aspect*aspect+1),factor=expand;
         for(int i=0;i<3;i++) factor=expand/(1-warp*r2*factor*factor);
         float u=.5f+dx*factor,v=.5f+dy*factor;
@@ -228,7 +228,7 @@ final class Focus {
             z=Math.min(z,expected);
         }
         lostSince=0;
-        goal=Math.clamp(z,.35f,FAR);
+        goal=Math.clamp(z,minimum,FAR);
         if(plane<=0 || motor==0) plane=goal;
         state=Math.abs(plane-goal)<Math.max(.005f,goal*.008f)?State.LOCK:State.MOVING;
         acquire=false;
