@@ -57,11 +57,13 @@ final class TimedDrive {
         float shutterFraction;
         final MotionSample motion=new MotionSample();
         float lockedPlane, lockedEv;
+        final float minimum;
         boolean endBulb, ready, released;
         volatile boolean writeFailed;
 
         Run(Viewfinder v,boolean lapse,long now) {
             var settings=v.timing;
+            minimum=v.af.minimum;
             var kit=v.kit;
             stack=kit.digital() && !lapse && !settings.intervalPhotos && settings.burst==0?settings.stack:Stack.OFF;
             step=settings.step;planes=settings.planes;span=settings.span;
@@ -92,7 +94,7 @@ final class TimedDrive {
         float plane(float fallback) {
             if(!stack.focus())return fallback;
             int i=stack.separate()?completed:samples;
-            return (float)Math.clamp(lockedPlane*Math.pow(2,span*(2.*i/(planes-1)-1)),.35,10000);
+            return (float)Math.clamp(lockedPlane*Math.pow(2,span*(2.*i/(planes-1)-1)),minimum,10000);
         }
         boolean stacking() { return duration!=0 || frames>1; }
         boolean video() { return mode==Mode.LAPSE; }

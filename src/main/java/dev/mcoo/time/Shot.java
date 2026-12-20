@@ -8,7 +8,7 @@ import java.util.zip.CRC32;
 import javax.imageio.ImageIO;
 
 /** Immutable shutter metadata, copied before dispatch to the writer. */
-record Shot(LocalDateTime time,int mm,float aperture,double seconds,int iso,int thirds,int kelvin,boolean awb,String lens) {
+record Shot(LocalDateTime time,float mm,float aperture,double seconds,int iso,int thirds,int kelvin,boolean awb,String lens) {
     static Shot from(Viewfinder v,LocalDateTime time,TimedDrive.Run job) {
         double seconds=v.shutter()>0?1/v.shutter():job==null?0:(job.previous-job.opened)*1e-9;
         int bias=job!=null && job.stack==TimedDrive.Stack.EXPOSURE?3*job.offsetEV():0;
@@ -17,7 +17,7 @@ record Shot(LocalDateTime time,int mm,float aperture,double seconds,int iso,int 
     }
     String caption() {
         String speed=seconds<=.25?"1/"+Math.round(1/seconds):String.format(Locale.ROOT,"%.2fs",seconds);
-        return String.format(Locale.ROOT,"%dmm  F%.1f  %s  ISO %d  %+.1f EV  %dK",mm,aperture,speed,iso,thirds/3.,kelvin);
+        return String.format(Locale.ROOT,"%.1fmm  F%s  %s  ISO %d  %+.1f EV  %dK",mm,aperture,speed,iso,thirds/3.,kelvin);
     }
     void print(BufferedImage image,String ext,OutputStream stream) throws IOException {
         ByteArrayOutputStream encoded=new ByteArrayOutputStream();

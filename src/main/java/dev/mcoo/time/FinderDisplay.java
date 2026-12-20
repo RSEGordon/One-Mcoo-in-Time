@@ -148,7 +148,7 @@ final class FinderDisplay {
             }
             if (v.equipment.open) {
                 g.translate((w-740)/2,(h-470)/2);
-                v.equipment.paint(g,hover);
+                v.equipment.paint(g,hover,v);
             }
             if(v.album.open)v.album.paint(g,w,h);
             g.dispose();
@@ -220,9 +220,9 @@ final class FinderDisplay {
     private void distanceScale(Viewfinder v) {
         int center=w/2,y=h-83;
         box(center-146,y-21,292,36,PANEL);
-        float[] marks={.35f,1,3,10,30,100,10000};
-        String[] labels={".35","1","3","10","30","100","∞"};
-        double d=Math.max(.35,v.af.plane);
+        float[] marks={.2f,1,3,10,30,100,10000};
+        String[] labels={".2","1","3","10","30","100","∞"};
+        double d=Math.max(v.af.minimum,v.af.plane);
         double f=v.mm()/1000., hyper=f*f/(v.aperture()*.00003)+f;
         double near=hyper*d/(hyper+d-f), far=d>=hyper?10000:hyper*d/(hyper-d+f);
         g.setColor(new Color(100,228,154,145));
@@ -235,7 +235,7 @@ final class FinderDisplay {
         g.setColor(AMBER);g.fillRect(scaleX(center,d)-1,y-1,3,12);
     }
     private static int scaleX(int center,double d) {
-        return center-127+(int)Math.round(254*Math.clamp(Math.log(d/.35)/Math.log(500/.35),0,1));
+        return center-127+(int)Math.round(254*Math.clamp(Math.log(d/.2)/Math.log(500/.2),0,1));
     }
 
     private void instruments(Viewfinder v,String rec,int hover) {
@@ -249,7 +249,7 @@ final class FinderDisplay {
             box(w/2-180,h-53,360,39,PANEL);
             text(instant?"65mm  F8":v.value(MODE)+"   "+v.value(SHUTTER),w/2-118,h-33,17,WHITE);
             text("EV  "+v.value(EV),w/2,h-33,17,hover==EV.ordinal()?GREEN:accent);
-            text(instant?v.af.mode.label:v.mm()+"mm  "+v.value(APERTURE),w/2+116,h-33,16,WHITE);
+            text(instant?v.af.mode.label:v.focalLabel()+"mm  "+v.value(APERTURE),w/2+116,h-33,16,WHITE);
             if(!v.menu) {
                 String[] labels={"器材",v.kit.quickLabel(),"菜单"};int[] ids={BAG,FN,MENU};
                 for(int i=0;i<3;i++) {
@@ -265,6 +265,7 @@ final class FinderDisplay {
         box(18,12,40,34,hover==MODE.ordinal()?AMBER:WHITE);
         text(v.value(MODE),38,29,v.ae.mode==Exposure.Mode.AUTO?12:25,BLACK);
         if(v.ae.locked) text("AE-L",120,67,15,AMBER);
+        if(v.shiftLens() && !v.menu)text(v.optics.movements(),w/2,100,14,AMBER);
         if(v.ae.zebra!=0) text("ZEBRA "+Exposure.ZEBRA[v.ae.zebra],208,67,14,AMBER);
         g.setStroke(new BasicStroke(2));
         if(v.dial==CameraMenu.Dial.PHOTO) {
@@ -295,7 +296,7 @@ final class FinderDisplay {
         g.fillRect(0,h-78,w,78);
         int y=h-29;
         text(v.value(SHUTTER),w/10,y,27,hover==1?AMBER:WHITE);
-        text(v.value(APERTURE),w/4,y,27,v.ae.fixedIris()||hover==2?AMBER:WHITE);
+        text(v.value(APERTURE),w/4,y,25,v.ae.fixedIris()||hover==2?AMBER:WHITE);
         int pitch=Math.min(13,w/90), center=w/2;
         for(int i=-9;i<=9;i++) {
             int x=center+i*pitch;
@@ -307,7 +308,7 @@ final class FinderDisplay {
         g.setColor(AMBER);g.fillPolygon(new int[]{cursor-6,cursor+6,cursor},new int[]{y+18,y+18,y+9},3);
         text("ISO",w*3/4-26,y,14,WHITE);
         text(v.value(ISO),w*3/4+29,y,24,hover==3?AMBER:WHITE);
-        text(v.mm()+"mm",w*92/100,y,20,WHITE);
+        text(v.focalLabel()+"mm",w*92/100,y,18,WHITE);
     }
 
     private void metering(Viewfinder v) {

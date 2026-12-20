@@ -139,6 +139,10 @@ public final class Capture {
     static TimedDrive.Run drive() { return run; }
     static TileFrame tiles() {return run==null?null:run.tiles;}
     public static org.joml.Matrix4f projection(org.joml.Matrix4f original) {
+        var view=Viewfinder.active();
+        if(view!=null && view.shiftLens()) {
+            original=new org.joml.Matrix4f().translation(-2*view.shiftU(),-2*view.shiftV(),0).mul(original);
+        }
         return tiles()==null?original:tiles().projection(original);
     }
     public static int renderSize(int width,int height,boolean horizontal) {
@@ -162,6 +166,7 @@ public final class Capture {
             if(job.stack.focus() && job.lockedPlane<=0) {status="请先对焦确定中心距离";return false;}
         }
         if(job.tiles!=null) {
+            if(kit.lens==CameraKit.Lens.FISH){status="鱼眼需要完整画面，请选择 4K 或窗口原生";return false;}
             long pixels=(long)job.tiles.width*job.tiles.height;
             if(pixels>34_000_000L) {status="8K 请使用 16:9 或更宽的窗口";return false;}
             if(job.duration!=0 || view.playing!=0) {status="8K 需要固定机位和快于 1/60 秒的快门";return false;}

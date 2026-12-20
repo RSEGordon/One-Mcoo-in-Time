@@ -23,6 +23,12 @@ final class Optics {
     int near=8, cat=3, axial, sphere, breath, warp, diffuser, grade=1, coating;
     boolean automatic=true;
     boolean correctWarp=true,correctColor=true,correctShade=true,correctBreath;
+    int shiftX,shiftY,tiltX,tiltY;
+    void move(int x,int y,boolean tilt){
+        if(tilt){tiltX=Math.clamp(tiltX+x,-17,17);tiltY=Math.clamp(tiltY+y,-17,17);}
+        else {shiftX=Math.clamp(shiftX+x,-12,12);shiftY=Math.clamp(shiftY+y,-12,12);}
+    }
+    String movements(){return "SHIFT  "+shiftX+" / "+shiftY+" mm     TILT  "+tiltX*.5f+" / "+tiltY*.5f+"°";}
     // Native falloff in EV at a corner, lateral shift, pupil curvature and minimum focus in metres.
     record Design(float shade,float lateral,float curve,float minimum) {}
     private Design design=new Design(0,0,.86f,.35f);
@@ -36,6 +42,7 @@ final class Optics {
             case WIDE -> -.045f+.037f*t;
             case STANDARD -> -.021f+.035f*t;
             case TELE -> .006f+.012f*t;
+            case TRAVEL -> -.034f+.056f*(float)Math.sqrt(t);
             default -> warp*.009f;
         };
     }
@@ -59,6 +66,38 @@ final class Optics {
             case PRIME -> new Design(1.5f,.07f,.55f,.8f);
             case TELE -> new Design(.95f,.09f,.65f,1.1f);
             case SUPER -> new Design(.8f,.12f,.62f,2.4f);
+            case AURORA -> new Design(2.1f,.17f,.68f,.24f);
+            case STREET -> new Design(1.9f,.09f,.62f,.3f);
+            case NOCTURNE -> new Design(2.6f,.14f,.5f,.5f);
+            case LUMEN -> new Design(1.4f,.08f,.55f,.58f);
+            case VELVET -> new Design(1.8f,.07f,.45f,.85f);
+            case SONNET -> new Design(1.2f,.05f,.52f,.7f);
+            case CINE25,CINE35,CINE50,CINEZOOM -> new Design(.85f,.05f,.48f,lens.min*.01f);
+            case SCOPE50,SCOPE75 -> new Design(1.6f,.13f,.55f,lens.min*.016f);
+            case TRAVEL -> new Design(1.65f,.2f,.74f,.35f);
+            case FISH -> new Design(1.9f,.28f,.75f,.2f);
+            case SWIRL -> new Design(1.8f,.18f,.9f,.5f);
+            case BUBBLE -> new Design(1.2f,.12f,.35f,.85f);
+            case MIRROR -> new Design(1.5f,0,0,4f);
+            case MACRO -> new Design(.8f,.05f,.68f,.2f);
+            case SHIFT -> new Design(1.1f,.08f,.75f,.21f);
+            case LUX28 -> new Design(2.4f,.13f,.76f,.7f);
+            case LUX35 -> new Design(2.1f,.09f,.55f,.4f);
+            case LUX50 -> new Design(1.8f,.06f,.47f,.45f);
+            case NOX35 -> new Design(2.35f,.08f,.51f,.5f);
+            case NOX50 -> new Design(2.9f,.14f,.59f,1f);
+            case NOX75 -> new Design(2.2f,.06f,.43f,.85f);
+            case PK20,PK25,PK35,PK50,PK85,PK135 -> new Design(.65f,.04f,.4f,
+                    switch(lens){case PK20,PK25->.25f;case PK35->.35f;case PK50->.5f;default->.85f;});
+            case CY21 -> new Design(2.1f,.18f,.55f,.229f);
+            case CY28 -> new Design(1.9f,.13f,.5f,.254f);
+            case CY35 -> new Design(2f,.17f,.55f,.305f);
+            case CY50 -> new Design(1.8f,.11f,.94f,.381f);
+            case CY85 -> new Design(1.6f,.09f,.93f,.66f);
+            case CY100 -> new Design(1.2f,.08f,.48f,.61f);
+            case VENUS50 -> new Design(1.45f,.13f,.58f,.75f);
+            case VENUS75 -> new Design(1.3f,.11f,.57f,.85f);
+            case SATURN35,VENUS35,VENUS100,VENUS135 -> new Design(1.5f,.12f,.6f,.9f);
         };
         if(!automatic) return;
         near=8; cat=3; axial=sphere=breath=warp=coating=0;
@@ -69,7 +108,29 @@ final class Optics {
             case PRIME -> { cat=7; axial=2; sphere=-4; breath=4; }
             case TELE -> { warp=2; cat=4; sphere=-2; breath=5; }
             case SUPER -> { warp=3; cat=2; axial=1; breath=6; }
-            case FREE -> { }
+            case AURORA -> {warp=-3;cat=5;axial=1;breath=2;}
+            case STREET -> {warp=-1;cat=4;axial=1;breath=3;}
+            case NOCTURNE -> {cat=8;axial=3;sphere=-3;breath=5;}
+            case LUMEN -> {cat=5;axial=2;sphere=-5;breath=3;}
+            case VELVET -> {cat=6;axial=1;sphere=-4;breath=5;}
+            case SONNET -> {cat=3;axial=1;sphere=-2;breath=4;}
+            case CINE25,CINE35,CINE50,CINEZOOM -> {cat=2;sphere=-1;}
+            case SCOPE50,SCOPE75 -> {cat=3;sphere=-2;breath=2;}
+            case TRAVEL -> {cat=5;axial=2;breath=5;}
+            case FISH -> {cat=2;}
+            case SWIRL -> {cat=10;axial=2;sphere=3;coating=1;breath=5;}
+            case BUBBLE -> {cat=1;axial=1;sphere=6;coating=1;}
+            case MIRROR -> {cat=0;breath=3;}
+            case MACRO -> {cat=2;breath=8;}
+            case LUX28,LUX35,LUX50 -> {cat=4;axial=1;breath=2;warp=lens==CameraKit.Lens.LUX28?-2:-1;}
+            case NOX35 -> {cat=5;axial=1;sphere=-2;breath=2;}
+            case NOX50 -> {cat=9;axial=3;sphere=-4;breath=5;}
+            case NOX75 -> {cat=5;axial=1;sphere=-5;breath=3;}
+            case PK20,PK25,PK35,PK50,PK85,PK135 -> {cat=1;}
+            case CY21,CY28,CY35 -> {cat=5;axial=2;warp=-2;breath=5;sphere=-2;}
+            case CY50,CY85,CY100 -> {cat=6;axial=2;breath=6;sphere=-3;}
+            case SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135 -> {cat=3;breath=3;axial=1;}
+            case SHIFT,FREE -> { }
         }
     }
     String glassValue(int i) {
@@ -134,7 +195,7 @@ final class Optics {
         float t=Math.clamp(stops/6f,0f,1f);
         float iris=t*t*(3f-2f*t);
         if (diffuser==3) return 1.45f+.25f*iris;
-        return (.012f+.72f*iris)*(1-.52f*diffusion())*(1-.09f*coating);
+        return blades==0?0:(.012f+.72f*iris)*(1-.52f*diffusion())*(1-.09f*coating);
     }
 
     void scan() throws IOException {
@@ -148,8 +209,8 @@ final class Optics {
     String value(int index,Viewfinder view) {
         return switch (Control.values()[index]) {
             case FOCUS -> view.af.mode.label;
-            case BLADES -> blades+" 片";
-            case APERTURE -> "F"+view.aperture();
+            case BLADES -> blades==0?"固定环形":blades+" 片";
+            case APERTURE -> view.iris(view.aperture());
             case BOKEH -> bokeh*10+"%";
             case ARC -> arc*10+"%";
             case DIFFUSER -> filterName();

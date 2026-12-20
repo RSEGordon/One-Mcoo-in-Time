@@ -23,13 +23,54 @@ final class CameraKit {
         Body(String label,String specs) { this.label=label; this.specs=specs; }
     }
     enum Lens {
-        FREE("Free Zoom",14,600,1.2f,0), WIDE("Wide",14,24,2.8f,5), STANDARD("Standard",24,70,2.8f,7),
-        PRIME("Portrait",85,85,1.8f,9), TELE("Tele",70,200,2.8f,8), SUPER("Super Tele",200,600,5.6f,9);
-        final String name;
+        FREE("Free Zoom",14,600,1.2f,0,"自由变焦 · 可调叶片"), WIDE("Wide",14,24,2.8f,5,"超广角"), STANDARD("Standard",24,70,2.8f,7,"标准变焦"),
+        PRIME("Portrait",85,85,1.8f,9,"轻量人像"), TELE("Tele",70,200,2.8f,8,"长焦变焦"), SUPER("Super Tele",200,600,5.6f,9,"超长焦"),
+        AURORA("Aurora",24,24,1.4f,9,"星野广角"), STREET("Street",35,35,1.2f,11,"环境人像"),
+        NOCTURNE("Nocturne",50,50,.95f,11,"夜景 · 极浅景深"), LUMEN("Lumen",58,58,1.4f,9,"柔和过渡"),
+        VELVET("Velvet",85,85,1.2f,11,"柔润人像"), SONNET("Sonnet",135,135,1.8f,11,"远摄人像"),
+        CINE25("Atlas 25",25,25,1.8f,11,"广角 · 低呼吸",2,1), CINE35("Atlas 35",35,35,1.4f,11,"标准 · 低呼吸",1.5f,1),
+        CINE50("Atlas 50",50,50,1.2f,11,"高速 · 低呼吸",1.3f,1), CINEZOOM("Dolly",28,80,2.8f,11,"恒定通光量变焦",3,1),
+        SCOPE50("Scope Blue",50,50,1.8f,10,"1.6× 变形 · 蓝色拉丝",2.1f,1.6f), SCOPE75("Scope Gold",75,75,2f,12,"2× 变形 · 琥珀拉丝",2.4f,2),
+        TRAVEL("Voyager",28,400,4,9,"天涯头 · 14.3× 变焦"), FISH("Orbit",10,10,2.8f,7,"对角线鱼眼"),
+        SWIRL("Helios 44-2",58,58,2,8,"八羽怪 · 4 组 6 片 · 旋焦"), BUBBLE("Opal",100,100,2.8f,15,"泡泡散景 · 亮边"),
+        MIRROR("Eclipse",500,500,8,0,"折返 · 环形散景"), MACRO("Dew",100,100,2.8f,9,"微距 · 0.20 m"),
+        LUX28("Summilux-M",28,28,1.4f,9,"ASPH. · 7 组 10 片"), LUX35("Summilux-M",35,35,1.4f,11,"ASPH. · 5 组 9 片"),
+        NOX35("Noctilux-M",35,35,1.2f,11,"ASPH. · 5 组 10 片"), LUX50("Summilux-M",50,50,1.4f,11,"ASPH. · 5 组 8 片"),
+        NOX50("Noctilux-M",50,50,.95f,11,"ASPH. · 5 组 8 片"), NOX75("Noctilux-M",75,75,1.25f,11,"ASPH. · 6 组 9 片"),
+        PK20("CineAlta PK6",20,20,1.8f,9,"S35 · 超广角",2,1), PK25("CineAlta PK6",25,25,1.8f,9,"S35 · 广角",2,1),
+        PK35("CineAlta PK6",35,35,1.8f,9,"S35 · 标准",2,1), PK50("CineAlta PK6",50,50,1.8f,9,"S35 · 中近景",2,1),
+        PK85("CineAlta PK6",85,85,1.8f,9,"S35 · 特写",2,1), PK135("CineAlta PK6",135,135,1.8f,9,"S35 · 长焦",2,1),
+        CY21("Distagon T*",21,21,2.8f,9,"Contax · TLS 改装",3.2f,1), CY28("Distagon T*",28,28,2,9,"Contax · Hollywood",2.2f,1),
+        CY35("Distagon T*",35,35,1.4f,9,"Contax · TLS 改装",1.6f,1), CY50("Planar T* AE",50,50,1.4f,6,"Contax · 忍者星",1.6f,1),
+        CY85("Planar T* AE",85,85,1.4f,8,"Contax · 忍者星",1.6f,1), CY100("Planar T*",100,100,2,9,"Contax · TLS 改装",2.1f,1),
+        SATURN35("Saturn",35,35,2.8f,10,"1.6× · 13 组 18 片 · 中性",2.9f,1.6f), VENUS35("Venus",35,35,2.8f,10,"1.6× · 13 组 18 片",2.9f,1.6f),
+        VENUS50("Venus",50,50,2.8f,10,"1.6× · 13 组 16 片",2.9f,1.6f), VENUS75("Venus",75,75,2.8f,10,"1.6× · 13 组 15 片",2.9f,1.6f),
+        VENUS100("Venus",100,100,2.8f,13,"1.6× · 13 组 15 片",2.9f,1.6f), VENUS135("Venus",135,135,2.8f,12,"1.8× · 11 组 16 片",2.9f,1.8f),
+        SHIFT("Axis TS",24,24,3.5f,8,"移轴 · ±12 mm / ±8.5°");
+        final String name,description;
         final int min,max,blades;
-        final float open;
-        Lens(String name,int min,int max,float open,int blades) { this.name=name; this.min=min; this.max=max; this.open=open; this.blades=blades; }
-        String label() { return (min==max?""+min:min+"–"+max)+"mm   F"+open; }
+        final float open,transmission,squeeze;
+        Lens(String name,int min,int max,float open,int blades,String description) {this(name,min,max,open,blades,description,open,1);}
+        Lens(String name,int min,int max,float open,int blades,String description,float t,float squeeze) {
+            this.name=name;this.min=min;this.max=max;this.open=open;this.blades=blades;this.description=description;
+            this.transmission=t/open;this.squeeze=squeeze;
+        }
+        float maximum(float mm) {
+            if(this!=TRAVEL)return open;
+            return mm<=28?4:mm<=35?4.5f:mm<=50?5:mm<=70?5.6f:mm<=105?6.3f:mm<=200?7.1f:8;
+        }
+        String iris(float f) {
+            if(transmission==1)return "F"+f;
+            return "T"+Math.round(f*transmission*10)/10f;
+        }
+        String label() {return (min==max?""+min:min+"–"+max)+"mm   "+iris(open)+(this==TRAVEL?"–8":"");}
+        boolean super35(){return switch(this){case PK20,PK25,PK35,PK50,PK85,PK135->true;default->false;};}
+        boolean contax(){return switch(this){case CY21,CY28,CY35,CY50,CY85,CY100->true;default->false;};}
+        boolean ninja(){return this==CY50 || this==CY85;}
+        boolean closesAt16(){return switch(this){
+            case SWIRL,LUX28,LUX35,LUX50,NOX35,NOX50,NOX75,SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135->true;
+            default->false;
+        };}
     }
     enum Stock {
         DAY("Sunlit 100",100,36,1), NEG("Amber 400",400,36,2), NIGHT("Tungsten 800",800,36,3), MONO("Silver 400",400,36,4),

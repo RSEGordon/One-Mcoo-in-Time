@@ -85,13 +85,13 @@ final class Dng {
     private static Directory details(Shot shot) {
         Directory d=new Directory();
         d.put(33434,RATIONAL,(int)Math.round(shot.seconds()*1_000_000),1_000_000);
-        d.put(33437,RATIONAL,Math.round(10*shot.aperture()),10);
+        d.put(33437,RATIONAL,Math.round(100*shot.aperture()),100);
         d.put(34855,SHORT,Math.min(65535,shot.iso()));
         d.put(34864,SHORT,3);
         d.put(34867,LONG,shot.iso());
         d.text(36867,shot.time().format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")));
         d.put(37380,SRATIONAL,shot.thirds(),3);
-        d.put(37386,RATIONAL,shot.mm(),1);
+        d.put(37386,RATIONAL,Math.round(shot.mm()*100),100);
         d.put(41987,SHORT,shot.awb()?0:1);
         d.text(42036,shot.lens());
         return d;

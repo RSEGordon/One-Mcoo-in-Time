@@ -47,9 +47,13 @@ final class PhotoPass {
             uniform vec4 tile;
             vec2 fullUV(vec2 p) {return p*tile.xy+tile.zw;}
             uniform vec2 focus, projection;
+            uniform vec2 tiltSlope;
             uniform float lens, aperture, maxAperture, manualFocus, bokeh, arc, stars, sensorWidth, softness;
             uniform float catEye, longitudinal, spherical, nearStrength, distortion, breathing, irisCurve;
             uniform int blades, spikes;
+            uniform float anamorphic, ringRadius, bubble, swirl;
+            uniform bool fisheye,ninja,neutralStreak;
+            uniform float microContrast,veiling;
             const float PI = 3.14159265;
             float distanceAt(vec2 p) {
                 float ndc = textureLod(depthMap, clamp(p, vec2(0.001), vec2(0.999)),0.0).r * 2.0 - 1.0;
@@ -69,12 +73,21 @@ final class PhotoPass {
                 float r2=dot(axis*dims,axis*dims)/dot(dims,dims);
                 float extension=breathing*clamp(lens*.001/max(target,.01),0.0,.15);
                 float radial=1.0-distortion*r2;
+                if(fisheye)radial/=max(1.,2.-r2);
                 return (.5+.5*axis*radial/((1.0+extension)*(1.0+max(-distortion,0.0)))-tile.zw)/tile.xy;
             }
             float focalPlane() {
                 if (manualFocus>0.0) return manualFocus;
                 float z=lightDepth(sourceUV(focus,1e6));
                 return breathing>0.0 ? lightDepth(sourceUV(focus,z)) : z;
+            }
+            // Tilt about the selected focus point. Inverse depth varies linearly over the sensor.
+            float planeAt(vec2 p) {
+                float z=focalPlane();
+                if(tiltSlope==vec2(0.))return z;
+                vec2 dims=vec2(textureSize(scene,0))/tile.xy;
+                vec2 mm=(fullUV(p)-focus)*sensorWidth*dims/dims.x;
+                return 1./clamp(1./z+1000.*dot(tiltSlope,mm)/(lens*lens),.0001,4.76);
             }
             float cocAt(float z,float target) {
                 if (aperture <= 0.0) return 0.0;
@@ -90,10 +103,16 @@ final class PhotoPass {
                 vec2 size=vec2(textureSize(scene,0));
                 size/=tile.xy;
                 float offAxis=length((fullUV(p)*2.0-1.0)*size)/length(size);
-                return catEye*smoothstep(.15,1.0,offAxis)*min(1.0,maxAperture/max(aperture,.1));
+                float clip=catEye*smoothstep(.15,1.0,offAxis)*min(1.0,maxAperture/max(aperture,.1));
+                return max(clip,swirl*smoothstep(.06,.88,offAxis));
             }
             vec2 pupilOffset(vec2 unit,vec2 axis,float amount) {
-                return unit-axis*dot(unit,axis)*(.55*amount);
+                vec2 d=unit-axis*dot(unit,axis)*(.55*amount);
+                return vec2(d.x/anamorphic,d.y);
+            }
+            float pupilRadius(float sampleArea) {
+                float area=mix(sampleArea,sqrt(sampleArea),bubble);
+                return sqrt(mix(ringRadius*ringRadius,1.,area));
             }
             float pupil(float angle) {
                 if (blades < 3) return 1.0;
@@ -102,7 +121,13 @@ final class PhotoPass {
                 // Wide open, the lens barrel defines the pupil. Only stopped-down
                 // blades shape the opening; curved blades soften the polygon corners.
                 float stops = 2.0 * log2(max(aperture / maxAperture, 1.0));
-                return mix(1.0, polygon, irisCurve * smoothstep(0.0, 3.5, stops));
+                float shape=mix(1.0, polygon, irisCurve * smoothstep(0.0, 3.5, stops));
+                if(ninja) {
+                    float phase=fract(angle*float(blades)/(2.*PI));
+                    float notch=smoothstep(.0,.2,phase)*(1.-smoothstep(.2,1.,phase));
+                    shape*=1.-.29*notch*smoothstep(.05,1.2,stops)*(1.-smoothstep(3.,5.,stops));
+                }
+                return shape;
             }
             """;
     // Reject isolated edge samples. The center receives the most weight for small targets.
@@ -155,7 +180,7 @@ final class PhotoPass {
                 }
                 if(!peaking || manualFocus<=0.0) return;
                 float z=lightDepth(sourceUV(p,manualFocus));
-                float radius=cocAt(z,manualFocus);
+                float radius=cocAt(z,planeAt(p));
                 if(radius>1.25) return;
                 vec2 stepUV=1.0/vec2(textureSize(scene,0));
                 vec3 dx=textureLod(scene,p+vec2(stepUV.x,0),0).rgb-textureLod(scene,p-vec2(stepUV.x,0),0).rgb;
@@ -173,7 +198,7 @@ final class PhotoPass {
             layout(location=2) out float weightedRadius;
             layout(location=3) out vec4 uncovered;
             void main() {
-                float target=focalPlane(), z=distanceAt(uv);
+                float target=planeAt(uv), z=distanceAt(uv);
                 float coverage = smoothstep(1.01, 1.08, z / target);
                 vec3 rgb = texelFetch(scene, ivec2(gl_FragCoord.xy), 0).rgb;
                 result = vec4(rgb * coverage, coverage);
@@ -204,7 +229,7 @@ final class PhotoPass {
             uniform vec4 rotationDelta;
             uniform vec3 eyeDelta,subjectDelta;
             uniform vec2 filmSpan,subjectDepth,subjectSize;
-            float motionDepth(vec2 p) {return lightDepth(sourceUV(p,max(.35,manualFocus)));}
+            float motionDepth(vec2 p) {return lightDepth(sourceUV(p,max(.2,manualFocus)));}
             vec3 integrateMotion(vec2 p) {
                 float z=motionDepth(p);
                 vec3 ray=vec3((p-.5)*filmSpan,-1.)*z;
@@ -298,7 +323,7 @@ final class PhotoPass {
                 for(int j=0;j<32;j++) {
                     float a=float(j)*2.399963;
                     vec2 d=pupilOffset(vec2(cos(a),sin(a)),dir,strength);
-                    vec2 tap=p+d*pupil(a)*sqrt((float(j)+.5)/32.0)*radius/size;
+                    vec2 tap=p+d*pupil(a)*pupilRadius((float(j)+.5)/32.0)*radius/size;
                     layer+=textureLod(nearColor,tap,lod);
                     back+=textureLod(underColor,tap,lod);
                 }
@@ -315,7 +340,7 @@ final class PhotoPass {
             }
             vec3 throughLens() {
                 vec2 size = vec2(textureSize(scene, 0));
-                float target=aperture>0.0 ? focalPlane() : 1e6;
+                float target=aperture>0.0 ? planeAt(uv) : 1e6;
                 vec2 p0=sourceUV(uv,target);
                 vec2 dir=normalize((fullUV(p0)-.5)*size/tile.xy+vec2(.0001));
                 float squeezeAmount=squeeze(p0);
@@ -334,7 +359,7 @@ final class PhotoPass {
                             float angle = float(i) * 2.399963;
                             float radial = (float(i)+.5)/float(taps);
                             vec2 d=pupilOffset(vec2(cos(angle),sin(angle)),dir,squeezeAmount);
-                            vec2 p = p0 + d * pupil(angle) * sqrt(radial) * radius / size;
+                            vec2 p = p0 + d * pupil(angle) * pupilRadius(radial) * radius / size;
                             float w = (1.0-softness*.65*radial)*(1.0+spherical*(radial-.5)*1.5);
                             if (behind) {
                                 vec4 farSample = textureLod(farColor,p,lod);
@@ -364,6 +389,12 @@ final class PhotoPass {
                 }
                 if (aperture>0.0 && nearStrength>0.0) color=spill(color,p0,size,dir,squeezeAmount);
                 if (scatterOn) color += texture(highlights,p0).rgb;
+                if(microContrast!=0. || veiling>0.) {
+                    vec3 local=decode(textureLod(scene,p0,1.5).rgb);
+                    vec3 wide=decode(textureLod(scene,p0,3.5).rgb);
+                    color+=microContrast*clamp(color-local,-.15*color,.15*color)*(1.-smoothstep(.5,2.,radius));
+                    color=mix(color,wide,veiling);
+                }
                 if (halo>0.0) {
                     float lod=max(1.0,log2(size.y/110.0));
                     vec3 closeGlow=decode(textureLod(scene,p0,lod).rgb);
@@ -397,7 +428,7 @@ final class PhotoPass {
                     }
                     if(fusion==2) {
                         float z=lightDepth(sourceUV(uv,manualFocus));
-                        float disc=cocAt(z,manualFocus);
+                        float disc=cocAt(z,planeAt(uv));
                         float w=1./(1.+disc*disc*disc*disc);
                         result=vec4(color*w,w);return;
                     }
@@ -458,12 +489,12 @@ final class PhotoPass {
                 float contrast = (best - peak(textureLod(scene,pos,3.5).rgb)) / max(1.0,best);
                 vec3 tint = sensorPath ? source / max(1.0,best) : source*source;
                 energy = tint * smoothstep(.58,.96,best) * smoothstep(.12,.58,contrast);
-                radius = aperture>0.0 ? cocAt(lightDepth(pos),focalPlane()) : 0.0;
+                radius = aperture>0.0 ? cocAt(lightDepth(pos),planeAt(pos)) : 0.0;
             }
             """;
     private static final String SPRITES = "#version 330 core\n" + OPTICAL + """
             layout(points) in;
-            layout(triangle_strip,max_vertices=12) out;
+            layout(triangle_strip,max_vertices=16) out;
             in vec3 energy[];
             in float radius[];
             out vec2 coord;
@@ -477,10 +508,11 @@ final class PhotoPass {
                 for (int i=0;i<4;i++) {
                     coord=vec2(i%2,i/2)*2.0-1.0;
                     tint=c; kind=type;
-                    direction=normalize(gl_in[0].gl_Position.xy*size+vec2(.001));
+                    direction=normalize((fullUV(gl_in[0].gl_Position.xy*.5+.5)-.5)*size/tile.xy+vec2(.001));
                     clipping=type==0 ? squeeze(center*.5+.5) : 0.0;
                     sourceZ=lightDepth(gl_in[0].gl_Position.xy*.5+.5);
-                    gl_Position=vec4(center+coord*2.0*r/size,0,1);
+                    vec2 shape=type==4?vec2(1.,.018):type==0?vec2(1./anamorphic,1.):vec2(1.);
+                    gl_Position=vec4(center+coord*shape*2.0*r/size,0,1);
                     EmitVertex();
                 }
                 EndPrimitive();
@@ -491,6 +523,10 @@ final class PhotoPass {
                 float r=radius[0], unit=float(textureSize(scene,0).y)/540.0;
                 if (r>2.0 && bokeh>0.0) sprite(p,r,energy[0]*bokeh*min(.56,(6.0+3.0*softness)*unit/r),0);
                 if (r<=2.0 && stars>0.0) sprite(p,56.0*unit,energy[0]*stars,1);
+                if(anamorphic>1. && r<12.) {
+                    vec3 streak=neutralStreak?vec3(.7):anamorphic>1.8?vec3(1.,.52,.14):vec3(.12,.52,1.);
+                    sprite(p,132.*unit,streak*max(energy[0].r,max(energy[0].g,energy[0].b))*.68/(1.+.15*r),4);
+                }
                 if (arc>0.0 && length(p)>.08) {
                     sprite(-p*.68,32.0*unit,energy[0]*arc*.17,2);
                     sprite(-p*.29,11.0*unit,energy[0]*arc*.065,3);
@@ -514,15 +550,19 @@ final class PhotoPass {
                     float d=max(length(coord+shift),length(coord-shift))/pupil(a);
                     float edge = clamp(fwidth(d)*1.25,.085,.35);
                     if(d>1.0) discard;
-                    float target = focalPlane();
+                    float target = planeAt(gl_FragCoord.xy/vec2(textureSize(scene,0)));
                     if(kind==0 && distanceAt(gl_FragCoord.xy/vec2(textureSize(scene,0)))<min(sourceZ*.85,target*1.12)) discard;
                     c*=(.69+.15*smoothstep(.55,.88,d))*(1.0-smoothstep(1.0-edge-.14*softness,1.0,d));
                     if(kind==0) {
+                        if(ringRadius>0.)c*=smoothstep(ringRadius-.06,ringRadius+.04,d)*1.45;
+                        c*=mix(1.,.25+2.1*smoothstep(.67,.91,d),bubble);
                         float signZ=sourceZ<target ? 1.0 : -1.0;
                         c*=max(.05,1.0+spherical*(2.0*d*d-1.0));
                         c*=1.0+vec3(.58,-.6,.53)*longitudinal*signZ*smoothstep(.56,.93,d);
                     }
                     if(kind==3) c*=vec3(.38,1.0,.71);
+                } else if(kind==4) {
+                    c*=exp(-abs(coord.x)*3.8-abs(coord.y)*5.)*(1.-smoothstep(.68,1.,abs(coord.x)));
                 } else if(kind==1) {
                     float s=abs(cos(a*float(spikes)*.5));
                     c*=pow(s,30.0+170.0*r)*exp(-r*3.6)*(1.0-smoothstep(.72,1.0,r));
@@ -614,6 +654,27 @@ final class PhotoPass {
         glUniform1f(glGetUniformLocation(id,"softness"),view.kit.softness*.5f);
         glUniform1f(glGetUniformLocation(id,"catEye"),lens.cat*.1f);
         float pupil=lens.pupilRatio(view);
+        var glass=view.kit.lens;
+        glUniform2f(glGetUniformLocation(id,"tiltSlope"),view.shiftLens()?(float)Math.tan(Math.toRadians(.5*lens.tiltX)):0,
+                view.shiftLens()?(float)Math.tan(Math.toRadians(.5*lens.tiltY)):0);
+        float contrast=glass.contax()?.26f:glass.super35()?.14f:0;
+        float veil=switch(glass){
+            case SWIRL -> .085f;
+            case NOX50 -> .055f;
+            case NOX35,NOX75 -> .025f;
+            case CY50,CY85 -> .065f;
+            case CY28,CY35 -> .035f;
+            default -> 0;
+        };
+        glUniform1f(glGetUniformLocation(id,"microContrast"),contrast);
+        glUniform1f(glGetUniformLocation(id,"veiling"),veil*pupil*pupil);
+        glUniform1i(glGetUniformLocation(id,"ninja"),glass.ninja()?1:0);
+        glUniform1i(glGetUniformLocation(id,"neutralStreak"),glass==CameraKit.Lens.SATURN35?1:0);
+        glUniform1f(glGetUniformLocation(id,"anamorphic"),glass.squeeze);
+        glUniform1f(glGetUniformLocation(id,"ringRadius"),glass==CameraKit.Lens.MIRROR?.52f:0);
+        glUniform1f(glGetUniformLocation(id,"bubble"),glass==CameraKit.Lens.BUBBLE?pupil:0);
+        glUniform1f(glGetUniformLocation(id,"swirl"),glass==CameraKit.Lens.SWIRL?1.32f*pupil:0);
+        glUniform1i(glGetUniformLocation(id,"fisheye"),glass==CameraKit.Lens.FISH?1:0);
         glUniform1f(glGetUniformLocation(id,"irisCurve"),lens.curve());
         glUniform1f(glGetUniformLocation(id,"longitudinal"),lens.axial*.1f*pupil);
         glUniform1f(glGetUniformLocation(id,"spherical"),lens.sphere*.1f*pupil*pupil);
@@ -828,7 +889,7 @@ final class PhotoPass {
             }
             Optics o = v.optics;
             float stars = Capture.hasClair() ? 0f : v.diffraction();
-            boolean lights = o.arc>0 || stars>0 || (o.bokeh>0 && v.aperture()>0);
+            boolean lights = v.kit.lens.squeeze>1 || o.arc>0 || stars>0 || (o.bokeh>0 && v.aperture()>0);
             if (lights) {
                 glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,glow,0);
                 glClearBufferfv(GL_COLOR,0,new float[4]);

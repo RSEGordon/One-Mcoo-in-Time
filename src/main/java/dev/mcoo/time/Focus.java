@@ -152,15 +152,16 @@ final class Focus {
         if(rel.lengthSqr()>512*512) return null;
         Vector3f local=camera.rotation().transformInverse(new Vector3f((float)rel.x,(float)rel.y,(float)rel.z));
         float z=-local.z;
-        if(z<.35f || Math.abs(local.x)>z*2 || Math.abs(local.y)>z*2) return null;
+        if(z<.2f || Math.abs(local.x)>z*2 || Math.abs(local.y)>z*2) return null;
         float k=(float)(.5/Math.tan(Math.toRadians(view.verticalFov()*.5)))/z;
         float aspect=(float)mc.getWindow().getWidth()/Math.max(1,mc.getWindow().getHeight());
-        float dx=local.x*k/aspect,dy=local.y*k;
+        float dx=local.x*k/aspect-view.shiftU(),dy=local.y*k-view.shiftV();
         // Invert PhotoPass.sourceUV so a tracked point follows barrel/pincushion and breathing.
         float warp=view.optics.warp(view);
         float expand=(1+view.optics.breath(view)*Math.min(.15f,view.mm()*.001f/Math.max(minimum,plane)))*(1+Math.max(-warp,0));
         float r2=4*(dx*dx*aspect*aspect+dy*dy)/(aspect*aspect+1),factor=expand;
         for(int i=0;i<3;i++) factor=expand/(1-warp*r2*factor*factor);
+        if(view.kit.lens==CameraKit.Lens.FISH)factor*=4f/(1+(float)Math.sqrt(1+8*r2*factor*factor));
         float u=.5f+dx*factor,v=.5f+dy*factor;
         if(!view.inFrame(u,v)) return null;
         float radius=(float)Math.max(box.getXsize(),box.getZsize());

@@ -2,6 +2,7 @@ package dev.mcoo.time;
 
 import java.awt.*;
 import static dev.mcoo.time.CameraKit.*;
+import static dev.mcoo.time.CameraKit.Lens.*;
 import static org.lwjgl.glfw.GLFW.*;
 
 /** Camera bag: the preview follows the selected kit; changes are saved on exit. */
@@ -17,12 +18,34 @@ final class Equipment {
     private int tab;
     private int row;
     private int dropdown=-1;
-    void show(int page) {open=true;tab=page;dropdown=-1;}
+    private static final String[] GROUPS={"常用焦段","大光圈定焦","电影 / 变形","特殊 / 旅行","Leica M","Sony PK6","Zeiss Contax","SIRUI 变宽","建筑 / 移轴","★ 收藏"};
+    private static final Lens[][] SERIES={{FREE,WIDE,STANDARD,PRIME,TELE,SUPER},{AURORA,STREET,NOCTURNE,LUMEN,VELVET,SONNET},
+            {CINE25,CINE35,CINE50,CINEZOOM,SCOPE50,SCOPE75},{TRAVEL,FISH,SWIRL,BUBBLE,MIRROR,MACRO},
+            {LUX28,LUX35,NOX35,LUX50,NOX50,NOX75},{PK20,PK25,PK35,PK50,PK85,PK135},
+            {CY21,CY28,CY35,CY50,CY85,CY100},{SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135},{SHIFT}};
+    private static final int PER_PAGE=6;
+    private int group,first;
+    private Lens[] list=SERIES[0];
+    private double angle=.65;
+    boolean rotating;
+    private boolean starred(Lens lens){return kit.memory.containsKey("memory.favorite."+lens.name());}
+    private void favorite(Lens lens){
+        String key="memory.favorite."+lens.name();
+        if(starred(lens))kit.memory.remove(key);else kit.memory.setProperty(key,"true");
+        if(group==SERIES.length) {int offset=first;selectGroup(group);first=Math.min(offset,Math.max(0,(list.length-1)/PER_PAGE*PER_PAGE));}
+        kit.save();
+    }
+    private void selectGroup(int n){
+        group=n;first=0;
+        list=n==SERIES.length?java.util.Arrays.stream(Lens.values()).filter(this::starred).toArray(Lens[]::new):SERIES[n];
+    }
+    private void locate(){for(int i=0;i<SERIES.length;i++)if(java.util.Arrays.asList(SERIES[i]).contains(kit.lens)){selectGroup(i);break;}}
+    void show(int page) {open=true;tab=page;dropdown=-1;rotating=false;locate();}
     void styles() {show(0);dropdown=kit.layout.ordinal();}
     private int count() {
         return switch(tab) {
             case 0 -> Body.values().length;
-            case 1 -> Lens.values().length;
+            case 1 -> Math.min(PER_PAGE,list.length-first);
             case 2 -> 4;
             case 4 -> 5;
             case 5 -> 2;
@@ -32,7 +55,7 @@ final class Equipment {
     private int current() {
         return switch(tab) {
             case 0 -> kit.body.ordinal();
-            case 1 -> kit.lens.ordinal();
+            case 1 -> java.util.Arrays.asList(list).indexOf(kit.lens)-first;
             case 2 -> kit.film.ordinal();
             case 4 -> row;
             case 5 -> kit.instant.ordinal()-4;
@@ -43,11 +66,20 @@ final class Equipment {
         if(dropdown>=0) return x>=508 && x<720 && y>=92 && y<252 ? 30+(y-92)/40 : 22;
         if(kit.digital() && x>=508 && x<720 && y>=52 && y<91) return 22;
         if(x>=16 && x<16+tabs().length*102 && y>=52 && y<91) return 10+tabs()[(x-16)/102];
-        if(x>=390 && x<720 && y>=105 && y<105+count()*49) return (y-105)/49;
+        if(tab==1 && x>=18 && x<374 && y>=292 && y<452)return 40+2*((y-292)/32)+(x-18)/178;
+        if(tab==1 && x>=18 && x<374 && y>=104 && y<270)return 70;
+        if(tab==1 && list.length>PER_PAGE && x>=390 && x<520 && y>=417 && y<459)return x<455?71:72;
+        int top=tab==1?142:105,pitch=tab==1?44:49;
+        if(x>=390 && x<720 && y>=top && y<top+count()*pitch) return (tab==1 && x>=674?60:0)+(y-top)/pitch;
         if(x>=523 && x<720 && y>=417 && y<459) return 20;
         if((tab==2||tab==5) && kit.remaining()==0 && x>=390 && x<516 && y>=417 && y<459) return 21;
         return -1;
     }
+    void scroll(Viewfinder v,int hit,double dy){
+        if(tab==1 && hit==70){v.zoom(dy);v.overlay.invalidate();}
+        else if(dropdown>=0 || tab==1 && (hit>=0 && hit<6 || hit>=60 && hit<66))key(v,dy>0?GLFW_KEY_UP:GLFW_KEY_DOWN);
+    }
+    void rotate(double dx){angle=Math.clamp(angle+dx*5,.04,1.55);}
     void key(Viewfinder v,int key) {
         if(dropdown>=0) {
             switch(key) {
@@ -66,9 +98,16 @@ final class Equipment {
                 choose(v,10+pages[Math.floorMod(idx+(key==GLFW_KEY_LEFT?-1:1),pages.length)]);
             }
             case GLFW_KEY_U -> {if(kit.digital()) choose(v,22);}
+            case GLFW_KEY_F -> {if(tab==1){favorite(kit.lens);v.overlay.invalidate();}}
+            case GLFW_KEY_S -> {if(tab==1)choose(v,40+SERIES.length);}
+            case GLFW_KEY_PAGE_UP,GLFW_KEY_PAGE_DOWN -> {if(tab==1)choose(v,40+Math.floorMod(group+(key==GLFW_KEY_PAGE_UP?-1:1),GROUPS.length));}
             case GLFW_KEY_UP, GLFW_KEY_DOWN -> {
                 if (tab==4) { row=Math.floorMod(row+(key==GLFW_KEY_UP?-1:1),count()); v.overlay.invalidate(); }
-                else if (count()>0) choose(v,Math.floorMod(current()+(key==GLFW_KEY_UP?-1:1),count()));
+                else if(tab==1 && list.length!=0) {
+                    int next=current()<0 || current()>=count()?(key==GLFW_KEY_UP?count()-1:0):current()+(key==GLFW_KEY_UP?-1:1);
+                    int absolute=Math.floorMod(first+next,list.length);
+                    first=absolute/PER_PAGE*PER_PAGE;choose(v,absolute%PER_PAGE);
+                } else if (count()>0) choose(v,Math.floorMod(current()+(key==GLFW_KEY_UP?-1:1),count()));
             }
             case GLFW_KEY_R -> choose(v,21);
         }
@@ -79,10 +118,15 @@ final class Equipment {
         if(kit.digital() && hit==22) dropdown=dropdown<0?kit.layout.ordinal():-1;
         if(kit.digital() && hit>=30 && hit<30+Layout.values().length) {kit.layout=Layout.values()[hit-30];dropdown=-1;kit.save();}
         if(hit>=10 && java.util.Arrays.binarySearch(tabs(),hit-10)>=0) tab=hit-10;
+        if(tab==1 && hit>=40 && hit<40+GROUPS.length)selectGroup(hit-40);
+        if(tab==1 && hit>=60 && hit<60+count())favorite(list[first+hit-60]);
+        if(tab==1 && hit==70)rotating=true;
+        if(tab==1 && (hit==71 || hit==72) && list.length>PER_PAGE)
+            first=PER_PAGE*Math.floorMod(first/PER_PAGE+(hit==71?-1:1),(list.length+PER_PAGE-1)/PER_PAGE);
         if(hit>=0 && hit<count()) {
             switch(tab) {
-                case 0 -> v.changeBody(Body.values()[hit]);
-                case 1 -> { kit.lens=Lens.values()[hit]; v.fitLens(); }
+                case 0 -> {v.changeBody(Body.values()[hit]);locate();}
+                case 1 -> { kit.lens=list[first+hit]; v.fitLens(); }
                 case 2 -> kit.film=Stock.values()[hit];
                 case 5 -> kit.instant=Stock.values()[hit+4];
                 case 3 -> kit.meter=hit;
@@ -106,7 +150,7 @@ final class Equipment {
     private void label(Graphics2D g,String s,int x,int y,int size,Color color) {
         g.setColor(color); g.setFont(new Font("SansSerif",Font.BOLD,size)); g.drawString(s,x,y);
     }
-    void paint(Graphics2D g,int hover) {
+    void paint(Graphics2D g,int hover,Viewfinder view) {
         g.setColor(new Color(13,16,20,248));g.fillRoundRect(0,0,740,470,16,16);
         label(g,"ONE MCOO   /   器材库",22,33,19,WHITE);
         label(g,"CAMERA BAG",601,32,15,DIM);
@@ -117,22 +161,39 @@ final class Equipment {
             label(g,TABS[page],46+i*102,78,17,page==tab?INK:WHITE);
         }
         g.setPaint(new GradientPaint(0,105,new Color(64,71,79),0,345,INK));
-        g.fillRoundRect(18,105,356,235,9,9);
-        camera(g);
-        label(g,kit.body.label,26,366,20,WHITE);
-        label(g,kit.body.specs,26,390,14,DIM);
-        label(g,kit.body==Body.INSTANT?"固定镜头   65mm  F8":kit.lens.name+"    "+kit.lens.label(),26,418,15,WHITE);
-        label(g,kit.stock()==null?kit.meterName():kit.stock().name+"    ISO "+kit.stock().iso+"    剩余 "+kit.remaining()+" 张",26,446,15,GOLD);
+        g.fillRoundRect(18,105,356,tab==1?158:235,9,9);
+        if(tab==1) {
+            LensModel.draw(g,kit.lens,view.mm(),angle);
+            label(g,"拖动旋转",28,124,12,DIM);
+            if(kit.lens.max!=kit.lens.min)label(g,"滚轮变焦",312,124,12,DIM);
+            label(g,kit.lens.name+"   "+view.focalLabel()+"mm  "+view.value(Viewfinder.Setting.APERTURE),23,283,15,WHITE);
+            for(int i=0;i<GROUPS.length;i++) {
+                int x=18+i%2*178,y=292+i/2*32;
+                g.setColor(group==i?GOLD:hover==40+i?new Color(75,81,88):new Color(38,43,50));g.fillRoundRect(x+3,y,172,29,6,6);
+                label(g,GROUPS[i],x+16,y+20,14,group==i?INK:WHITE);
+            }
+        } else {
+            camera(g);
+            label(g,kit.body.label,26,366,20,WHITE);
+            label(g,kit.body.specs,26,390,14,DIM);
+            label(g,kit.body==Body.INSTANT?"固定镜头   65mm  F8":kit.lens.name+"    "+kit.lens.label(),26,418,15,WHITE);
+            label(g,kit.stock()==null?kit.meterName():kit.stock().name+"    ISO "+kit.stock().iso+"    剩余 "+kit.remaining()+" 张",26,446,15,GOLD);
+        }
+        if(tab==1){
+            label(g,GROUPS[group]+"   /   "+list.length+" 支",397,129,16,GOLD);
+            label(g,"F 收藏   S 查看",607,129,13,DIM);
+            if(list.length==0)label(g,"点击镜头右侧的 ☆ 添加收藏",413,205,16,DIM);
+        }
         for(int i=0;i<count();i++) {
-            int y=105+i*49;
+            int y=tab==1?142+i*44:105+i*49;
             boolean active=i==current();
             g.setColor(active?GOLD:hover==i?new Color(67,75,84):new Color(38,43,50));
-            g.fillRoundRect(390,y,330,45,6,6);
+            g.fillRoundRect(390,y,330,tab==1?41:45,6,6);
             String title,sub;
             if(tab==0) {
                 var b=Body.values()[i]; title=b.label;sub=b.specs;
             } else if(tab==1) {
-                var l=Lens.values()[i];title=l.name+"   "+l.label();sub=l.blades==0?"自定义光圈":l.blades+" 片光圈叶片";
+                var l=list[first+i];title=l.name+"   "+l.label();sub=l.description+(l.blades==0?"":"    /    "+l.blades+" 叶");
             } else if(tab==2 || tab==5) {
                 var s=Stock.values()[i+(kit.body==Body.FILM?0:4)];title=s.name;sub="ISO "+s.iso+"    "+kit.left(s)+" / "+s.capacity+" EXP";
             } else if(tab==4) {
@@ -152,9 +213,16 @@ final class Equipment {
                 };
             } else {title=METERS[i];sub=DETAIL[i];}
             label(g,title,405,y+19,16,active?INK:WHITE);label(g,sub,405,y+37,12,active?INK:DIM);
-            if(active) label(g,"✓",687,y+29,18,INK);
+            if(tab==1){boolean star=starred(list[first+i]);label(g,star?"★":"☆",686,y+28,21,active?INK:star||hover==60+i?GOLD:DIM);}
+            else if(active) label(g,"✓",687,y+29,18,INK);
         }
         if((tab==2 || tab==5) && kit.remaining()==0) label(g,tab==2?"R   装新卷":"R   换相纸",395,444,17,GOLD);
+        if(tab==1)label(g,list.length>PER_PAGE?"‹    "+(1+first/PER_PAGE)+" / "+((list.length+PER_PAGE-1)/PER_PAGE)+"    ›":"PgUp / PgDn 换组",394,444,14,DIM);
+        if(tab==1 && list.length==1 && list[0]==SHIFT){
+            label(g,"方向键   平移   /   每格 1 mm",400,228,15,WHITE);
+            label(g,"Shift + 方向键   倾斜   /   每格 0.5°",400,257,15,WHITE);
+            label(g,"Home   复位镜头与对焦点",400,286,15,DIM);
+        }
         g.setColor(WHITE);g.fillRoundRect(523,417,197,42,6,6);
         label(g,"完成   /   返回取景",549,444,17,INK);
         if(kit.digital()) {

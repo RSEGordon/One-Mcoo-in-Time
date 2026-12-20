@@ -26,7 +26,7 @@ final class MotionSample {
             moving=(rotation.x*rotation.x+rotation.y*rotation.y+rotation.z*rotation.z>1e-12f || shift.lengthSquared()+travel.lengthSquared()>1e-10f)
                     && Math.abs(rotation.w)>.985f && shift.lengthSquared()<64 && travel.lengthSquared()<256;
             if(moving) {
-                float a=view.sensorWidth()/view.mm();
+                float a=view.horizontalSpan();
                 glUniform2f(glGetUniformLocation(program,"filmSpan"),a,a*mc.getWindow().getHeight()/mc.getWindow().getWidth());
                 glUniform4f(glGetUniformLocation(program,"rotationDelta"),rotation.x,rotation.y,rotation.z,rotation.w);
                 glUniform3f(glGetUniformLocation(program,"eyeDelta"),shift.x,shift.y,shift.z);
