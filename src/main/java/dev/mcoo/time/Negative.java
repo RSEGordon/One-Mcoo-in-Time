@@ -83,7 +83,10 @@ final class Negative {
         } catch(IndexOutOfBoundsException malformed) {return "";}
     }
     BufferedImage develop(int thirds,int kelvin,boolean full,Recipe recipe) {
-        int step=full?1:Math.max(1,Math.max(width,height)/1280);
+        return develop(thirds,kelvin,full?Integer.MAX_VALUE:1280,recipe);
+    }
+    BufferedImage develop(int thirds,int kelvin,int edge,Recipe recipe) {
+        int step=Math.max(1,Math.max(width,height)/edge);
         int w=Math.max(1,width/step),h=Math.max(1,height/step);
         var image=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
         int[] pixels=((DataBufferInt)image.getRaster().getDataBuffer()).getData();

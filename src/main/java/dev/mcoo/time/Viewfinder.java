@@ -483,7 +483,7 @@ public final class Viewfinder extends Screen {
     }
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
         if(Capture.drive()!=null || countdown!=0) return true;
-        if(album.open) {album.key(dy>0?GLFW_KEY_LEFT:GLFW_KEY_RIGHT);return true;}
+        if(album.open) {album.key(dy>0?GLFW_KEY_LEFT:GLFW_KEY_RIGHT);overlay.invalidate();return true;}
         if(settings.open) {settings.scroll(dy>0?-1:1);return true;}
         if (equipment.open) return true;
         if (help) return true;
@@ -505,7 +505,7 @@ public final class Viewfinder extends Screen {
         return true;
     }
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
-        if(album.open) {album.key(e.button()==1?GLFW_KEY_ESCAPE:e.x()<width/2.?GLFW_KEY_LEFT:GLFW_KEY_RIGHT);return true;}
+        if(album.open) {overlay.albumClick(this,e.x(),e.y(),e.button()==1);return true;}
         if(Capture.drive()!=null || countdown!=0) return true;
         if(settings.open) {overlay.clickMenu(this,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if (help) { help = false; return true; }
