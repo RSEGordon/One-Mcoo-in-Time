@@ -32,15 +32,19 @@ public final class CameraScreen extends Screen {
 
     private OreBox panel(ComponentContext ctx) {
         var root = new OreBox(ctx);
-        root.style().width(300).height(180).direction(LayoutStyle.Direction.COLUMN).gap(7);
+        root.style().width(300).height(180).direction(LayoutStyle.Direction.COLUMN).gap(3);
         root.addChild(label(ctx, "ONE MCOO IN TIME", TypeRole.TITLE));
         root.addChild(label(ctx, Capture.profile(), TypeRole.CAPTION));
-        root.addChild(button(ctx, "拍摄 PNG", ButtonVariant.PRIMARY, () -> Capture.request(false)));
-        root.addChild(button(ctx, "同帧 EXR + PNG  /  实验", ButtonVariant.SECONDARY, () -> Capture.request(true)));
+        root.addChild(button(ctx, "进入取景器  /  LIVE VIEW", ButtonVariant.PRIMARY,
+                () -> minecraft.setScreenAndShow(new Viewfinder())));
+        root.addChild(button(ctx, "拍摄 PNG", ButtonVariant.SECONDARY, () -> Capture.request(Capture.Format.PNG)));
+        root.addChild(button(ctx, "Linear DNG + PNG", ButtonVariant.SECONDARY, () -> Capture.request(Capture.Format.DNG)));
+        root.addChild(button(ctx, "EXR + PNG", ButtonVariant.SECONDARY, () -> Capture.request(Capture.Format.EXR)));
+        root.addChild(button(ctx, "DNG + EXR + PNG", ButtonVariant.SECONDARY, () -> Capture.request(Capture.Format.BOTH)));
         previous = Capture.status;
         status = label(ctx, previous, TypeRole.BODY);
         root.addChild(status);
-        root.addChild(button(ctx, "返回取景", ButtonVariant.SECONDARY, this::onClose));
+        root.addChild(button(ctx, "返回游戏", ButtonVariant.SECONDARY, this::onClose));
         return root;
     }
 
@@ -52,7 +56,7 @@ public final class CameraScreen extends Screen {
 
     private OreButton button(ComponentContext ctx, String text, ButtonVariant variant, Runnable action) {
         var button = new OreButton(ctx, variant, ControlSize.MD, new LiteralText(text), action);
-        button.style().width(300).height(22);
+        button.style().width(300).height(19);
         return button;
     }
 

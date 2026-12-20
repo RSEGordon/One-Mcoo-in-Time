@@ -1,0 +1,149 @@
+package dev.mcoo.time;
+
+import java.io.BufferedOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.TreeMap;
+
+/** Classic TIFF, RGB thumbnail in IFD0 and an uncompressed LinearRaw SubIFD. */
+final class Dng {
+    private static final int BYTE = 1, ASCII = 2, SHORT = 3, LONG = 4, RATIONAL = 5, SRATIONAL = 10;
+    private static final String MODEL = "One Mcoo in Time";
+    private record Tag(int type, int count, byte[] data) {}
+
+    private static ByteBuffer bytes(int n) {
+        return ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    private static class Directory {
+        final TreeMap<Integer, Tag> tags = new TreeMap<>();
+
+        Directory(int width, int height, boolean raw) {
+            int bits = raw ? 16 : 8;
+            put(254, LONG, raw ? 0 : 1);
+            put(256, LONG, width);
+            put(257, LONG, height);
+            put(258, SHORT, bits, bits, bits);
+            put(259, SHORT, 1);
+            put(262, SHORT, raw ? 34892 : 2);
+            put(273, LONG, 0); // strip offset, patched after layout
+            put(277, SHORT, 3);
+            put(278, LONG, height);
+            put(279, LONG, Math.multiplyExact(Math.multiplyExact(width, height), bits / 8 * 3));
+            put(284, SHORT, 1);
+        }
+
+        void text(int id, String value) {
+            byte[] data = (value + '\0').getBytes(StandardCharsets.US_ASCII);
+            tags.put(id, new Tag(ASCII, data.length, data));
+        }
+
+        void put(int id, int type, int... values) {
+            int size = type == BYTE ? 1 : type == SHORT ? 2 : 4;
+            var data = bytes(values.length * size);
+            for (int value : values) {
+                if (size == 1) data.put((byte) value);
+                else if (size == 2) data.putShort((short) value);
+                else data.putInt(value);
+            }
+            int count = type == RATIONAL || type == SRATIONAL ? values.length / 2 : values.length;
+            tags.put(id, new Tag(type, count, data.array()));
+        }
+
+        private static int aligned(int n) { return (n + 3) & ~3; }
+
+        int size() {
+            int length = aligned(6 + 12 * tags.size());
+            for (var tag : tags.values()) if (tag.data.length > 4) length += aligned(tag.data.length);
+            return length;
+        }
+
+        void write(ByteBuffer out) {
+            int extra = out.position() + aligned(6 + 12 * tags.size());
+            out.putShort((short) tags.size());
+            for (var entry : tags.entrySet()) {
+                var tag = entry.getValue();
+                out.putShort(entry.getKey().shortValue()).putShort((short) tag.type).putInt(tag.count);
+                if (tag.data.length <= 4) {
+                    out.put(tag.data).position(out.position() + 4 - tag.data.length);
+                } else {
+                    out.putInt(extra).put(extra, tag.data);
+                    extra += aligned(tag.data.length);
+                }
+            }
+            out.putInt(0).position(extra);
+        }
+    }
+
+    static void write(Path file, int width, int height, float[] rgb, LocalDateTime shot) throws IOException {
+        if (width <= 0 || height <= 0 || rgb.length != 3L * width * height) throw new IllegalArgumentException();
+        // Keep a single scale for all channels. The next whole stop fits the brightest sample.
+        double range = 1;
+        int stops = 0;
+        for (float value : rgb) {
+            if (!Float.isFinite(value)) continue;
+            while (value > range) { range *= 2; stops++; }
+        }
+        int step = Math.max(1, (Math.max(width, height) + 255) / 256);
+        int tw = Math.max(1, width / step), th = Math.max(1, height / step);
+        var preview = new Directory(tw, th, false);
+        preview.text(271, "Mcoo");
+        preview.text(272, MODEL);
+        preview.put(274, SHORT, 1);
+        preview.text(305, MODEL);
+        preview.text(306, shot.format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")));
+        preview.put(330, LONG, 0);
+        preview.put(50706, BYTE, 1, 4, 0, 0);
+        preview.put(50707, BYTE, 1, 1, 0, 0);
+        preview.text(50708, MODEL);
+        // ColorMatrix1 maps XYZ D65 to the assumed linear sRGB primaries, not the inverse.
+        preview.put(50721, SRATIONAL, 3240454,1000000, -1537139,1000000, -498531,1000000,
+                -969266,1000000, 1876011,1000000, 41556,1000000, 55643,1000000, -204026,1000000, 1057225,1000000);
+        preview.put(50728, RATIONAL, 1,1, 1,1, 1,1);
+        preview.put(50730, SRATIONAL, stops, 1); // BaselineExposure compensates for storage scale
+        preview.put(50778, SHORT, 21);
+        var raw = new Directory(width, height, true);
+        raw.put(50714, SHORT, 0, 0, 0);
+        raw.put(50717, LONG, 65535, 65535, 65535);
+        raw.put(50718, RATIONAL, 1,1, 1,1);
+        raw.put(50719, LONG, 0, 0);
+        raw.put(50720, LONG, width, height);
+
+        int rawIfd = 8 + preview.size(), thumbnail = rawIfd + raw.size();
+        int start = Directory.aligned(thumbnail + tw * th * 3);
+        preview.put(330, LONG, rawIfd);
+        preview.put(273, LONG, thumbnail);
+        raw.put(273, LONG, start);
+        var header = bytes(start).putInt(0x002a4949).putInt(8);
+        preview.write(header);
+        raw.write(header);
+        for (int y = 0; y < th; y++) {
+            for (int x = 0; x < tw; x++) {
+                int p = ((height - 1 - y * step) * width + x * step) * 3;
+                for (int c = 0; c < 3; c++) {
+                    double v = Math.max(0, rgb[p + c]);
+                    header.put((byte) Math.round(255 * Math.pow(v / (1 + v), 1 / 2.2)));
+                }
+            }
+        }
+        try (var out = new BufferedOutputStream(Files.newOutputStream(file, StandardOpenOption.CREATE_NEW))) {
+            out.write(header.array());
+            var row = bytes(width * 6);
+            for (int y = height - 1; y >= 0; y--) {
+                row.clear();
+                for (int i = y * width * 3; i < (y + 1) * width * 3; i++) {
+                    float v = rgb[i];
+                    row.putShort((short) (Float.isFinite(v) && v > 0 ? Math.round(v * 65535.0 / range) : 0));
+                }
+                out.write(row.array());
+            }
+        }
+    }
+}

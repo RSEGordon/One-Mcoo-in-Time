@@ -17,12 +17,17 @@ public final class Capture {
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger("OneMcooInTime");
     static volatile String status = "照片保存至 screenshots/OneMcooInTime";
     private static volatile boolean writing;
-    private static boolean pending, pair;
+    enum Format { PNG, EXR, DNG, BOTH }
+    private static Format format;
+    private static boolean pending;
     private static long deadline;
     private static float[] hdr;
     private static int w, h;
     private static Runnable disconnect;
     private static boolean lightAdded;
+    private static LogRecorder recorder;
+    private static boolean movieFrame;
+    private static long lastMovieFrame;
     private enum Layer { BASE, LIGHT, PNG }
 
     static void connectClair() {
@@ -38,13 +43,14 @@ public final class Capture {
     }
 
     static void closeCamera() {
+        if (recorder != null) toggleRecording();
         cancelPending();
         if (disconnect != null) disconnect.run();
         disconnect = null;
     }
 
     static boolean wantsLight(int width, int height) {
-        return pending && pair && hdr != null && !lightAdded && width == w && height == h;
+        return pending && format != Format.PNG && hdr != null && !lightAdded && width == w && height == h;
     }
 
     static void addLight(int texture) {
@@ -61,11 +67,31 @@ public final class Capture {
         return "IRIS  /  EUPHORIA 1.11.6" + (disconnect == null ? "  /  PRE-TONEMAP" : "  +  CLAIR HDR");
     }
 
-    static void request(boolean exr) {
+    static boolean supportsHdr() {
+        return IrisApi.getInstance().isShaderPackInUse() && PACK.equals(Iris.getCurrentPackName());
+    }
+
+    static String recordingLabel() { return recorder == null ? null : recorder.label(); }
+
+    static void toggleRecording() {
+        if (recorder != null) {
+            recorder.stop();
+            recorder = null;
+            if (movieFrame) cancelPending();
+        } else if (!supportsHdr()) status = "当前光影暂无 M-Log 配置";
+        else if (!pending && !writing && !LogRecorder.finishing) {
+            recorder = new LogRecorder();
+            lastMovieFrame = System.nanoTime();
+            status = "M-Log / 30 fps / ProRes 422 HQ";
+        }
+    }
+
+    static void request(Format requested) {
+        if (recorder != null || LogRecorder.finishing) { status = "请先完成录制"; return; }
         if (pending || writing) return;
         if (!IrisApi.getInstance().isShaderPackInUse()) { status = "请先开启 Iris 光影"; return; }
-        if (exr && !PACK.equals(Iris.getCurrentPackName())) { status = "此光影暂无 EXR 配置，请选择 PNG"; return; }
-        pair = exr;
+        if (requested != Format.PNG && !PACK.equals(Iris.getCurrentPackName())) { status = "此光影暂无 HDR 配置，请选择 PNG"; return; }
+        format = requested;
         pending = true;
         deadline = System.nanoTime() + 5_000_000_000L;
         status = "正在采集…";
@@ -74,11 +100,17 @@ public final class Capture {
     private static void cancelPending() {
         if (pending) status = "拍摄已取消";
         pending = false;
+        movieFrame = false;
         hdr = null;
         lightAdded = false;
     }
 
     static void expire() {
+        if (recorder != null && (recorder.stopped() || !supportsHdr())) toggleRecording();
+        if (recorder != null && System.nanoTime() - lastMovieFrame > 5_000_000_000L) {
+            toggleRecording();
+            status = "未收到 HDR 视频帧，已停止录制";
+        }
         if (pending && System.nanoTime() > deadline) {
             cancelPending();
             status = "未收到 Iris 画面，请检查光影";
@@ -105,7 +137,12 @@ public final class Capture {
     }
 
     public static void beforeToneMap(int mode, int count, int type, long offset) {
-        if (!pending || !pair || !PACK.equals(Iris.getCurrentPackName())) return;
+        if (recorder != null && !pending && recorder.ready() && supportsHdr()) {
+            movieFrame = pending = true;
+            format = Format.EXR;
+            deadline = System.nanoTime() + 5_000_000_000L;
+        }
+        if (!pending || format == Format.PNG || !PACK.equals(Iris.getCurrentPackName())) return;
         try {
             int program = glGetInteger(GL_CURRENT_PROGRAM);
             int capture = glGetUniformLocation(program, "mcooCapture");
@@ -150,7 +187,16 @@ public final class Capture {
     public static void finish() {
         if (!pending) return;
         pending = false;
-        if (pair && hdr == null) { status = "未找到 composite5 输入，已取消"; return; }
+        if (format != Format.PNG && hdr == null) { status = "未找到 composite5 输入，已取消"; return; }
+        if (movieFrame) {
+            try {
+                recorder.submit(w, h, hdr);
+                lastMovieFrame = System.nanoTime();
+            }
+            catch (Exception e) { fail(e); }
+            finally { cancelPending(); }
+            return;
+        }
         int bound = glGetInteger(GL_TEXTURE_BINDING_2D);
         try {
             var texture = Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture();
@@ -196,7 +242,9 @@ public final class Capture {
 
     private static void save(int width, int height, int[] pixels, int exrW, int exrH, float[] data, boolean clair) {
         var dir = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots/OneMcooInTime");
-        var name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
+        var shot = LocalDateTime.now();
+        var name = shot.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
+        var output = format;
         writing = true;
         status = "正在写入…";
         Thread.ofPlatform().name("One Mcoo photo writer").start(() -> {
@@ -208,12 +256,15 @@ public final class Capture {
                     ImageIO.write(image, "png", out);
                 }
                 if (data != null) {
-                    Exr.write(dir.resolve(name + ".exr"), exrW, exrH, data);
+                    if (output == Format.EXR || output == Format.BOTH)
+                        Exr.write(dir.resolve(name + ".exr"), exrW, exrH, data);
+                    if (output == Format.DNG || output == Format.BOTH)
+                        Dng.write(dir.resolve(name + ".dng"), exrW, exrH, data, shot);
                     float peak = 0;
                     for (float v : data) if (Float.isFinite(v)) peak = Math.max(peak, v);
-                    LOG.info("{} EXR RGB peak: {}, Clair HDR: {}", name, peak, clair);
+                    LOG.info("{} {} RGB peak: {}, Clair HDR: {}", name, output, peak, clair);
                 }
-                status = "已保存 " + name + (data == null ? " PNG" : clair ? " EXR + PNG · Clair" : " EXR + PNG");
+                status = "已保存 " + name + (clair ? " · Clair HDR" : "");
             } catch (Exception e) {
                 status = "写入失败，请查看 latest.log";
                 LOG.error("Photo write failed", e);
@@ -223,6 +274,7 @@ public final class Capture {
     }
 
     private static void fail(Exception e) {
+        if (recorder != null) toggleRecording();
         cancelPending();
         status = "拍摄失败，请查看 latest.log";
         LOG.error("Photo capture failed", e);
