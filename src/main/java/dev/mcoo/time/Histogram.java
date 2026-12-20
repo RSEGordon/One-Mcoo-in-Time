@@ -16,6 +16,9 @@ final class Histogram {
     long sampled;
 
     float correction, temperature=5600;
+    final float[] zones=new float[5];
+    float low,high;
+    static final float[] SPOT={.025f,.05f,.1f};
     void sample(Viewfinder v) {
         long now = System.nanoTime();
         if (now - sampled < 200_000_000L) return;
@@ -45,7 +48,8 @@ final class Histogram {
             for (int key : keys) glPixelStorei(key, 0);
             glReadPixels(0,0,128,72,GL_RGBA,GL_UNSIGNED_INT_8_8_8_8_REV,pixels);
             int source=v.layers.combined!=0?v.layers.combined:Capture.base(main.width,main.height);
-            linear=v.ae.signal!=0 && source!=0 && Capture.supportsHdr();
+            boolean film=v.kit.body==CameraKit.Body.FILM;
+            linear=(v.ae.signal!=0 || !v.kit.digital()) && source!=0 && Capture.supportsHdr();
             if(linear) {
                 glBindFramebuffer(GL_READ_FRAMEBUFFER,input);
                 glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,source,0);
@@ -55,6 +59,7 @@ final class Histogram {
             }
             Arrays.fill(bins, 0);
             double sum=0, weights=0, cast=0;
+            double[] region=new double[5];int[] counts=new int[5];
             int neutrals=0,count=0;
             int mode=v.kit.meter;
             double ratio=v.cropRatio();
@@ -73,14 +78,20 @@ final class Histogram {
                 }
                 double dx=(x-(mode==2?v.af.x:.5))*aspect, dy=y-(mode==2?v.af.y:.5);
                 double r=dx*dx+dy*dy;
-                double weight=mode==2 ? (r<.0025?1:0) : mode==1 ? .08+Math.exp(-18*r) : 1;
+                float radius=film?SPOT[v.kit.spot]:.05f;
+                double frameHeight=Math.min(1,aspect/ratio);
+                double weight=mode==2 ? (r<radius*radius*frameHeight*frameHeight?1:0) : mode==1 ? .08+Math.exp(-18*r/(frameHeight*frameHeight)) : 1;
                 double luminance=Math.pow(level/255.,2.2);
                 if(linear) {
                     float redL=scene[4*i],greenL=scene[4*i+1],blueL=scene[4*i+2];
                     float peak=Math.max(redL,Math.max(greenL,blueL));
                     if(!Float.isFinite(peak))continue;
-                    peaks[count++]=peak;
+                    if(!film)peaks[count++]=peak;
                     luminance=Math.max(0,.2126*redL+.7152*greenL+.0722*blueL);
+                }
+                if(film) {
+                    int zone=Math.abs(x-.5)*aspect<.17*frameHeight*ratio && Math.abs(y-.5)<.2*frameHeight?0:1+(x>.5?1:0)+(y>.5?2:0);
+                    region[zone]+=luminance;counts[zone]++;peaks[count++]=(float)luminance;
                 }
                 sum+=luminance*weight;weights+=weight;
             }
@@ -90,12 +101,21 @@ final class Histogram {
             }
             if (weights>0) {
                 float target=(float)Math.clamp(Math.log(.18/Math.max(.0001,sum/weights))/Math.log(2),-4,4);
+                if(film && count>0) {
+                    Arrays.sort(peaks,0,count);
+                    low=stops(peaks[count/20]);high=stops(peaks[(int)(count*.99)]);
+                    for(int i=0;i<5;i++)zones[i]=stops(region[i]/Math.max(1,counts[i]));
+                    target=-stops(sum/weights);
+                    if(mode==3)target=Math.min(target,2.2f-high);
+                    if(mode==4)target=-.5f*zones[0]-.125f*(zones[1]+zones[2]+zones[3]+zones[4]);
+                    target=Math.clamp(target,-8f,8f);
+                }
                 if(linear && v.ae.signal==2 && count>0) {
                     Arrays.sort(peaks,0,count);
                     double high=peaks[(int)((count-1)*.995)];
                     target=(float)Math.min(target,Math.clamp(Math.log(.95/Math.max(.0001,high))/Math.log(2),-4,4));
                 }
-                if(linear)target=Math.clamp(target-v.calibration()/3f,-4,4);
+                if(linear && v.kit.digital())target=Math.clamp(target-v.calibration()/3f,-4,4);
                 var job=Capture.drive();
                 float response=job!=null && job.autoMeter ? switch(v.timing.ae) {case 1 -> .08f; case 3 -> .75f; default -> .35f;} : .35f;
                 correction+=response*(target-correction);
@@ -110,6 +130,7 @@ final class Histogram {
         }
     }
 
+    private static float stops(double light){return (float)(Math.log(Math.max(.00001,light)/.18)/Math.log(2));}
     void close() {
         if (input == 0) return;
         glDeleteFramebuffers(input); glDeleteFramebuffers(output); glDeleteRenderbuffers(color);

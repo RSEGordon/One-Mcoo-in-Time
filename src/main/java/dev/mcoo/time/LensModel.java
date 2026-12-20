@@ -57,18 +57,39 @@ final class LensModel {
         double length=clamp(70+sqrt(lens.max)*6+(cine?26:0)+(zoom?24:0),85.,223.);
         if(lens==Lens.MIRROR)length=126;
         double extension=zoom && !cine?(mm-lens.min)/(lens.max-lens.min)*39:0;
+        if(lens==Lens.PANCAKE){r=52;length=36;extension=0;trim=new Color(238,110,40);}
+        if(lens==Lens.PIPE){r=20;length=304;}
+        if(lens==Lens.PURPLE){r=39;length=90;trim=new Color(121,70,189);}
         z=-(length+extension)/2;
         g.setColor(new Color(0,0,0,95));g.fillOval(-122,(int)r-4,244,13);
         g.rotate(-.065);g.setStroke(new BasicStroke(.48f));
+        if(lens==Lens.PIPE){
+            Color tube=new Color(40,44,57);
+            barrel(9,20,BLACK,false);barrel(50,16,new Color(181,188,196),false);
+            int support=(int)(z*side);
+            g.setColor(RUBBER);g.fillRoundRect(support,12,18,25,4,4);g.fillRoundRect(support-6,33,35,7,3,3);
+            g.setColor(Color.BLACK);g.setStroke(new BasicStroke(2));
+            int sight=support-23;g.drawLine(sight,-15,sight,-25);g.drawOval(sight-10,-45,20,20);
+            g.drawLine(sight,-45,sight,-25);g.drawLine(sight-10,-35,sight+10,-35);g.setStroke(new BasicStroke(.48f));
+            barrel(16,20,BLACK,false);
+            for(int j=0;j<3;j++){barrel(60,14,tube,false);barrel(2,14.4,RUBBER,false);}
+            barrel(43,20,tube,false);g.setColor(Color.BLACK);
+            for(int j=0;j<3;j++)for(int k=-1;k<=1;k++)g.fillRoundRect((int)((z-39+j*12)*side-18*front),k*10-3,6,7,4,4);
+        } else if(lens==Lens.PANCAKE){
+            barrel(5,31,METAL,false);barrel(8,r,shell,false);barrel(3,r,trim,false);
+            barrel(14,r,RUBBER,true);barrel(6,r,BLACK,false);
+        } else {
         barrel(7,29,METAL,false);barrel(9,32,shell,false);
         if(lens==Lens.SHIFT){g.setColor(METAL);g.fillRoundRect((int)(z*side),-50,23,99,4,4);}
         barrel(length*.13,r*.86,RUBBER,true);barrel(4,r*.88,trim,false);
         barrel(length*.19,r*.87,shell,false);
         double labelX=z*side-r*.86*front;
+        if(side>.5){g.setColor(white?Color.BLACK:Color.WHITE);g.setFont(new Font("SansSerif",Font.BOLD,10));g.drawString(""+lens.min,(int)labelX-(int)(length*.17*side),2);}
         barrel(length*.18,r*.91,RUBBER,zoom || cine);
         barrel(3,r*.93,METAL,false);barrel(length*.18,r*.97,RUBBER,true);
         barrel(extension+length*.32-23,r*.91,shell,false);
         barrel(3,r,trim,false);barrel(5,r,BLACK,false);
+        }
         disc(r*.94,Color.BLACK);disc(r*.86,RUBBER);disc(r*.81,Color.BLACK);
         double radius=r*(lens==Lens.FISH?.79:clamp(.79-.036*lens.open,.51,.75));
         var saved=g.getTransform();g.translate(z*side,0);g.scale(front,1);
@@ -79,6 +100,5 @@ final class LensModel {
         g.setColor(new Color(206,138,240,120));g.drawArc((int)-radius+4,(int)-radius+4,(int)(2*radius)-8,(int)(2*radius)-8,210,79);
         if(lens==Lens.MIRROR){g.setColor(RUBBER);g.fillOval(-16,-16,32,32);}
         g.setTransform(saved);
-        if(side>.5){g.setColor(white?Color.BLACK:Color.WHITE);g.setFont(new Font("SansSerif",Font.BOLD,10));g.drawString(""+lens.min,(int)labelX-(int)(length*.17*side),2);}
     }
 }

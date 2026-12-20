@@ -53,6 +53,8 @@ final class PhotoPass {
             uniform int blades, spikes;
             uniform float anamorphic, ringRadius, bubble, swirl;
             uniform bool fisheye,ninja,neutralStreak;
+            uniform bool pipeLens;
+            uniform float purpleEdge,glassWarmth;
             uniform float microContrast,veiling;
             const float PI = 3.14159265;
             float distanceAt(vec2 p) {
@@ -167,12 +169,38 @@ final class PhotoPass {
             in vec2 uv;
             out vec4 result;
             uniform bool peaking;
+            uniform int focusingScreen;
+            uniform bool waist;
             uniform float zebra;
             uniform float zoom;
             void main() {
                 vec2 origin=clamp(focus-.5/zoom,vec2(0),vec2(1.0-1.0/zoom));
-                vec2 p=origin+uv/zoom;
+                vec2 p=origin+vec2(waist?1.-uv.x:uv.x,uv.y)/zoom;
                 result=textureLod(scene,p,0.0);
+                if(focusingScreen!=0 && manualFocus>0. && aperture>0.) {
+                    vec2 dims=vec2(textureSize(scene,0));
+                    vec2 local=(p-focus)*zoom*dims/dims.y;
+                    float d=focusingScreen==2?max(abs(local.x)*.76,abs(local.y)*1.45):length(local);
+                    if(d<.102) {
+                        float z=lightDepth(sourceUV(p,manualFocus)),target=planeAt(p);
+                        float disparity=clamp((1./max(.1,z)-1./target)*lens*lens/(1000.*maxAperture*sensorWidth),-.038,.038);
+                        if(focusingScreen==1) {
+                            vec2 q=p+vec2(sign(local.y)*disparity*.65,0.);
+                            result=textureLod(scene,q,0.);
+                            if(abs(local.y)<.001)result.rgb*=.4;
+                        } else if(focusingScreen==2) {
+                            vec3 other=textureLod(scene,p+vec2(disparity,0.),0.).rgb;
+                            result.rgb=mix(result.rgb,other,.5)*vec3(1.1,1.04,.64)+vec3(.06,.045,0.);
+                        } else {
+                            vec2 grid=local*dims.y/5.;
+                            float phase=mod(floor(grid.x)+2.*floor(grid.y)+step(1.,fract(grid.x)+fract(grid.y)),3.)*2.*PI/3.;
+                            vec2 q=p+vec2(cos(phase),sin(phase))*disparity*.42;
+                            result.rgb=textureLod(scene,q,0.).rgb*(1.+.32*cos(phase)*smoothstep(.0002,.005,abs(disparity)));
+                        }
+                        if(d>.098)result.rgb=mix(result.rgb,vec3(.92),.62);
+                        return;
+                    }
+                }
                 if(zebra>0.0 && dot(result.rgb,vec3(.2126,.7152,.0722))>=zebra-.0001) {
                     float stripe=step(5.,mod(gl_FragCoord.x+gl_FragCoord.y,10.));
                     result.rgb=mix(result.rgb,vec3(stripe),.8);
@@ -276,22 +304,50 @@ final class PhotoPass {
             uniform bool scatterOn;
             vec3 decode(vec3 c) { return sensorPath ? c : pow(max(c,vec3(0)),vec3(2.2)); }
             vec3 sampleColor(vec2 p) { return decode(texture(scene,p).rgb); }
-            vec3 develop(vec3 rgb) {
-                vec3 c=max(vec3(0),rgb);
-                if(stock==1) c*=vec3(1.04,1.02,.96);
-                if(stock==2) c*=vec3(1.14,1.0,.87);
-                if(stock==3) c*=vec3(.84,.96,1.21);
-                if(stock==4 || stock==6) c=vec3(dot(c,vec3(.29,.60,.11)));
-                // Shoulder, toe and base fog; emulsion grain is stable for each exposure.
-                c=1.0-exp(-c*1.5);
-                c=pow(c,vec3(stock==4?1.16:1.05));
-                if(stock>=5) c=c*.85+vec3(.044,.035,.032);
-                else if(stock==2) c+=vec3(.012,.008,.006);
-                vec3 p=fract(vec3(gl_FragCoord.xy,float(frameNo+1))*.1031);
-                p+=dot(p,p.yzx+33.33);
-                float grain=fract((p.x+p.y)*p.z)-.5;
-                float strength=stock==1?.025:stock==3?.095:.06;
-                return c+grain*strength*sqrt(c+.005);
+            // Integrate compact, bright sources as areas. Using the 4x4 peak sprites here
+            // previously produced a comb of parallel lines on textured emissive blocks.
+            vec3 cylinderFlare(vec2 p,vec2 size) {
+                float lod=clamp(log2(size.x/128.),1.,6.);
+                float energy=0.;
+                // Keep emitter samples anchored to the frame, not to each receiver pixel.
+                // This prevents copies of a small source at the kernel's tap spacing.
+                int base=int(p.x*128.);
+                for(int i=-48;i<=48;i++) {
+                    vec2 q=vec2((float(base+i)+.5)/128.,p.y);
+                    if(q.x<=0. || q.x>=1.)continue;
+                    float d=abs(q.x-p.x)/.375;
+                    vec3 source=decode(textureLod(scene,q,lod).rgb);
+                    float l=dot(source,vec3(.213,.715,.072));
+                    float peak=sensorPath?smoothstep(5.,19.,l):smoothstep(.955,1.,l);
+                    if(peak<=0.)continue;
+                    vec3 field=decode(textureLod(scene,q,lod+2.4).rgb);
+                    float isolation=1.-dot(field,vec3(.213,.715,.072))/max(l,.001);
+                    energy+=peak*smoothstep(.64,.96,isolation)*exp(-4.2*d)*(1.-smoothstep(.65,1.,d));
+                }
+                vec3 tint=neutralStreak?vec3(.72):anamorphic>1.8?vec3(1.,.48,.12):vec3(.065,.42,1.);
+                return tint*(1.-exp(-.11*energy))*mix(.35,1.,maxAperture/max(aperture,.1));
+            }
+            uniform vec3 sensitivityRGB;
+            uniform vec4 emulsion;
+            uniform float reciprocity;
+            vec3 exposeFilm(vec3 light) {
+                light=max(light,vec3(0))*reciprocity;
+                bool mono=emulsion.y==0.;
+                vec3 response=mono?vec3(dot(light,sensitivityRGB)):light*sensitivityRGB;
+                float grey=dot(response,vec3(.25,.65,.10));
+                response=mix(response,vec3(grey),stock==4?.16:.042);
+                vec3 logH=log2(max(response,vec3(.000001))/.18);
+                vec3 slope=emulsion.x*(mono?vec3(1.):vec3(1.015,1.,.975));
+                vec3 c=1./(1.+4.55556*exp2(-logH*slope));
+                c=mix(vec3(dot(c,vec3(.25,.65,.10))),c,emulsion.y);
+                if(stock==4)c=.036+c*.83;
+                else if(stock==3)c=(c-.004)*1.035;
+                else c=.004+.978*c;
+                uvec3 h=scramble(uvec3(uint(gl_FragCoord.x)+65536u*uint(gl_FragCoord.y)+uint(frameNo)*19417u)^uvec3(57u,1441u,7919u));
+                vec3 noise=vec3(h)*2.32830644e-10-.5;
+                vec3 grain=mix(vec3(noise.g),noise,mono?0.:.36);
+                c+=emulsion.z*grain*sqrt(max(vec3(0),c*(1.-c)));
+                return mono?vec3(c.g):c;
             }
             vec3 curvePoint(int index) {
                 int row = textureSize(grade,0).x;
@@ -389,6 +445,16 @@ final class PhotoPass {
                 }
                 if (aperture>0.0 && nearStrength>0.0) color=spill(color,p0,size,dir,squeezeAmount);
                 if (scatterOn) color += texture(highlights,p0).rgb;
+                if(anamorphic>1.)color+=cylinderFlare(p0,size);
+                if(pipeLens) {
+                    vec2 axis=fullUV(p0)-.5;
+                    float edge=dot(axis,axis);
+                    float lod=clamp(log2(size.y/180.)+1.9*edge,1.5,5.);
+                    vec2 spread=axis*(.012+.02*edge)/tile.xy;
+                    vec3 haze=decode(textureLod(scene,p0,lod+2.).rgb);
+                    vec3 soft=decode(vec3(textureLod(scene,p0+spread,lod).r,textureLod(scene,p0,lod).g,textureLod(scene,p0-spread,lod).b));
+                    color=(mix(mix(color,soft,.9),haze,.38)*.73+vec3(.041,.045,.043))*exp(-3.5*edge);
+                }
                 if(microContrast!=0. || veiling>0.) {
                     vec3 local=decode(textureLod(scene,p0,1.5).rgb);
                     vec3 wide=decode(textureLod(scene,p0,3.5).rgb);
@@ -405,8 +471,20 @@ final class PhotoPass {
                     if (diffuser==2) color=mix(color,soft,.19*diffusion)+(.009+.13*wideGlow)*diffusion;
                     color+=halo*bright*vec3(.75,.63,.49);
                 }
-                color *= exp(-vignette*r2*r2*.95);
+                if(purpleEdge>0.) {
+                    vec3 nearby=decode(textureLod(scene,p0,1.65).rgb);
+                    float contrast=dot(nearby-color,vec3(.213,.715,.072));
+                    color+=vec3(.43,.015,.85)*purpleEdge*smoothstep(.045,.52,contrast);
+                }
+                color *= vec3(1.+glassWarmth,1.,1.-glassWarmth)*exp(-vignette*r2*r2*.95);
                 color *= exp2(ev);
+                if(stock!=0) {
+                    float lod=max(1.,log2(size.y/140.));
+                    vec3 spread=decode(textureLod(scene,p0,lod).rgb)*exp2(ev);
+                    if(stock==4)color=mix(color,spread,.13);
+                    vec3 haloLight=max(spread-.65,vec3(0));
+                    color+=vec3(1.,.21,.07)*emulsion.w*dot(haloLight,vec3(.5,.4,.1));
+                }
                 if(isoGain>0.) color=sensorSample(color);
                 return color;
             }
@@ -435,6 +513,9 @@ final class PhotoPass {
                 }
                 color *= exp2(vec3(warmth, 0.0, -warmth));
                 if (rawOutput) { result = vec4(max(color,vec3(0)),1); return; }
+                if(stock!=0) {
+                    result=vec4(pow(clamp(exposeFilm(color),0.,1.),vec3(1./2.2)),1.);return;
+                }
                 if (sensorPath) {
                     color=max(color,vec3(0));
                     color=color/(1.0+color);
@@ -449,7 +530,6 @@ final class PhotoPass {
                 float k=1.+recipe.x*.05;
                 color=((color-y)*k*(1.+recipe.y*.1)+(y-.18)*k+.18+bend)*vec3(1.+tintShift,1.,1.-tintShift);
                 if(recipe.y<=-10. && tintShift==0.)color=vec3(color.g);
-                if (stock!=0) color=develop(color);
                 result = vec4(filtered(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2))), texture(scene, uv).a);
             }
             """;
@@ -494,7 +574,7 @@ final class PhotoPass {
             """;
     private static final String SPRITES = "#version 330 core\n" + OPTICAL + """
             layout(points) in;
-            layout(triangle_strip,max_vertices=16) out;
+            layout(triangle_strip,max_vertices=12) out;
             in vec3 energy[];
             in float radius[];
             out vec2 coord;
@@ -511,7 +591,7 @@ final class PhotoPass {
                     direction=normalize((fullUV(gl_in[0].gl_Position.xy*.5+.5)-.5)*size/tile.xy+vec2(.001));
                     clipping=type==0 ? squeeze(center*.5+.5) : 0.0;
                     sourceZ=lightDepth(gl_in[0].gl_Position.xy*.5+.5);
-                    vec2 shape=type==4?vec2(1.,.018):type==0?vec2(1./anamorphic,1.):vec2(1.);
+                    vec2 shape=type==0?vec2(1./anamorphic,1.):vec2(1.);
                     gl_Position=vec4(center+coord*shape*2.0*r/size,0,1);
                     EmitVertex();
                 }
@@ -523,10 +603,6 @@ final class PhotoPass {
                 float r=radius[0], unit=float(textureSize(scene,0).y)/540.0;
                 if (r>2.0 && bokeh>0.0) sprite(p,r,energy[0]*bokeh*min(.56,(6.0+3.0*softness)*unit/r),0);
                 if (r<=2.0 && stars>0.0) sprite(p,56.0*unit,energy[0]*stars,1);
-                if(anamorphic>1. && r<12.) {
-                    vec3 streak=neutralStreak?vec3(.7):anamorphic>1.8?vec3(1.,.52,.14):vec3(.12,.52,1.);
-                    sprite(p,132.*unit,streak*max(energy[0].r,max(energy[0].g,energy[0].b))*.68/(1.+.15*r),4);
-                }
                 if (arc>0.0 && length(p)>.08) {
                     sprite(-p*.68,32.0*unit,energy[0]*arc*.17,2);
                     sprite(-p*.29,11.0*unit,energy[0]*arc*.065,3);
@@ -561,8 +637,6 @@ final class PhotoPass {
                         c*=1.0+vec3(.58,-.6,.53)*longitudinal*signZ*smoothstep(.56,.93,d);
                     }
                     if(kind==3) c*=vec3(.38,1.0,.71);
-                } else if(kind==4) {
-                    c*=exp(-abs(coord.x)*3.8-abs(coord.y)*5.)*(1.-smoothstep(.68,1.,abs(coord.x)));
                 } else if(kind==1) {
                     float s=abs(cos(a*float(spikes)*.5));
                     c*=pow(s,30.0+170.0*r)*exp(-r*3.6)*(1.0-smoothstep(.72,1.0,r));
@@ -655,11 +729,17 @@ final class PhotoPass {
         glUniform1f(glGetUniformLocation(id,"catEye"),lens.cat*.1f);
         float pupil=lens.pupilRatio(view);
         var glass=view.kit.lens;
+        glUniform1i(glGetUniformLocation(id,"pipeLens"),glass==CameraKit.Lens.PIPE?1:0);
+        glUniform1f(glGetUniformLocation(id,"purpleEdge"),glass==CameraKit.Lens.PURPLE?pupil*pupil:0);
+        glUniform1f(glGetUniformLocation(id,"glassWarmth"),glass==CameraKit.Lens.TAK50?.09f:glass==CameraKit.Lens.FD35?.05f:0);
         glUniform2f(glGetUniformLocation(id,"tiltSlope"),view.shiftLens()?(float)Math.tan(Math.toRadians(.5*lens.tiltX)):0,
                 view.shiftLens()?(float)Math.tan(Math.toRadians(.5*lens.tiltY)):0);
         float contrast=glass.contax()?.26f:glass.super35()?.14f:0;
         float veil=switch(glass){
             case SWIRL -> .085f;
+            case JUP9 -> .12f;
+            case TAK50,HEKTOR -> .07f;
+            case FD35 -> .03f;
             case NOX50 -> .055f;
             case NOX35,NOX75 -> .025f;
             case CY50,CY85 -> .065f;
@@ -727,7 +807,22 @@ final class PhotoPass {
         render(v,targets,new Exposure(rgb,before,movie),false);
     }
 
-    void render(Viewfinder v, RenderTargets targets) { render(v,targets,null,false); }
+    private boolean filmExposure,opticalFinder;
+    int exposedFilm;
+    void render(Viewfinder v, RenderTargets targets) {
+        if(v.kit.body!=CameraKit.Body.FILM){render(v,targets,null,false);return;}
+        exposedFilm=0;
+        try {
+            if(Capture.stillSample()) {
+                filmExposure=true;
+                render(v,targets,null,false);
+                filmExposure=false;
+                if(!failed)exposedFilm=sensor;
+            }
+            opticalFinder=true;
+            render(v,targets,null,false);
+        } finally {filmExposure=opticalFinder=false;}
+    }
     void assist(Viewfinder v, RenderTargets targets) { render(v,targets,null,true); }
 
     private void measure(Viewfinder v,int depth,org.joml.Matrix4fc projection,int restore) {
@@ -755,7 +850,7 @@ final class PhotoPass {
 
     private void render(Viewfinder v, RenderTargets targets, Exposure exposure,boolean aid) {
         boolean raw = exposure != null;
-        boolean stacking=!aid && Capture.stacking();
+        boolean stacking=!aid && !opticalFinder && Capture.stacking();
         if (failed) {
             if (raw) throw new IllegalStateException("Lens unavailable");
             return;
@@ -830,6 +925,14 @@ final class PhotoPass {
                 glBindTexture(GL_TEXTURE_2D,nativeInput);
             } else if (raw) prepareSensor(exposure,color.glId());
             else glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+            if(filmExposure){
+                if(sensor==0){
+                    int input=glGetInteger(GL_TEXTURE_BINDING_2D);
+                    sensor=allocateTexture(GL_RGBA32F);glBindTexture(GL_TEXTURE_2D,input);
+                }
+                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,sensor,0);
+            }
+            int output=raw || filmExposure?sensor:color.glId();
             if(!aid && (nativeInput==0 || raw || !v.layers.mipsReady)) {
                 glGenerateMipmap(GL_TEXTURE_2D);
                 if(nativeInput!=0) v.layers.mipsReady=true;
@@ -843,7 +946,9 @@ final class PhotoPass {
             if(aid) {
                 opticalUniforms(magnifier,v,depth,projection,false);
                 glUniform1i(glGetUniformLocation(magnifier,"peaking"),v.af.peaking && depth!=0 && projection!=null?1:0);
-                glUniform1f(glGetUniformLocation(magnifier,"zoom"),v.af.magnification());
+                glUniform1i(glGetUniformLocation(magnifier,"waist"),v.waist()?1:0);
+                glUniform1i(glGetUniformLocation(magnifier,"focusingScreen"),v.display==3 || v.menu?0:v.focusScreen());
+                glUniform1f(glGetUniformLocation(magnifier,"zoom"),v.display==3 || v.menu?1:v.af.magnification());
                 glUniform1f(glGetUniformLocation(magnifier,"zebra"),v.ae.zebraLevel());
                 glDrawArrays(GL_TRIANGLES,0,3);
                 return;
@@ -853,11 +958,12 @@ final class PhotoPass {
                 var run=Capture.drive();
                 if(run!=null && !run.continuous && run.lockedPlane>0) v.af.plane=run.lockedPlane;
                 else if(v.af.update(v,System.nanoTime())) {
-                    if(depth!=0 && projection!=null) measure(v,depth,projection,raw?sensor:color.glId());
+                    if(depth!=0 && projection!=null) measure(v,depth,projection,output);
                     else v.af.measured(0);
                 }
                 if(run!=null && run.lockedPlane<=0) run.lockedPlane=v.af.plane;
             }
+            if(opticalFinder && v.kit.rangefinder)return;
             if (v.aperture()>0 && depth!=0 && projection!=null) {
                 boolean near = v.optics.near>0;
                 farLayer=depthLayer(4,farLayer,GL_RGBA16F);
@@ -879,7 +985,7 @@ final class PhotoPass {
                         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT2,GL_TEXTURE_2D,0,0);
                         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT3,GL_TEXTURE_2D,0,0);
                     }
-                    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,raw?sensor:color.glId(),0);
+                    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,output,0);
                 }
                 for(int i=4;i<=(near?8:4);i++) {
                     if(i==7) continue;
@@ -903,7 +1009,7 @@ final class PhotoPass {
                 glBlendFunc(GL_ONE,GL_ONE);
                 glDrawArrays(GL_POINTS,0,((width+3)/4)*((height+3)/4));
                 glDisablei(GL_BLEND,0);
-                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,raw?sensor:color.glId(),0);
+                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,output,0);
             }
             glActiveTexture(GL_TEXTURE2);
             glBindSampler(2,0);
@@ -934,7 +1040,7 @@ final class PhotoPass {
                 glUniform3fv(uniform("low"),o.lut.min());
                 glUniform3fv(uniform("high"),o.lut.max());
             }
-            glUniform1f(uniform("ev"), v.exposure()+(linearInput?v.calibration()/3f:0));
+            glUniform1f(uniform("ev"), opticalFinder?0:v.exposure()+(linearInput?v.calibration()/3f:0));
             Recipe recipe=v.kit.digital()?v.recipe:Recipe.PRESETS[0];
             glUniform4f(uniform("recipe"),recipe.contrast(),recipe.saturation(),recipe.shadows(),recipe.highlights());
             glUniform1f(uniform("tintShift"),recipe.tint()*.025f);
@@ -942,10 +1048,17 @@ final class PhotoPass {
             glUniform1ui(uniform("sampleSeed"),v.sampleSeed);
             glUniform1f(uniform("warmth"), raw && !exposure.movie ? 0 : (v.kelvin() - 5600) / 3200f);
             glUniform1i(uniform("look"), v.look);
-            glUniform1i(uniform("stock"), v.kit.stock()==null ? 0 : v.kit.stock().curve);
-            glUniform1i(uniform("frameNo"),v.kit.remaining());
+            var stock=opticalFinder?null:v.kit.stock();
+            glUniform1i(uniform("stock"),stock==null?0:stock.medium.ordinal()+1);
+            if(stock!=null){
+                glUniform3f(uniform("sensitivityRGB"),stock.red,stock.green,stock.blue);
+                glUniform4f(uniform("emulsion"),stock.contrast,stock.chroma,stock.grain,stock.halo);
+                double seconds=v.shutter()==0?1:1/v.shutter();
+                glUniform1f(uniform("reciprocity"),(float)Math.pow(Math.max(1,seconds),-stock.loss));
+                glUniform1i(uniform("frameNo"),v.kit.remaining()+stock.ordinal()*37);
+            }
             if(stacking) {
-                integrate(v,color.glId(),raw,exposure!=null && exposure.movie,depth!=0 && projection!=null);
+                integrate(v,filmExposure?sensor:color.glId(),raw,exposure!=null && exposure.movie,depth!=0 && projection!=null);
                 stackDrawn=true;
             } else {
                 glDrawArrays(GL_TRIANGLES, 0, 3);

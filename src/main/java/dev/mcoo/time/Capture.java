@@ -26,6 +26,14 @@ public final class Capture {
             0,1,1,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.LinkedBlockingQueue<>(),
             Thread.ofPlatform().name("One Mcoo photo writer").factory());
     private static boolean writing() {return queued.get()>0;}
+    static boolean busy(){return writing() || pending || run!=null;}
+    static java.nio.file.Path albumRoot(){return Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots/OneMcooInTime");}
+    private static volatile boolean recovered;
+    static void recoverRolls(){
+        if(recovered || writing())return;
+        try {FilmRoll.recover(albumRoot(),CameraKit.INSTANCE);recovered=true;}
+        catch(java.io.IOException|IllegalArgumentException e){LOG.error("Film recovery failed",e);status="胶卷恢复失败，请检查存储空间";}
+    }
     enum Format {
         PNG("PNG",false,true), JPEG("JPEG",false,true), DNG("DNG+PNG",true,true),
         EXR("EXR+PNG",true,true), BOTH("DNG+EXR+PNG",true,true),
@@ -153,6 +161,7 @@ public final class Capture {
     }
     static boolean stacking() { return run!=null && pending && run.stacking(); }
     static boolean stillSample() {return pending && !movieFrame;}
+    static boolean exposing(){return pending && !movieFrame && run==null;}
 
     static boolean startDrive(Viewfinder view,boolean lapse) {
         if(run!=null || recorder!=null || pending || writing() || LogRecorder.finishing) {
@@ -252,7 +261,7 @@ public final class Capture {
         if(run!=null) {status="定时拍摄中";return false;}
         if (recorder != null || LogRecorder.finishing) { status = "请先完成录制"; return false; }
         if (pending || writing()) return false;
-        if (CameraKit.INSTANCE.remaining()==0) { status="胶卷已用完，请按 B 换卷"; return false; }
+        if (CameraKit.INSTANCE.remaining()==0) { status=CameraKit.INSTANCE.body==CameraKit.Body.INSTANT?"相纸已用完，按 X 后 R 换相纸":"胶卷已用完，按 X 后 R 换卷"; return false; }
         if (CameraKit.INSTANCE.stock()!=null && requested!=Format.PNG) { status="胶片机仅支持 PNG 直出"; return false; }
         if (!IrisApi.getInstance().isShaderPackInUse()) { status = "请先开启 Iris 光影"; return false; }
         if (requested.hdr && !supportsHdr()) { status = "此光影暂无 HDR 配置，请选择 PNG"; return false; }
@@ -459,8 +468,13 @@ public final class Capture {
             if (!format.print) { save(w,h,null,w,h,hdr,lightAdded); return; }
             var texture = Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture();
             if (!(texture instanceof GlTexture gl)) throw new IllegalStateException("OpenGL required");
-            glBindTexture(GL_TEXTURE_2D, gl.glId());
-            read(Layer.PNG);
+            var view=Viewfinder.active();
+            int textureId=gl.glId();
+            if(view!=null && view.kit.body==CameraKit.Body.FILM){
+                textureId=view.pass.exposedFilm;
+                if(textureId==0)throw new IllegalStateException("No film exposure target");
+            }
+            glBindTexture(GL_TEXTURE_2D,textureId);read(Layer.PNG);
         } catch (RuntimeException e) { fail(e); }
         finally { glBindTexture(GL_TEXTURE_2D, bound); cancelPending(); }
     }
@@ -512,7 +526,7 @@ public final class Capture {
         } else writeFrame(width,height,pixels,exrW,exrH,data,clair);
     }
     private static void writeFrame(int width, int height, int[] pixels, int exrW, int exrH, float[] data, boolean clair) {
-        var root = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots/OneMcooInTime");
+        var root=albumRoot();
         var job=run;
         boolean series=job!=null && job.folder!=null;
         var dir=series?root.resolve(job.folder):root;
@@ -520,9 +534,10 @@ public final class Capture {
         var name = series?String.format(java.util.Locale.ROOT,"%06d",job.completed+1):shot.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
         var output = format;
         var stock = CameraKit.INSTANCE.stock();
+        var gate=CameraKit.INSTANCE.loadedGate();
         var view=Viewfinder.active();
         var metadata=Shot.from(view,shot,job);
-        double ratio=stock==null && view!=null?TimedDrive.RATIOS[view.timing.aspect]:0;
+        double ratio=stock==null && view!=null?view.photoRatio(width,height):0;
         int scale=job==null?1:job.scale;
         queued.incrementAndGet();
         status = "正在写入…";
@@ -535,11 +550,16 @@ public final class Capture {
                     var image = new BufferedImage(cw,ch,BufferedImage.TYPE_INT_RGB);
                     image.setRGB(0,0,cw,ch,frame.resolve(pixels),cw*(ch-1),-cw);
                     String ext=output==Format.JPEG?"jpg":"png";
-                    try (var out = Files.newOutputStream(dir.resolve(name + "."+ext), StandardOpenOption.CREATE_NEW)) {
-                        metadata.print(CameraKit.print(image,stock),ext,out);
+                    var print=CameraKit.print(image,stock,gate);
+                    if(stock!=null && stock.medium!=CameraKit.Medium.PAPER){
+                        status=FilmRoll.write(root,CameraKit.INSTANCE,stock,gate,name,metadata,print);return;
                     }
+                    try (var out = Files.newOutputStream(dir.resolve(name + "."+ext), StandardOpenOption.CREATE_NEW)) {
+                        metadata.print(print,ext,out);
+                    }
+                    if(stock!=null && stock.medium==CameraKit.Medium.PAPER)InstantPrint.present(print,stock.name);
                 }
-                CameraKit.INSTANCE.expose(stock);
+                CameraKit.INSTANCE.expose(stock,gate);
                 if (data != null) {
                     var frame=StillFrame.of(exrW,exrH,ratio,scale);
                     float[] rgb=frame.resolve(data);
@@ -553,6 +573,7 @@ public final class Capture {
                 }
                 status = "已保存 " + (series?job.folder+"/":"") + name + (clair ? " · Clair HDR" : "");
             } catch (Exception e) {
+                if(stock!=null)recovered=false;
                 status = "写入失败，请查看 latest.log";
                 if(job!=null) job.writeFailed=true;
                 LOG.error("Photo write failed", e);

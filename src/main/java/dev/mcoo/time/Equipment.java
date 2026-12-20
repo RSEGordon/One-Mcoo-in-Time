@@ -9,7 +9,8 @@ import static org.lwjgl.glfw.GLFW.*;
 final class Equipment {
     private static final String[] TABS={"机身","镜头","胶卷","测光","输出","相纸"};
     private static final int[] DIGITAL={0,1,3,4}, FILM={0,1,2,3}, INSTANT={0,5};
-    private int[] tabs() {return switch(kit.body){case DIGITAL -> DIGITAL; case FILM -> FILM; case INSTANT -> INSTANT;};}
+    private static final int[] ACTION={0,3,4};
+    private int[] tabs() {return switch(kit.body){case DIGITAL -> DIGITAL; case FILM -> FILM; case INSTANT -> INSTANT; case ACTION->ACTION;};}
     private static final String[] METERS={"平均测光","中央重点","点测光","光影原生"};
     private static final String[] DETAIL={"取整个画幅的亮度","提高画面中心权重","取对焦框附近的亮度","不做自动亮度补偿"};
     private static final Color INK=new Color(17,20,24), GOLD=new Color(255,187,65), WHITE=new Color(244,246,248), DIM=new Color(165,176,188);
@@ -18,11 +19,12 @@ final class Equipment {
     private int tab;
     private int row;
     private int dropdown=-1;
-    private static final String[] GROUPS={"常用焦段","大光圈定焦","电影 / 变形","特殊 / 旅行","Leica M","Sony PK6","Zeiss Contax","SIRUI 变宽","建筑 / 移轴","★ 收藏"};
+    private static final String[] GROUPS={"常用焦段","大光圈定焦","电影 / 变形","特殊 / 旅行","Leica M","Sony PK6","Zeiss Contax","SIRUI 变宽","移轴 / 趣味","经典胶片头","★ 收藏"};
     private static final Lens[][] SERIES={{FREE,WIDE,STANDARD,PRIME,TELE,SUPER},{AURORA,STREET,NOCTURNE,LUMEN,VELVET,SONNET},
             {CINE25,CINE35,CINE50,CINEZOOM,SCOPE50,SCOPE75},{TRAVEL,FISH,SWIRL,BUBBLE,MIRROR,MACRO},
             {LUX28,LUX35,NOX35,LUX50,NOX50,NOX75},{PK20,PK25,PK35,PK50,PK85,PK135},
-            {CY21,CY28,CY35,CY50,CY85,CY100},{SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135},{SHIFT}};
+            {CY21,CY28,CY35,CY50,CY85,CY100},{SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135},{SHIFT,PANCAKE,PIPE,PURPLE},
+            {OM28,FD35,TAK50,JUP9,NIK105,HEKTOR}};
     private static final int PER_PAGE=6;
     private int group,first;
     private Lens[] list=SERIES[0];
@@ -40,50 +42,54 @@ final class Equipment {
         list=n==SERIES.length?java.util.Arrays.stream(Lens.values()).filter(this::starred).toArray(Lens[]::new):SERIES[n];
     }
     private void locate(){for(int i=0;i<SERIES.length;i++)if(java.util.Arrays.asList(SERIES[i]).contains(kit.lens)){selectGroup(i);break;}}
-    void show(int page) {open=true;tab=page;dropdown=-1;rotating=false;locate();}
-    void styles() {show(0);dropdown=kit.layout.ordinal();}
+    private Medium medium;
+    private Stock[] media;
+    private void stocks(Medium type){medium=type;media=type.stocks();}
+    private void loadMedia(){stocks(kit.body==Body.INSTANT?Medium.PAPER:kit.film.medium);}
+    void show(int page) {open=true;tab=page;dropdown=-1;rotating=false;locate();loadMedia();}
+    private int styleIndex(){return java.util.Arrays.asList(DIGITAL_LAYOUTS).indexOf(kit.layout);}
+    void styles() {show(0);if(kit.body==Body.DIGITAL)dropdown=styleIndex();}
     private int count() {
         return switch(tab) {
             case 0 -> Body.values().length;
             case 1 -> Math.min(PER_PAGE,list.length-first);
-            case 2 -> 4;
+            case 2,5 -> media.length;
             case 4 -> 5;
-            case 5 -> 2;
-            default -> METERS.length;
+            default -> kit.body==Body.FILM?FILM_METERS.length:METERS.length;
         };
     }
     private int current() {
         return switch(tab) {
             case 0 -> kit.body.ordinal();
             case 1 -> java.util.Arrays.asList(list).indexOf(kit.lens)-first;
-            case 2 -> kit.film.ordinal();
+            case 2,5 -> java.util.Arrays.asList(media).indexOf(kit.stock());
             case 4 -> row;
-            case 5 -> kit.instant.ordinal()-4;
             default -> kit.meter;
         };
     }
     int hit(int x,int y) {
-        if(dropdown>=0) return x>=508 && x<720 && y>=92 && y<252 ? 30+(y-92)/40 : 22;
-        if(kit.digital() && x>=508 && x<720 && y>=52 && y<91) return 22;
+        if(dropdown>=0) return x>=508 && x<720 && y>=92 && y<92+DIGITAL_LAYOUTS.length*40 ? 30+(y-92)/40 : 22;
+        if(kit.body==Body.DIGITAL && x>=508 && x<720 && y>=52 && y<91) return 22;
         if(x>=16 && x<16+tabs().length*102 && y>=52 && y<91) return 10+tabs()[(x-16)/102];
-        if(tab==1 && x>=18 && x<374 && y>=292 && y<452)return 40+2*((y-292)/32)+(x-18)/178;
+        if(tab==1 && x>=18 && x<374 && y>=288 && y<456)return 40+2*((y-288)/28)+(x-18)/178;
+        if(tab==2){int item=FilmShelf.hit(x,y);if(item!=-1)return item;}
         if(tab==1 && x>=18 && x<374 && y>=104 && y<270)return 70;
         if(tab==1 && list.length>PER_PAGE && x>=390 && x<520 && y>=417 && y<459)return x<455?71:72;
         int top=tab==1?142:105,pitch=tab==1?44:49;
-        if(x>=390 && x<720 && y>=top && y<top+count()*pitch) return (tab==1 && x>=674?60:0)+(y-top)/pitch;
+        if(tab!=2 && x>=390 && x<720 && y>=top && y<top+count()*pitch) return (tab==1 && x>=674?60:0)+(y-top)/pitch;
         if(x>=523 && x<720 && y>=417 && y<459) return 20;
         if((tab==2||tab==5) && kit.remaining()==0 && x>=390 && x<516 && y>=417 && y<459) return 21;
         return -1;
     }
     void scroll(Viewfinder v,int hit,double dy){
         if(tab==1 && hit==70){v.zoom(dy);v.overlay.invalidate();}
-        else if(dropdown>=0 || tab==1 && (hit>=0 && hit<6 || hit>=60 && hit<66))key(v,dy>0?GLFW_KEY_UP:GLFW_KEY_DOWN);
+        else if(dropdown>=0 || tab==2 || tab==5 || tab==1 && (hit>=0 && hit<6 || hit>=60 && hit<66))key(v,dy>0?GLFW_KEY_UP:GLFW_KEY_DOWN);
     }
     void rotate(double dx){angle=Math.clamp(angle+dx*5,.04,1.55);}
     void key(Viewfinder v,int key) {
         if(dropdown>=0) {
             switch(key) {
-                case GLFW_KEY_UP,GLFW_KEY_DOWN -> dropdown=Math.floorMod(dropdown+(key==GLFW_KEY_UP?-1:1),Layout.values().length);
+                case GLFW_KEY_UP,GLFW_KEY_DOWN -> dropdown=Math.floorMod(dropdown+(key==GLFW_KEY_UP?-1:1),DIGITAL_LAYOUTS.length);
                 case GLFW_KEY_ENTER,GLFW_KEY_SPACE -> choose(v,30+dropdown);
                 case GLFW_KEY_ESCAPE,GLFW_KEY_B -> dropdown=-1;
             }
@@ -98,25 +104,32 @@ final class Equipment {
                 choose(v,10+pages[Math.floorMod(idx+(key==GLFW_KEY_LEFT?-1:1),pages.length)]);
             }
             case GLFW_KEY_U -> {if(kit.digital()) choose(v,22);}
+            case GLFW_KEY_Y -> {if(tab==2)choose(v,83);}
             case GLFW_KEY_F -> {if(tab==1){favorite(kit.lens);v.overlay.invalidate();}}
             case GLFW_KEY_S -> {if(tab==1)choose(v,40+SERIES.length);}
-            case GLFW_KEY_PAGE_UP,GLFW_KEY_PAGE_DOWN -> {if(tab==1)choose(v,40+Math.floorMod(group+(key==GLFW_KEY_PAGE_UP?-1:1),GROUPS.length));}
+            case GLFW_KEY_PAGE_UP,GLFW_KEY_PAGE_DOWN -> {
+                int d=key==GLFW_KEY_PAGE_UP?-1:1;
+                if(tab==1)choose(v,40+Math.floorMod(group+d,GROUPS.length));
+                if(tab==2)choose(v,80+Math.floorMod(medium.ordinal()+d,3));
+            }
             case GLFW_KEY_UP, GLFW_KEY_DOWN -> {
                 if (tab==4) { row=Math.floorMod(row+(key==GLFW_KEY_UP?-1:1),count()); v.overlay.invalidate(); }
                 else if(tab==1 && list.length!=0) {
                     int next=current()<0 || current()>=count()?(key==GLFW_KEY_UP?count()-1:0):current()+(key==GLFW_KEY_UP?-1:1);
                     int absolute=Math.floorMod(first+next,list.length);
                     first=absolute/PER_PAGE*PER_PAGE;choose(v,absolute%PER_PAGE);
-                } else if (count()>0) choose(v,Math.floorMod(current()+(key==GLFW_KEY_UP?-1:1),count()));
+                } else if (count()>0) choose(v,Math.floorMod(current()<0?(key==GLFW_KEY_UP?-1:0):current()+(key==GLFW_KEY_UP?-1:1),count()));
             }
             case GLFW_KEY_R -> choose(v,21);
         }
     }
     void choose(Viewfinder v,int hit) {
         if(hit==20) { open=false; kit.save(); }
-        if(hit==21 && (tab==2 || tab==5) && kit.remaining()==0) kit.reload();
-        if(kit.digital() && hit==22) dropdown=dropdown<0?kit.layout.ordinal():-1;
-        if(kit.digital() && hit>=30 && hit<30+Layout.values().length) {kit.layout=Layout.values()[hit-30];dropdown=-1;kit.save();}
+        if(hit==21 && (tab==2 || tab==5) && kit.remaining()==0)kit.reload();
+        if(kit.body==Body.DIGITAL && hit==22) dropdown=dropdown<0?styleIndex():-1;
+        if(kit.body==Body.DIGITAL && hit>=30 && hit<30+DIGITAL_LAYOUTS.length) {kit.layout=DIGITAL_LAYOUTS[hit-30];dropdown=-1;kit.save();}
+        if(tab==2 && hit>=80 && hit<83)stocks(Medium.values()[hit-80]);
+        if(tab==2 && hit==83)v.filmGate((kit.gate.ordinal()+1)%Gate.values().length);
         if(hit>=10 && java.util.Arrays.binarySearch(tabs(),hit-10)>=0) tab=hit-10;
         if(tab==1 && hit>=40 && hit<40+GROUPS.length)selectGroup(hit-40);
         if(tab==1 && hit>=60 && hit<60+count())favorite(list[first+hit-60]);
@@ -125,11 +138,11 @@ final class Equipment {
             first=PER_PAGE*Math.floorMod(first/PER_PAGE+(hit==71?-1:1),(list.length+PER_PAGE-1)/PER_PAGE);
         if(hit>=0 && hit<count()) {
             switch(tab) {
-                case 0 -> {v.changeBody(Body.values()[hit]);locate();}
+                case 0 -> {v.changeBody(Body.values()[hit]);locate();loadMedia();}
                 case 1 -> { kit.lens=list[first+hit]; v.fitLens(); }
-                case 2 -> kit.film=Stock.values()[hit];
-                case 5 -> kit.instant=Stock.values()[hit+4];
-                case 3 -> kit.meter=hit;
+                case 2 -> {kit.film=media[hit];v.ae.locked=false;}
+                case 5 -> kit.instant=media[hit];
+                case 3 -> v.meterMode(hit);
                 case 4 -> {
                     row=hit;
                     switch(hit) {
@@ -160,6 +173,11 @@ final class Equipment {
             g.fillRoundRect(16+i*102,52,98,38,5,5);
             label(g,TABS[page],46+i*102,78,17,page==tab?INK:WHITE);
         }
+        if(tab==2){
+            FilmShelf.draw(g,kit,medium,media,hover);
+            if(kit.remaining()==0)label(g,"R   装新卷",395,444,17,GOLD);
+            done(g,hover);return;
+        }
         g.setPaint(new GradientPaint(0,105,new Color(64,71,79),0,345,INK));
         g.fillRoundRect(18,105,356,tab==1?158:235,9,9);
         if(tab==1) {
@@ -168,14 +186,14 @@ final class Equipment {
             if(kit.lens.max!=kit.lens.min)label(g,"滚轮变焦",312,124,12,DIM);
             label(g,kit.lens.name+"   "+view.focalLabel()+"mm  "+view.value(Viewfinder.Setting.APERTURE),23,283,15,WHITE);
             for(int i=0;i<GROUPS.length;i++) {
-                int x=18+i%2*178,y=292+i/2*32;
-                g.setColor(group==i?GOLD:hover==40+i?new Color(75,81,88):new Color(38,43,50));g.fillRoundRect(x+3,y,172,29,6,6);
-                label(g,GROUPS[i],x+16,y+20,14,group==i?INK:WHITE);
+                int x=18+i%2*178,y=288+i/2*28;
+                g.setColor(group==i?GOLD:hover==40+i?new Color(75,81,88):new Color(38,43,50));g.fillRoundRect(x+3,y,172,25,6,6);
+                label(g,GROUPS[i],x+16,y+18,14,group==i?INK:WHITE);
             }
         } else {
             camera(g);
             label(g,kit.body.label,26,366,20,WHITE);
-            label(g,kit.body.specs,26,390,14,DIM);
+            label(g,kit.body==Body.FILM?kit.gate.title+"   "+kit.gate.specs():kit.body.specs,26,390,14,DIM);
             label(g,kit.body==Body.INSTANT?"固定镜头   65mm  F8":kit.lens.name+"    "+kit.lens.label(),26,418,15,WHITE);
             label(g,kit.stock()==null?kit.meterName():kit.stock().name+"    ISO "+kit.stock().iso+"    剩余 "+kit.remaining()+" 张",26,446,15,GOLD);
         }
@@ -194,8 +212,8 @@ final class Equipment {
                 var b=Body.values()[i]; title=b.label;sub=b.specs;
             } else if(tab==1) {
                 var l=list[first+i];title=l.name+"   "+l.label();sub=l.description+(l.blades==0?"":"    /    "+l.blades+" 叶");
-            } else if(tab==2 || tab==5) {
-                var s=Stock.values()[i+(kit.body==Body.FILM?0:4)];title=s.name;sub="ISO "+s.iso+"    "+kit.left(s)+" / "+s.capacity+" EXP";
+            } else if(tab==5) {
+                var s=media[i];title=s.name;sub="ISO "+s.iso+"    "+kit.left(s)+" / "+kit.capacity()+" EXP    "+(s.chroma==0?"黑白":s.contrast>1.3?"高反差":s.contrast<1?"柔和":"标准");
             } else if(tab==4) {
                 title=switch(i) {
                     case 0 -> "照片    "+kit.selected().label;
@@ -211,25 +229,28 @@ final class Equipment {
                     case 3 -> "自然 / 柔化 / 奶油";
                     default -> "PNG · MP4 · 30 fps · 柔化";
                 };
-            } else {title=METERS[i];sub=DETAIL[i];}
+            } else if(kit.body==Body.FILM){title=FILM_METERS[i];sub=i<3?DETAIL[i]:i==3?"优先保护画面亮部":"中心和四角分区平衡";}
+            else {title=METERS[i];sub=DETAIL[i];}
             label(g,title,405,y+19,16,active?INK:WHITE);label(g,sub,405,y+37,12,active?INK:DIM);
             if(tab==1){boolean star=starred(list[first+i]);label(g,star?"★":"☆",686,y+28,21,active?INK:star||hover==60+i?GOLD:DIM);}
             else if(active) label(g,"✓",687,y+29,18,INK);
         }
-        if((tab==2 || tab==5) && kit.remaining()==0) label(g,tab==2?"R   装新卷":"R   换相纸",395,444,17,GOLD);
+        if(tab==5 && kit.remaining()==0) label(g,"R   换相纸",395,444,17,GOLD);
         if(tab==1)label(g,list.length>PER_PAGE?"‹    "+(1+first/PER_PAGE)+" / "+((list.length+PER_PAGE-1)/PER_PAGE)+"    ›":"PgUp / PgDn 换组",394,444,14,DIM);
-        if(tab==1 && list.length==1 && list[0]==SHIFT){
-            label(g,"方向键   平移   /   每格 1 mm",400,228,15,WHITE);
-            label(g,"Shift + 方向键   倾斜   /   每格 0.5°",400,257,15,WHITE);
-            label(g,"Home   复位镜头与对焦点",400,286,15,DIM);
+        if(tab==1 && group==8){
+            label(g,"移轴：方向键平移，Shift + 方向键倾斜",400,350,14,WHITE);
+            label(g,"Home   复位镜头与对焦点",400,379,14,DIM);
         }
+        done(g,hover);
+    }
+    private void done(Graphics2D g,int hover){
         g.setColor(WHITE);g.fillRoundRect(523,417,197,42,6,6);
         label(g,"完成   /   返回取景",549,444,17,INK);
-        if(kit.digital()) {
+        if(kit.body==Body.DIGITAL) {
             g.setColor(hover==22?new Color(70,75,80):new Color(43,48,55));g.fillRoundRect(508,52,212,38,6,6);
             label(g,"菜单样式",523,77,15,DIM);label(g,kit.layout.title,621,78,17,WHITE);label(g,dropdown<0?"▾":"▴",689,78,18,GOLD);
-            if(dropdown>=0) for(var style:Layout.values()) {
-                int i=style.ordinal(),y=92+i*40;
+            if(dropdown>=0) for(int i=0;i<DIGITAL_LAYOUTS.length;i++) {
+                var style=DIGITAL_LAYOUTS[i];int y=92+i*40;
                 g.setColor((hover>=30?hover-30:dropdown)==i?new Color(74,80,90):new Color(26,30,36));g.fillRect(508,y,212,40);
                 label(g,style.title,526,y+26,17,WHITE);
                 if(style==kit.layout) label(g,"✓",686,y+26,17,GOLD);

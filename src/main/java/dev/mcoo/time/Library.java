@@ -21,8 +21,13 @@ final class Library {
     boolean favorite(Path base){return marks.getProperty(key(base),"").endsWith("*");}
     String badge(Path base){return (favorite(base)?"♥  ":"")+"★".repeat(Math.clamp(rating(base),0,5));}
     void mark(Path base,int stars,boolean fav) throws IOException {
-        String key=key(base),old=marks.getProperty(key,"0");
-        marks.setProperty(key,stars+(fav?"*":""));
+        write(key(base),stars+(fav?"*":""));
+    }
+    String note(Path base){return marks.getProperty("note:"+key(base),"");}
+    void annotate(Path base,String text)throws IOException {write("note:"+key(base),text);}
+    private void write(String key,String value)throws IOException {
+        String old=marks.getProperty(key,"");
+        marks.setProperty(key,value);
         Path tmp=root.resolve(".ratings.tmp");
         try {
             try(var out=Files.newOutputStream(tmp)){marks.store(out,"One Mcoo in Time");}

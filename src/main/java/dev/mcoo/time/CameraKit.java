@@ -17,8 +17,9 @@ final class CameraKit {
     }
     enum Body {
         DIGITAL("数码相机", "36 × 24 mm  /  33 MP · 8K"),
-        FILM("胶片相机", "35 mm  /  36 EXP · 3:2"),
-        INSTANT("拍立得", "62 × 62 mm  /  8 张 · 1:1");
+        FILM("胶片相机", "135 · XPan  /  120 · 645–6×17"),
+        INSTANT("拍立得", "62 × 62 mm  /  8 张 · 1:1"),
+        ACTION("运动相机", "大疆界面  /  第一人称 · 14–24 mm");
         final String label, specs;
         Body(String label,String specs) { this.label=label; this.specs=specs; }
     }
@@ -46,7 +47,13 @@ final class CameraKit {
         SATURN35("Saturn",35,35,2.8f,10,"1.6× · 13 组 18 片 · 中性",2.9f,1.6f), VENUS35("Venus",35,35,2.8f,10,"1.6× · 13 组 18 片",2.9f,1.6f),
         VENUS50("Venus",50,50,2.8f,10,"1.6× · 13 组 16 片",2.9f,1.6f), VENUS75("Venus",75,75,2.8f,10,"1.6× · 13 组 15 片",2.9f,1.6f),
         VENUS100("Venus",100,100,2.8f,13,"1.6× · 13 组 15 片",2.9f,1.6f), VENUS135("Venus",135,135,2.8f,12,"1.8× · 11 组 16 片",2.9f,1.8f),
-        SHIFT("Axis TS",24,24,3.5f,8,"移轴 · ±12 mm / ±8.5°");
+        SHIFT("Axis TS",24,24,3.5f,8,"移轴 · ±12 mm / ±8.5°"),
+        PANCAKE("SONY 饼干头",9,1200,.95f,11,"幻想镜头 · F0.95–22 · 内变焦"),
+        PIPE("沧野 1250 抬镜",1250,1250,36,0,"水管头 · 固定 F36 · 低解析"),
+        PURPLE("SONY 紫霞仙子",50,50,1.8f,7,"FE 50 趣味 G 版 · 5 组 6 片"),
+        OM28("Zuiko Auto-W",28,28,2.8f,6,"OM · 轻巧广角"), FD35("Canon FD",35,35,2,8,"老款凹前组风格"),
+        TAK50("Super-Takumar",50,50,1.4f,8,"M42 · 暖调柔光"), JUP9("Jupiter-9",85,85,2,15,"Sonnar 风格 · 柔焦人像"),
+        NIK105("Nikkor AI-S",105,105,2.5f,7,"经典人像 · 层次过渡"), HEKTOR("Leitz Elmar",135,135,4,12,"旁轴远摄 · 低反差");
         final String name,description;
         final int min,max,blades;
         final float open,transmission,squeeze;
@@ -72,34 +79,97 @@ final class CameraKit {
             default->false;
         };}
     }
+    enum Gate {
+        FULL("135  标准",36,24,36), XPAN("135  XPan",65,24,21),
+        M645("120  645",56,41.5,16), M66("120  6×6",56,56,12), M67("120  6×7",69,56,10),
+        M68("120  6×8",76,56,9), M69("120  6×9",84,56,8), M612("120  6×12",112,56,6), M617("120  6×17",168,56,4);
+        final String title;
+        final int width,frames;
+        final double height;
+        Gate(String title,int width,double height,int frames){this.title=title;this.width=width;this.height=height;this.frames=frames;}
+        double ratio(){return width/height;}
+        boolean roll120(){return this!=FULL && this!=XPAN;}
+        // Least common multiples: exact fractional roll lengths, including mixed frame sizes.
+        int length(){return roll120()?720:252;}
+        int pitch(){return length()/frames;}
+        String specs(){return width+" × "+(height==(int)height?Integer.toString((int)height):Double.toString(height))+" mm  /  "+frames+" 张";}
+    }
+    Gate gate=Gate.FULL;
+    enum Medium {
+        NEGATIVE("彩色负片"), SILVER("黑白负片"), SLIDE("反转片"), PAPER("一次成像");
+        final String label;
+        Medium(String label){this.label=label;}
+        Stock[] stocks(){return java.util.Arrays.stream(Stock.values()).filter(s->s.medium==this).toArray(Stock[]::new);}
+    }
     enum Stock {
-        DAY("Sunlit 100",100,36,1), NEG("Amber 400",400,36,2), NIGHT("Tungsten 800",800,36,3), MONO("Silver 400",400,36,4),
-        COLOR("Soft Color",800,8,5), BW("Soft Mono",800,8,6);
+        // Layer response: red/green/blue sensitivity, contrast, chroma, grain, halation, reciprocity loss.
+        DAY("Sunlit 100",100,Medium.NEGATIVE,1.04f,1,.96f,1.02f,1.05f,.024f,.025f,.07f),
+        NEG("Amber 400",400,Medium.NEGATIVE,1.14f,1,.87f,.94f,.98f,.045f,.04f,.1f),
+        NIGHT("CineStill 800T",800,Medium.NEGATIVE,.8f,.98f,1.27f,1.05f,1.04f,.063f,.32f,.14f),
+        PORTRA("Kodak Portra 400",400,Medium.NEGATIVE,1.07f,1,.95f,.87f,.87f,.036f,.03f,.09f),
+        GOLD("Kodak Gold 200",200,Medium.NEGATIVE,1.17f,1.03f,.8f,1.04f,1.14f,.043f,.055f,.12f),
+        SUPERIA("Fuji Superia 400",400,Medium.NEGATIVE,.95f,1.09f,1.04f,1.1f,1.07f,.049f,.035f,.12f),
+        MONO("Silver 400",400,Medium.SILVER,.29f,.60f,.11f,1.16f,0,.052f,.04f,.13f),
+        TRIX("Kodak Tri-X 400",400,Medium.SILVER,.32f,.52f,.16f,1.32f,0,.07f,.04f,.21f),
+        HP5("Ilford HP5 Plus",400,Medium.SILVER,.27f,.54f,.19f,.96f,0,.061f,.03f,.18f),
+        FP4("Ilford FP4 Plus",125,Medium.SILVER,.25f,.55f,.2f,1.14f,0,.031f,.025f,.2f),
+        ACROS("Fuji Acros II",100,Medium.SILVER,.25f,.6f,.15f,1.12f,0,.016f,.015f,.02f),
+        DELTA("Ilford Delta 3200",3200,Medium.SILVER,.24f,.56f,.2f,1.03f,0,.112f,.08f,.25f),
+        VELVIA("Fuji Velvia 50",50,Medium.SLIDE,1.1f,1.05f,.99f,1.58f,1.39f,.018f,.012f,.14f),
+        PROVIA("Fuji Provia 100F",100,Medium.SLIDE,.97f,1,1.06f,1.35f,1.07f,.016f,.016f,.04f),
+        E100("Ektachrome E100",100,Medium.SLIDE,.96f,1,1.09f,1.43f,1.12f,.022f,.017f,.09f),
+        K64("Kodachrome 64",64,Medium.SLIDE,1.13f,.98f,.92f,1.54f,1.11f,.029f,.018f,.18f),
+        ASTIA("Fuji Astia 100F",100,Medium.SLIDE,1.04f,1,.98f,1.21f,.9f,.019f,.02f,.07f),
+        SCALA("Agfa Scala 200X",200,Medium.SLIDE,.31f,.55f,.14f,1.55f,0,.039f,.03f,.17f),
+        COLOR("Soft Color",800,Medium.PAPER,1.07f,1,.92f,.9f,.84f,.04f,.065f,.1f),
+        BW("Soft Mono",800,Medium.PAPER,.29f,.6f,.11f,.96f,0,.053f,.04f,.12f),
+        ICE("Frost Blue",800,Medium.PAPER,.81f,1.04f,1.24f,.98f,.87f,.029f,.04f,.12f),
+        PEACH("Peach Milk",800,Medium.PAPER,1.24f,.98f,.88f,.8f,.77f,.045f,.08f,.1f),
+        POP("Candy Pop",800,Medium.PAPER,1.05f,.95f,1.04f,1.25f,1.33f,.037f,.045f,.12f),
+        SEPIA("Sepia 600",600,Medium.PAPER,1.24f,.99f,.71f,.97f,.24f,.067f,.07f,.14f);
         final String name;
-        final int iso, capacity, curve;
-        Stock(String name,int iso,int capacity,int curve) { this.name=name; this.iso=iso; this.capacity=capacity; this.curve=curve; }
+        final int iso,capacity;
+        final Medium medium;
+        final float red,green,blue,contrast,chroma,grain,halo,loss;
+        Stock(String name,int iso,Medium medium,float r,float g,float b,float contrast,float chroma,float grain,float halo,float loss){
+            this.name=name;this.iso=iso;this.medium=medium;capacity=medium==Medium.PAPER?8:36;
+            red=r;green=g;blue=b;this.contrast=contrast;this.chroma=chroma;this.grain=grain;this.halo=halo;this.loss=loss;
+        }
+        Color border(){return switch(this){case ICE->new Color(219,234,245);case PEACH->new Color(255,225,218);
+            case POP->new Color(39,36,46);case SEPIA->new Color(233,214,181);default->new Color(249,247,239);};}
     }
     static final int[] RATES={24,25,30,50,60};
     static final CameraKit INSTANCE = new CameraKit();
     private final Path path = FabricLoader.getInstance().getConfigDir().resolve("one_mcoo_in_time/camera.properties");
-    private final int[] used = new int[Stock.values().length];
+    private final int[][] used = new int[2][Stock.values().length];
     final Properties memory=new Properties();
     Body body = Body.DIGITAL;
     Layout layout=Layout.SONY;
-    boolean digital() {return body==Body.DIGITAL;}
+    private Layout normalLayout=Layout.SONY;
+    boolean action(){return body==Body.ACTION;}
+    boolean digital() {return body==Body.DIGITAL || action();}
+    static final Layout[] DIGITAL_LAYOUTS={Layout.SONY,Layout.NIKON,Layout.ARRI};
     String quickLabel() {return digital()?layout.quick:body==Body.FILM?"胶卷":"相纸";}
     Lens lens = Lens.FREE;
     private Lens digitalLens=Lens.FREE,filmLens=Lens.STANDARD;
-    private final int[] meters={3,1,0};
+    private final int[] meters={3,1,0,0};
+    static final String[] FILM_METERS={"平均测光","中央重点","点测光","高光优先","五区测光"};
+    boolean filmManual;
+    static final String[] SCREENS={"磨砂屏","水平裂像","黄斑叠影","微棱镜"};
+    int screen;
+    boolean waist;
+    boolean rangefinder;
+    int spot=1;
     void switchBody(Body next) {
         if(body==next) return;
         remember();
         body=next;
-        lens=digital()?digitalLens:body==Body.FILM?filmLens:Lens.FREE;
+        lens=action()?Lens.WIDE:digital()?digitalLens:body==Body.FILM?filmLens:Lens.FREE;
+        layout=action()?Layout.DJI:normalLayout;
         meter=meters[body.ordinal()];
     }
     private void remember() {
-        if(digital()) digitalLens=lens;
+        if(body==Body.DIGITAL){digitalLens=lens;normalLayout=layout;}
         if(body==Body.FILM) filmLens=lens;
         meters[body.ordinal()]=meter;
     }
@@ -120,13 +190,33 @@ final class CameraKit {
         while(d!=0 && photo.hdr && !Capture.supportsHdr());
     }
     void defaultOutput() { photo=Capture.Format.PNG; log=false; fps=30; }
-    String meterName() { return new String[]{"平均测光","中央重点","点测光","光影原生"}[meter]; }
-    Stock stock() { return body==Body.DIGITAL ? null : body==Body.FILM ? film : instant; }
+    String meterName() { return body==Body.FILM?FILM_METERS[meter]:new String[]{"平均测光","中央重点","点测光","光影原生"}[meter]; }
+    Stock stock() { return digital()?null:body==Body.FILM ? film : instant; }
     int remaining() { return left(stock()); }
-    synchronized int left(Stock s) { return s == null ? -1 : s.capacity-used[s.ordinal()]; }
-    synchronized void reload() { if(stock()!=null) { used[stock().ordinal()]=0; save(); } }
-    synchronized void expose(Stock s) {
-        if (s!=null && left(s)>0) { used[s.ordinal()]++; save(); }
+    Gate loadedGate(){return body==Body.FILM?gate:Gate.FULL;}
+    int capacity(){return body==Body.INSTANT?8:gate.frames;}
+    private int[] roll(Gate g){return used[g.roll120()?1:0];}
+    synchronized int length(Stock s,Gate g){return roll(g)[s.ordinal()];}
+    synchronized void setLength(Stock s,Gate g,int units){roll(g)[s.ordinal()]=units;save();}
+    synchronized int left(Stock s) {
+        if(s==null)return -1;
+        if(s.medium==Medium.PAPER)return 8-used[0][s.ordinal()];
+        return (gate.length()-roll(gate)[s.ordinal()])/gate.pitch();
+    }
+    synchronized float fraction(Stock s){return s.medium==Medium.PAPER?left(s)/8f:1-roll(gate)[s.ordinal()]/(float)gate.length();}
+    synchronized void reload() {
+        if(stock()==null || remaining()!=0 || Capture.busy())return;
+        if(body==Body.FILM && FilmRoll.hasFrames(Capture.albumRoot(),film,gate)) {
+            Capture.status="卷尾不足当前画幅，请切换较短画幅拍完";return;
+        }
+        roll(loadedGate())[stock().ordinal()]=0;save();
+    }
+    synchronized void expose(Stock s,Gate exposed) {
+        if(s==null)return;
+        boolean paper=s.medium==Medium.PAPER;
+        int[] roll=roll(exposed);
+        int cost=paper?1:exposed.pitch();
+        if(roll[s.ordinal()]+cost<=(paper?8:exposed.length())){roll[s.ordinal()]+=cost;save();}
     }
     private CameraKit() {
         if (!Files.isRegularFile(path)) return;
@@ -139,18 +229,37 @@ final class CameraKit {
             Stock a=Stock.valueOf(p.getProperty("film","NEG")), b=Stock.valueOf(p.getProperty("instant","COLOR"));
             if (a.capacity==36) film=a;
             if (b.capacity==8) instant=b;
-            meter=Math.clamp(Integer.parseInt(p.getProperty("meter","3")),0,3);
+            meter=Math.clamp(Integer.parseInt(p.getProperty("meter","3")),0,body==Body.FILM?4:3);
+            filmManual=Boolean.parseBoolean(p.getProperty("filmManual","false"));
+            screen=Math.clamp(Integer.parseInt(p.getProperty("filmScreen","0")),0,3);
+            waist=Boolean.parseBoolean(p.getProperty("waist","false"));
+            rangefinder=Boolean.parseBoolean(p.getProperty("rangefinder","false"));
+            spot=Math.clamp(Integer.parseInt(p.getProperty("spot","1")),0,2);
             digitalLens=Lens.valueOf(p.getProperty("digitalLens",lens.name()));
             filmLens=Lens.valueOf(p.getProperty("filmLens",body==Body.FILM?lens.name():"STANDARD"));
-            for(Body type:Body.values()) meters[type.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty("meter."+type.name(),Integer.toString(meters[type.ordinal()]))),0,3);
-            remember();
-            for(Stock s:Stock.values()) used[s.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty(s.name(),"0")),0,s.capacity);
+            for(Body type:Body.values()) meters[type.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty("meter."+type.name(),Integer.toString(meters[type.ordinal()]))),0,type==Body.FILM?4:3);
+            gate=Gate.valueOf(p.getProperty("gate","FULL"));
+            for(Stock s:Stock.values()){
+                int old=Math.clamp(Integer.parseInt(p.getProperty(s.name(),"0")),0,s.capacity);
+                if(s.medium==Medium.PAPER)used[0][s.ordinal()]=old;
+                else {
+                    used[0][s.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty("roll.135."+s.name(),Integer.toString(old*Gate.FULL.pitch()))),0,Gate.FULL.length());
+                    used[1][s.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty("roll.120."+s.name(),"0")),0,Gate.M66.length());
+                }
+            }
             photo=Capture.Format.valueOf(p.getProperty("photo","PNG"));
             softness=Math.clamp(Integer.parseInt(p.getProperty("softness","1")),0,2);
             log=Boolean.parseBoolean(p.getProperty("log","false"));
             int rate=Integer.parseInt(p.getProperty("fps","30"));
             for (int value:RATES) if(rate==value) fps=rate;
-            layout=Layout.valueOf(p.getProperty("layout","SONY"));
+            normalLayout=Layout.valueOf(p.getProperty("layout","SONY"));
+            if(normalLayout==Layout.DJI){
+                normalLayout=Layout.SONY;
+                if(body==Body.DIGITAL){digitalLens=lens;body=Body.ACTION;meter=meters[body.ordinal()];}
+            }
+            layout=action()?Layout.DJI:normalLayout;
+            if(action())lens=Lens.WIDE;
+            remember();
         } catch (IOException | IllegalArgumentException e) { LoggerFactory.getLogger("OneMcooInTime").warn("Camera settings",e); }
     }
     synchronized void save() {
@@ -160,14 +269,24 @@ final class CameraKit {
         p.setProperty("digitalLens",digitalLens.name());p.setProperty("filmLens",filmLens.name());
         for(Body b:Body.values()) p.setProperty("meter."+b.name(),Integer.toString(meters[b.ordinal()]));
         p.setProperty("body",body.name()); p.setProperty("lens",lens.name());
-        p.setProperty("layout",layout.name());
+        p.setProperty("layout",normalLayout.name());
+        p.setProperty("filmManual",Boolean.toString(filmManual));p.setProperty("spot",Integer.toString(spot));
+        p.setProperty("filmScreen",Integer.toString(screen));p.setProperty("waist",Boolean.toString(waist));
+        p.setProperty("rangefinder",Boolean.toString(rangefinder));
         p.setProperty("film",film.name()); p.setProperty("instant",instant.name());
         p.setProperty("meter",Integer.toString(meter));
         p.setProperty("photo",photo.name());
         p.setProperty("softness",Integer.toString(softness));
         p.setProperty("log",Boolean.toString(log));
         p.setProperty("fps",Integer.toString(fps));
-        for(Stock s:Stock.values()) p.setProperty(s.name(),Integer.toString(used[s.ordinal()]));
+        p.setProperty("gate",gate.name());
+        for(Stock s:Stock.values()){
+            if(s.medium==Medium.PAPER)p.setProperty(s.name(),Integer.toString(used[0][s.ordinal()]));
+            else {
+                p.setProperty("roll.135."+s.name(),Integer.toString(used[0][s.ordinal()]));
+                p.setProperty("roll.120."+s.name(),Integer.toString(used[1][s.ordinal()]));
+            }
+        }
         try {
             Files.createDirectories(path.getParent());
             Path tmp=Files.createTempFile(path.getParent(),"kit-", ".tmp");
@@ -175,18 +294,18 @@ final class CameraKit {
             Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) { LoggerFactory.getLogger("OneMcooInTime").warn("Cannot save kit",e); }
     }
-    static BufferedImage print(BufferedImage src, Stock stock) {
+    static BufferedImage print(BufferedImage src, Stock stock,Gate gate) {
         if (stock==null) return src;
         boolean instant=stock.capacity==8;
-        double ratio=instant?1:1.5;
-        int w=Math.min(src.getWidth(),(int)(src.getHeight()*ratio));
-        int h=Math.min(src.getHeight(),(int)(src.getWidth()/ratio));
+        double ratio=instant?1:gate.ratio();
+        int w=Math.min(src.getWidth(),(int)Math.round(src.getHeight()*ratio));
+        int h=Math.min(src.getHeight(),(int)Math.round(src.getWidth()/ratio));
         var crop=src.getSubimage((src.getWidth()-w)/2,(src.getHeight()-h)/2,w,h);
         if (!instant) return crop;
         int edge=Math.max(1,w/16);
         var paper=new BufferedImage(w+2*edge,h+4*edge,BufferedImage.TYPE_INT_RGB);
         var g=paper.createGraphics();
-        g.setColor(new Color(249,247,239));g.fillRect(0,0,paper.getWidth(),paper.getHeight());
+        g.setColor(stock.border());g.fillRect(0,0,paper.getWidth(),paper.getHeight());
         g.drawImage(crop,edge,edge,null);g.dispose();
         return paper;
     }

@@ -15,7 +15,7 @@ import static dev.mcoo.time.Viewfinder.Setting.*;
 /** Instrument graphics are cached independently of Minecraft's bitmap font and GUI scale. */
 final class FinderDisplay {
     static final int FN = -2, DISP = -3, HELP = -4, LENS = -5, BAG = -6, GLASS = -7, AF = -8;
-    static final int MENU=-9, DIAL=-10, PARAMS=-11;
+    static final int MENU=-9, DIAL=-10;
     private static final Identifier ID = Identifier.fromNamespaceAndPath("one_mcoo_in_time", "evf");
     private static final Color WHITE = new Color(249,250,251), AMBER = new Color(255,179,46),
             GREEN = new Color(94,255,143), RED = new Color(255,62,57), BLACK = new Color(10,12,15),
@@ -40,6 +40,7 @@ final class FinderDisplay {
         v.settings.click((int)(mx*w/v.width)-(w-740)/2,(int)(my*h/v.height)-(h-470)/2,back);
     }
     int hit(Viewfinder v, double mx, double my) {
+        if(v.action.captured)return -1;
         int x = (int)(mx*w/v.width), y = (int)(my*h/v.height);
         if (v.equipment.open) return v.equipment.hit(x-(w-740)/2,y-(h-470)/2);
         if (v.menu) {
@@ -61,7 +62,6 @@ final class FinderDisplay {
             if(y>h-60 && Math.abs(x-w/2)<75)return EV.ordinal();
             return -1;
         }
-        if(v.kit.layout==CameraKit.Layout.DJI && x>w-180 && y<54) return PARAMS;
         if (x >= w-78 && x < w-10) {
             if (Math.abs(y-h/2-88)<19) return MENU;
             if (Math.abs(y-h/2+44) < 19) return FN;
@@ -89,7 +89,7 @@ final class FinderDisplay {
         String progress=job==null?null:job.label(now);
         String note = now < v.noticeUntil ? v.notice : null;
         int timer = (int)Math.ceil((v.countdown-now)/1e9);
-        if (!v.album.open && v.display == 3 && !v.settings.open && !v.menu && !v.help && !v.equipment.open && v.kit.stock()==null && v.timing.aspect==0 && rec == null && progress==null && timer <= 0 && note == null && now>=v.flashUntil) return;
+        if (!v.album.open && v.display == 3 && !v.settings.open && !v.menu && !v.help && !v.equipment.open && !v.masked() && rec == null && progress==null && timer <= 0 && note == null && now>=v.flashUntil) return;
         var win = Minecraft.getInstance().getWindow();
         double ratio = Math.min(1, Math.min(1920.0/Math.max(1,win.getWidth()),1080.0/Math.max(1,win.getHeight())));
         int width = Math.max(1,(int)(win.getWidth()*ratio)), height = Math.max(1,(int)(win.getHeight()*ratio));
@@ -106,6 +106,7 @@ final class FinderDisplay {
         int hash = v.album.open?System.identityHashCode(v.album.state()):Objects.hash(v.kit.layout,v.settings.open,v.dial,v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),Math.round(af.x*w),Math.round(af.y*h),af.mode,af.state,af.area,af.target,af.kind,af.zoom,af.peaking,af.distance(),v.optics.blades,
                 Math.round(af.frameW*w),Math.round(af.frameH*h),af.holdingPoint(),
                 Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture(),v.iso(),v.ae.mode,v.ae.locked,v.ae.zebra,v.timing.aspect);
+        if(v.kit.body==CameraKit.Body.INSTANT)hash=31*hash+InstantPrint.frame(now);
         if (dirty || hash != state) {
             g = surface.createGraphics();
             g.setComposite(AlphaComposite.Clear);
@@ -115,7 +116,7 @@ final class FinderDisplay {
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g.scale(scale,scale);
             g.setStroke(new BasicStroke(1.5f));
-            if (v.kit.stock()!=null || v.dial==CameraMenu.Dial.PHOTO && v.timing.aspect!=0) {
+            if (v.masked()) {
                 int side=Math.max(0,(int)((w-h*v.cropRatio())/2));
                 int top=Math.max(0,(int)((h-w/v.cropRatio())/2));
                 g.setColor(new Color(0,0,0,212));
@@ -139,8 +140,9 @@ final class FinderDisplay {
             }
             if (v.playing != 0 && progress==null) text("A   →   B",w/2,70,16,AMBER);
             if (timer > 0) text(Integer.toString(timer),w/2,h/2-75,48,WHITE);
-            if (note != null) text(note,w/2,v.menu?78:h-88,17,WHITE);
+            if (note != null && !(v.kit.body==CameraKit.Body.INSTANT && InstantPrint.frame(now)>=0))text(note,w/2,v.menu?78:af.manual()||v.display==1?h-125:h-88,17,WHITE);
             if (v.menu) quick(v,hover);
+            if(v.kit.body==CameraKit.Body.INSTANT && !v.equipment.open && !v.settings.open && !v.menu)InstantPrint.paint(g,w,h,now);
             if (v.help) help(v);
             if(v.settings.open) {
                 g.translate((w-740)/2,(h-470)/2);
@@ -183,6 +185,12 @@ final class FinderDisplay {
         Focus af=v.af;
         boolean zoom=af.zoom!=0 && !v.menu && !v.help;
         int x=Math.round((zoom?af.screen(af.x):af.x)*w), y=Math.round((1-(zoom?af.screen(af.y):af.y))*h);
+        if(v.waist())x=w-x;
+        if(v.focusScreen()!=0 && !v.menu && !v.help){
+            text(CameraKit.SCREENS[v.focusScreen()]+"   "+af.distance(),Math.clamp(x,105,w-105),Math.clamp(y+(int)(.1*h)+18,70,h-110),15,AMBER);
+            if(v.display<2)distanceScale(v);
+            return;
+        }
         int rw=af.tracking()&&!zoom?Math.clamp(Math.round(af.frameW*w/2),20,180):26;
         int rh=af.tracking()&&!zoom?Math.clamp(Math.round(af.frameH*h/2),16,135):19;
         if (!zoom && !af.manual() && af.area.span>0 && !af.tracking()) {
@@ -242,10 +250,24 @@ final class FinderDisplay {
         if(!v.kit.digital()) {
             boolean instant=v.kit.body==CameraKit.Body.INSTANT;
             Color accent=instant?new Color(255,240,202):AMBER;
-            box(16,14,238,37,PANEL);
-            text(v.kit.stock().name+"    ISO "+v.iso(),135,33,16,accent);
-            box(w-153,14,137,37,PANEL);
-            text((instant?"相纸  ":"胶卷  ")+v.kit.remaining()+" / "+v.kit.stock().capacity,w-85,33,16,accent);
+            box(16,14,300,37,PANEL);
+            text(v.kit.stock().name+"    ISO "+v.iso(),166,33,16,accent);
+            if(!instant && !v.menu){
+                var hist=v.histogram;
+                box(16,57,300,v.display==1?118:56,PANEL);
+                text((v.ae.fixedTime()?"手动 M":"自动 A")+"   "+v.kit.meterName()+(v.ae.locked?"   AE-L":""),166,73,15,accent);
+                float diff=v.deviation();
+                text(String.format(java.util.Locale.ROOT,"建议 %s    偏差 %+.1f EV",v.recommended(),diff),166,97,16,Math.abs(diff)>.5?RED:WHITE);
+                if(v.display==1){
+                    text(String.format(java.util.Locale.ROOT,"%s EV100 %.1f   暗 %+.1f  亮 %+.1f",hist.linear?"线性":"显示",11.966-v.meter(),hist.low,hist.high),166,126,14,WHITE);
+                    text(String.format(java.util.Locale.ROOT,"中 %+.1f   左上 %+.1f   右上 %+.1f",hist.zones[0],hist.zones[3],hist.zones[4]),166,144,13,DIM);
+                    text(String.format(java.util.Locale.ROOT,"左下 %+.1f   右下 %+.1f",hist.zones[1],hist.zones[2]),166,162,13,DIM);
+                }
+                if(v.kit.meter==2 && v.af.zoom==0){int r=(int)Math.round(Math.min(h,w/v.cropRatio())*Histogram.SPOT[v.kit.spot]);g.setColor(AMBER);g.drawOval(Math.round(w*(v.waist()?1-v.af.x:v.af.x))-r,Math.round(h*(1-v.af.y))-r,2*r,2*r);}
+                text(v.kit.rangefinder?"旁轴  /  RF":v.waist()?"腰平   /   左右反像":"单反  /  SLR",w/2,32,16,AMBER);
+            }
+            box(w-228,14,212,37,PANEL);
+            text((instant?"相纸  ":v.kit.gate.title+"   ")+v.kit.remaining()+" / "+v.kit.capacity(),w-122,33,16,accent);
             box(w/2-180,h-53,360,39,PANEL);
             text(instant?"65mm  F8":v.value(MODE)+"   "+v.value(SHUTTER),w/2-118,h-33,17,WHITE);
             text("EV  "+v.value(EV),w/2,h-33,17,hover==EV.ordinal()?GREEN:accent);
@@ -261,6 +283,12 @@ final class FinderDisplay {
             return;
         }
         g.setPaint(new GradientPaint(0,0,new Color(0,0,0,175),0,88,new Color(0,0,0,0)));
+        if(v.kit.action() && !v.menu){
+            g.fillRect(0,0,w,88);
+            text("ACTION   /   "+v.dial.title,112,31,17,AMBER);
+            text(v.focalLabel()+" mm    "+v.value(APERTURE)+"    "+v.value(SHUTTER)+"    ISO "+v.iso(),w/2,h-32,18,WHITE);
+            text("Tab 控制中心    X PRO    B 机身",w-150,31,15,WHITE);return;
+        }
         g.fillRect(0,0,w,88);
         box(18,12,40,34,hover==MODE.ordinal()?AMBER:WHITE);
         text(v.value(MODE),38,29,v.ae.mode==Exposure.Mode.AUTO?12:25,BLACK);
@@ -388,11 +416,19 @@ final class FinderDisplay {
         int x=w/2, y=h/2;
         box(x-350,y-195,700,390,new Color(8,12,17,239));
         text("ONE MCOO IN TIME     /     操作指南",x,y-158,21,AMBER);
+        if(v.kit.action()){
+            text("运动相机    /    ACTION",x,y-90,20,WHITE);
+            text("鼠标转向   WASD 移动   空格跳跃   滚轮变焦",x,y-35,17,WHITE);
+            text("左键或 Enter 拍摄   右键中央对焦   V 录像",x,y+10,17,WHITE);
+            text("Tab 控制中心    X PRO    B 机身    Esc 退出",x,y+55,17,WHITE);
+            text("按任意键返回",x,y+156,15,DIM);return;
+        }
         if(!v.kit.digital()) {
             text(v.kit.body.label+"   /   "+v.kit.stock().name,x,y-93,20,WHITE);
             text("空格 拍摄     X 更换"+v.kit.quickLabel()+"     Tab 菜单     B 器材库",x,y-30,17,WHITE);
             text("左键 对焦    右拖 取景    [ / ] 曝光补偿    T 自拍",x,y+12,17,WHITE);
-            text(v.kit.body==CameraKit.Body.INSTANT?"固定镜头   65mm F8    ·    1:1 相纸":"L 更换镜头    A 光圈    M 曝光模式    ·    3:2 胶片",x,y+54,17,WHITE);
+            text(v.kit.body==CameraKit.Body.INSTANT?"固定镜头   65mm F8    ·    1:1 相纸":"L 镜头    A 光圈    M 自动/手动    −/+ 快门    U 测光锁定",x,y+54,17,WHITE);
+            if(v.kit.body==CameraKit.Body.FILM)text("Y 画幅    I 对焦屏    W 取景方式    D 测光详情    Backspace 已完成胶卷",x,y+96,16,AMBER);
             text("按任意键返回",x,y+156,15,DIM);return;
         }
         String[] keys={"空格   拍摄      V   录像", "D   DISP      X   "+v.kit.layout.quick+" 快捷设置", "滚轮   焦距      右拖   转动相机", "中键拖动   平移      按住滚动   前后", "左键   对焦      Q / E   横滚", "1 / 2   保存机位      P   回放", "M   曝光模式      I   "+(v.kit.layout==CameraKit.Layout.NIKON?"i 菜单":"感光度"), "A   光圈      [ / ]   曝光补偿", "W   白平衡      C   风格", "T   自拍      F   格式", "G   网格      H   隐藏", "Y   照片/视频/S&Q    Tab   MENU"};

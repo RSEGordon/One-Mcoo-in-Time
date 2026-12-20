@@ -23,14 +23,22 @@ final class Album {
     private Path root;
     private Library library;
     private List<Path> all=List.of();
+    private List<Path> rolls=List.of();
+    private int roll=-1;
+    private boolean filmOnly;
     private boolean grid,favorites,confirm;
+    private String draft;
+    boolean typing(){return draft!=null;}
+    void type(int codepoint){if(typing() && !Character.isISOControl(codepoint) && draft.codePointCount(0,draft.length())<36)draft+=Character.toString(codepoint);}
     private volatile BufferedImage[] cells;
     Object state() {return page;}
     void close() {open=false;revision++;page=null;photos=all=List.of();cells=null;library=null;}
     private Recipe custom;
     private int style;
     private Recipe recipe(){return style==Recipe.PRESETS.length?custom:Recipe.PRESETS[style];}
-    void show(Path folder,Recipe current) {
+    void show(Path folder,Recipe current) {show(folder,current,false);}
+    void show(Path folder,Recipe current,boolean film) {
+        filmOnly=film;roll=-1;rolls=List.of();
         custom=current;
         root=folder;open=true;index=0;reset();
         grid=favorites=confirm=false;
@@ -51,13 +59,14 @@ final class Album {
                 var list=shots.keySet().stream().sorted(Comparator.<Path>comparingLong(shots::get).reversed()).toList();
                 net.minecraft.client.Minecraft.getInstance().execute(()->{
                     if(ticket!=revision)return;
-                    all=photos=list;
-                    if(list.isEmpty())page=new Page(null,"","暂无照片");else load();
+                    all=list;rolls=list.stream().map(Path::getParent).filter(FilmRoll::published).distinct().toList();
+                    if(filmOnly){roll=rolls.isEmpty()?-1:0;grid=true;}
+                    filter();
                 });
             } catch(Exception e) {if(ticket==revision)page=new Page(null,"","无法打开相册");}
         });
     }
-    private void reset() {ev=style=0;kelvin=5600;zoom=1;develop=false;}
+    private void reset() {ev=style=0;kelvin=5600;zoom=1;develop=false;draft=null;}
     static Path find(Path base,String... extensions) {
         for(String ext:extensions) {
             Path p=Path.of(base+"."+ext);
@@ -67,7 +76,7 @@ final class Album {
     }
     private void load() {
         confirm=false;
-        if(photos.isEmpty()){revision++;cells=null;page=new Page(null,"",favorites?"暂无收藏，按 F 返回全部":"暂无照片");return;}
+        if(photos.isEmpty()){revision++;cells=null;page=new Page(null,"",favorites?"暂无收藏，按 F 返回全部":filmOnly?"还没有拍完的胶卷，请拍完一卷后再看":"暂无照片");return;}
         if(grid){loadGrid();return;}
         int ticket=++revision,stops=ev,temp=kelvin;
         Path base=photos.get(index);boolean raw=develop;
@@ -104,7 +113,10 @@ final class Album {
         });
     }
     private void filter(){
-        photos=favorites?all.stream().filter(library::favorite).toList():all;
+        var stream=all.stream();
+        if(roll>=0)stream=stream.filter(p->p.getParent().equals(rolls.get(roll))).sorted();
+        else if(filmOnly)stream=java.util.stream.Stream.empty();
+        photos=(favorites?stream.filter(library::favorite):stream).toList();
         index=Math.clamp(index,0,Math.max(0,photos.size()-1));reset();load();
     }
     private void select(int next){
@@ -135,7 +147,7 @@ final class Album {
     }
     void click(double x,double y,int w,int h,boolean back){
         if(back){key(GLFW_KEY_ESCAPE);return;}
-        if(confirm)return;
+        if(confirm || typing() || saving)return;
         if(!grid){key(x<.5?GLFW_KEY_LEFT:GLFW_KEY_RIGHT);return;}
         int row=(int)Math.floor((y*h-44)*3/(h-126));
         int next=index/9*9+row*3+(int)(x*3);
@@ -158,12 +170,28 @@ final class Album {
         });
     }
     void key(int k) {
+        if(typing()){
+            if(k==GLFW_KEY_ESCAPE)draft=null;
+            else if(k==GLFW_KEY_BACKSPACE && !draft.isEmpty())draft=draft.substring(0,draft.offsetByCodePoints(draft.length(),-1));
+            else if(k==GLFW_KEY_ENTER){
+                try{library.annotate(photos.get(index),draft);draft=null;}
+                catch(java.io.IOException error){page=new Page(page.image,page.caption,"备注保存失败");}
+            }
+            return;
+        }
         if(confirm){if(k==GLFW_KEY_ENTER)manage(k);else confirm=false;return;}
         if(k==GLFW_KEY_ESCAPE || k==GLFW_KEY_BACKSPACE) {
-            if(develop || grid){grid=false;reset();load();}else close();return;
+            if(filmOnly && !grid && !photos.isEmpty()){grid=true;reset();load();}
+            else if(!filmOnly && (develop || grid)){grid=false;reset();load();}else close();return;
+        }
+        if((k==GLFW_KEY_PAGE_DOWN || k==GLFW_KEY_PAGE_UP) && !saving && !rolls.isEmpty()) {
+            int d=k==GLFW_KEY_PAGE_DOWN?1:-1;
+            roll=filmOnly?Math.floorMod(roll+d,rolls.size()):Math.floorMod(roll+1+d,rolls.size()+1)-1;
+            grid=true;index=0;favorites=false;filter();return;
         }
         if(k==GLFW_KEY_F && !develop && !saving && !all.isEmpty()){favorites=!favorites;index=0;filter();return;}
         if(photos.isEmpty() || saving)return;
+        if(k==GLFW_KEY_F4 && !grid && !develop){draft=library.note(photos.get(index));return;}
         if(!develop && (k==GLFW_KEY_S || k==GLFW_KEY_DELETE || k>=GLFW_KEY_0 && k<=GLFW_KEY_5)){manage(k);return;}
         if(!develop && (k==GLFW_KEY_G || grid && k==GLFW_KEY_ENTER)){grid=!grid;reset();load();return;}
         if(grid){
@@ -204,11 +232,14 @@ final class Album {
         }
         g.setFont(new Font("SansSerif",Font.BOLD,16));g.setColor(Color.WHITE);
         if(!list.isEmpty())g.drawString((favorites?"收藏  ":"")+library.badge(list.get(index)),w-170,29);
-        if(!list.isEmpty())g.drawString((index+1)+" / "+list.size()+"     "+root.relativize(list.get(index))+"     ×"+zoom,20,29);
-        g.drawString(grid?"方向键 选择    Enter 查看    G 单张":p.caption,20,h-56);
+        if(roll>=0)g.drawString("卷 "+(roll+1)+" / "+rolls.size()+"    "+rolls.get(roll).getFileName()+"    "+(list.isEmpty()?0:index+1)+" / "+list.size(),20,29);
+        else if(!list.isEmpty())g.drawString((index+1)+" / "+list.size()+"     "+root.relativize(list.get(index))+"     ×"+zoom,20,29);
+        g.drawString(grid?"方向键 选择    Enter 查看    PgUp / PgDn 换卷":p.caption,20,h-56);
+        if(!grid && !list.isEmpty())g.drawString("F4 备注   "+library.note(list.get(index)),20,h-36);
         g.setColor(new Color(255,190,75));
         g.drawString(saving?"正在处理…":p.status,20,h/2);
-        g.drawString(develop?String.format(Locale.ROOT,"RAW  ↑↓ %+.1f EV   [ ] %d K   C %s   Enter 另存 PNG   Esc 返回",ev/3.,kelvin,recipe().name()):"← → 翻页   G 索引   Z 放大   D 显影   0–5 评级   S 收藏   F 筛选   Del 回收站   Esc 返回",20,h-20);
+        g.drawString(develop?String.format(Locale.ROOT,"RAW  ↑↓ %+.1f EV   [ ] %d K   C %s   Enter 另存 PNG   Esc 返回",ev/3.,kelvin,recipe().name()):filmOnly?"← → 翻页   PgUp / PgDn 换卷   G 接触表   Z 放大   0–5 评级   S 收藏   Esc 返回":"← → 翻页   G 索引   Z 放大   D 显影   0–5 评级   S 收藏   F 筛选   Del 回收站   Esc 返回",20,h-20);
         if(confirm){g.setColor(Color.BLACK);g.fillRect(0,h/2-36,w,72);g.setColor(Color.WHITE);g.drawString("将本次拍摄的所有格式移到回收站？ Enter 确认，Esc 取消",w/2-220,h/2+6);}
+        if(typing()){g.setColor(Color.BLACK);g.fillRect(0,h/2-44,w,88);g.setColor(Color.WHITE);g.drawString("拍摄备注   /   Enter 保存   Esc 取消",30,h/2-12);g.drawString(draft+"_",30,h/2+19);}
     }
 }

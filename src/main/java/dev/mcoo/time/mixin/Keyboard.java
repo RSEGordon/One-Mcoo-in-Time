@@ -42,7 +42,6 @@ abstract class Keyboard {
             return;
         }
         time$owned.add(key.key());
-        KeyMapping.set(InputConstants.getKey(key),false);
         ci.cancel();
     }
 }

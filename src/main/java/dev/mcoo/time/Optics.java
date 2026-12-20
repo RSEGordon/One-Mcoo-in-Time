@@ -81,6 +81,15 @@ final class Optics {
             case MIRROR -> new Design(1.5f,0,0,4f);
             case MACRO -> new Design(.8f,.05f,.68f,.2f);
             case SHIFT -> new Design(1.1f,.08f,.75f,.21f);
+            case PANCAKE -> new Design(.7f,.04f,.55f,.35f);
+            case PIPE -> new Design(3f,.9f,0,10f);
+            case PURPLE -> new Design(1.9f,.19f,.81f,.45f);
+            case OM28 -> new Design(1.9f,.2f,.92f,.3f);
+            case FD35 -> new Design(1.8f,.14f,.79f,.3f);
+            case TAK50 -> new Design(2.1f,.15f,.76f,.45f);
+            case JUP9 -> new Design(1.7f,.21f,.4f,.8f);
+            case NIK105 -> new Design(1.3f,.09f,.87f,1f);
+            case HEKTOR -> new Design(1.2f,.19f,.62f,1.5f);
             case LUX28 -> new Design(2.4f,.13f,.76f,.7f);
             case LUX35 -> new Design(2.1f,.09f,.55f,.4f);
             case LUX50 -> new Design(1.8f,.06f,.47f,.45f);
@@ -130,7 +139,15 @@ final class Optics {
             case CY21,CY28,CY35 -> {cat=5;axial=2;warp=-2;breath=5;sphere=-2;}
             case CY50,CY85,CY100 -> {cat=6;axial=2;breath=6;sphere=-3;}
             case SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135 -> {cat=3;breath=3;axial=1;}
-            case SHIFT,FREE -> { }
+            case OM28 -> {cat=5;warp=-3;axial=1;coating=1;}
+            case PIPE -> {cat=7;axial=6;sphere=5;coating=2;breath=7;}
+            case PURPLE -> {cat=6;axial=7;sphere=-2;breath=4;}
+            case FD35 -> {cat=5;warp=-1;axial=1;sphere=-2;coating=1;}
+            case TAK50 -> {cat=6;axial=2;sphere=-4;coating=1;breath=4;}
+            case JUP9 -> {cat=8;axial=3;sphere=-6;coating=2;breath=5;}
+            case NIK105 -> {cat=4;axial=1;sphere=-2;breath=4;}
+            case HEKTOR -> {cat=3;axial=2;coating=2;breath=6;}
+            case SHIFT,FREE,PANCAKE -> { }
         }
     }
     String glassValue(int i) {
@@ -209,7 +226,7 @@ final class Optics {
     String value(int index,Viewfinder view) {
         return switch (Control.values()[index]) {
             case FOCUS -> view.af.mode.label;
-            case BLADES -> blades==0?"固定环形":blades+" 片";
+            case BLADES -> blades==0?(view.kit.lens==CameraKit.Lens.PIPE?"固定圆孔":"固定环形"):blades+" 片";
             case APERTURE -> view.iris(view.aperture());
             case BOKEH -> bokeh*10+"%";
             case ARC -> arc*10+"%";
