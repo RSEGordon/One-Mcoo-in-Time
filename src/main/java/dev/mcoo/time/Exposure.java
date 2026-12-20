@@ -1,0 +1,51 @@
+package dev.mcoo.time;
+
+/** Relative to the pack's reference exposure: f/4, 1/250, ISO 100. */
+final class Exposure {
+    enum Mode { A, M, S, P, AUTO }
+    static final String[] NAMES={"A  光圈优先","M  手动曝光","S  快门优先","P  程序自动","AUTO  全自动"};
+    static final int[] MINIMUM={0,15,30,60,125,250,500,1000,2000,4000};
+    static final int[] ISOS={100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800};
+    static final int[] ZEBRA={0,70,75,80,85,90,95,100};
+    Mode mode=Mode.A;
+    int minIso, maxIso=18, minSpeed, zebra;
+    float zebraLevel() {return ZEBRA[zebra]/100f;}
+    boolean autoIso, locked;
+    float lockedMeter;
+    boolean fixedTime() { return mode==Mode.M || mode==Mode.S; }
+    boolean fixedIris() { return mode==Mode.M || mode==Mode.A; }
+    boolean automatic() { return mode==Mode.AUTO || autoIso; }
+    void lock(float meter) { lockedMeter=meter; locked=!locked; }
+    record Reading(int stop,int speed,int iso) {}
+
+    static int nearest(double[] dial,double value,int first) {
+        for(int i=first+1;i<dial.length;i++) if(value*value<dial[i-1]*dial[i]) return i-1;
+        return dial.length-1;
+    }
+    private static int nearestStop(float[] stops,double f,int first) {
+        for(int i=first+1;i<stops.length;i++) if(f*f<stops[i-1]*stops[i]) return i-1;
+        return stops.length-1;
+    }
+    private int nearestIso(double iso) {
+        for(int i=minIso+1;i<=maxIso;i++) if(iso*iso<ISOS[i-1]*ISOS[i]) return ISOS[i-1];
+        return ISOS[maxIso];
+    }
+    Reading solve(float[] stops,double[] speeds,int first,int stop,int speed,int mm,int fixedIso,float target) {
+        double light=4000/Math.pow(2,target);
+        int iso=automatic()?ISOS[minIso]:fixedIso;
+        double floor=MINIMUM[minSpeed]==0?Math.max(30,mm):MINIMUM[minSpeed];
+        if(!fixedIris()) {
+            // Program line: share exposure changes between shutter and aperture until
+            // the hand-held floor or the lens limit is reached.
+            double desired=mode==Mode.S?Math.max(.001,speeds[speed]):Math.max(floor,Math.sqrt(light*iso/100*250/16));
+            stop=nearestStop(stops,Math.sqrt(light*iso/100/desired),first);
+        }
+        double base=light/(stops[stop]*stops[stop]);
+        if(automatic()) {
+            double wanted=fixedTime()?speeds[speed]:floor;
+            iso=nearestIso(100*wanted/base);
+        }
+        if(!fixedTime()) speed=nearest(speeds,base*iso/100,java.util.Arrays.binarySearch(speeds,1.0));
+        return new Reading(stop,speed,iso);
+    }
+}

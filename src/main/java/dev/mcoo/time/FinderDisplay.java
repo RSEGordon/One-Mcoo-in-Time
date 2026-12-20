@@ -104,7 +104,7 @@ final class FinderDisplay {
         Focus af=v.af;
         int hash = Objects.hash(v.kit.layout,v.settings.open,v.dial,v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),Math.round(af.x*w),Math.round(af.y*h),af.mode,af.state,af.area,af.target,af.kind,af.zoom,af.peaking,af.distance(),v.optics.blades,
                 Math.round(af.frameW*w),Math.round(af.frameH*h),af.holdingPoint(),
-                Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture());
+                Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture(),v.iso(),v.ae.mode,v.ae.locked,v.ae.zebra);
         if (dirty || hash != state) {
             g = surface.createGraphics();
             g.setComposite(AlphaComposite.Clear);
@@ -261,7 +261,9 @@ final class FinderDisplay {
         g.setPaint(new GradientPaint(0,0,new Color(0,0,0,175),0,88,new Color(0,0,0,0)));
         g.fillRect(0,0,w,88);
         box(18,12,40,34,hover==MODE.ordinal()?AMBER:WHITE);
-        text(v.value(MODE),38,29,25,BLACK);
+        text(v.value(MODE),38,29,v.ae.mode==Exposure.Mode.AUTO?12:25,BLACK);
+        if(v.ae.locked) text("AE-L",120,67,15,AMBER);
+        if(v.ae.zebra!=0) text("ZEBRA "+Exposure.ZEBRA[v.ae.zebra],208,67,14,AMBER);
         g.setStroke(new BasicStroke(2));
         if(v.dial==CameraMenu.Dial.PHOTO) {
             g.setColor(WHITE); g.drawRoundRect(73,21,29,18,4,4); g.fillRect(79,16,13,6); g.drawOval(82,24,10,10);
@@ -291,7 +293,7 @@ final class FinderDisplay {
         g.fillRect(0,h-78,w,78);
         int y=h-29;
         text(v.value(SHUTTER),w/10,y,27,hover==1?AMBER:WHITE);
-        text(v.value(APERTURE),w/4,y,27,!v.manual||hover==2?AMBER:WHITE);
+        text(v.value(APERTURE),w/4,y,27,v.ae.fixedIris()||hover==2?AMBER:WHITE);
         int pitch=Math.min(13,w/90), center=w/2;
         for(int i=-9;i<=9;i++) {
             int x=center+i*pitch;

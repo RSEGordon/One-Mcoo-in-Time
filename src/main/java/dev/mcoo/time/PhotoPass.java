@@ -139,11 +139,17 @@ final class PhotoPass {
             in vec2 uv;
             out vec4 result;
             uniform bool peaking;
+            uniform float zebra;
             uniform float zoom;
             void main() {
                 vec2 origin=clamp(focus-.5/zoom,vec2(0),vec2(1.0-1.0/zoom));
                 vec2 p=origin+uv/zoom;
                 result=textureLod(scene,p,0.0);
+                if(zebra>0.0 && dot(result.rgb,vec3(.2126,.7152,.0722))>=zebra-.0001) {
+                    float stripe=step(5.,mod(gl_FragCoord.x+gl_FragCoord.y,10.));
+                    result.rgb=mix(result.rgb,vec3(stripe),.8);
+                    return;
+                }
                 if(!peaking || manualFocus<=0.0) return;
                 float z=lightDepth(sourceUV(p,manualFocus));
                 float radius=cocAt(z,manualFocus);
@@ -689,6 +695,7 @@ final class PhotoPass {
                 opticalUniforms(magnifier,v,depth,projection,false);
                 glUniform1i(glGetUniformLocation(magnifier,"peaking"),v.af.peaking && depth!=0 && projection!=null?1:0);
                 glUniform1f(glGetUniformLocation(magnifier,"zoom"),v.af.magnification());
+                glUniform1f(glGetUniformLocation(magnifier,"zebra"),v.ae.zebraLevel());
                 glDrawArrays(GL_TRIANGLES,0,3);
                 return;
             }

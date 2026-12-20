@@ -28,16 +28,17 @@ public final class Viewfinder extends Screen {
             1,1.25,1/.6,2,2.5,1/.3,4,5,6,8,10,13,15,20,25,30,40,50,60,80,
             100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000};
     private static final int DEFAULT_SPEED=java.util.Arrays.binarySearch(SPEEDS,250);
-    static final int[] TEMPS = {5600,6500,7500,3200,4000,4800};
+    static final int[] TEMPS = {5600,6500,7500,3200,4000,4800,0};
     static final String[] LOOKS = {"STD", "CHROME", "CINE", "MONO"};
     private int lens = 1, stop = 4, speed = DEFAULT_SPEED;
     int sensitivity, white;
     CameraMenu.Dial dial=CameraMenu.Dial.PHOTO;
     final CameraMenu settings=new CameraMenu();
-    private record BodyState(int lens,int stop,int speed,int white,int look,int thirds,int drive,boolean manual,
+    private record BodyState(int lens,int stop,int speed,int white,int look,int thirds,int drive,Exposure exposure,
                              CameraMenu.Dial dial,Optics optics,Focus focus,TimedDrive timing) {}
     private final java.util.EnumMap<CameraKit.Body,BodyState> bodies=new java.util.EnumMap<>(CameraKit.Body.class);
-    boolean grid, manual, menu, help;
+    boolean grid, menu, help;
+    Exposure ae=new Exposure();
     int page;
     Optics optics = new Optics();
     final CameraKit kit = CameraKit.INSTANCE;
@@ -69,15 +70,15 @@ public final class Viewfinder extends Screen {
     }
     void changeBody(CameraKit.Body next) {
         if(next==kit.body) return;
-        bodies.put(kit.body,new BodyState(lens,stop,speed,white,look,thirds,drive,manual,dial,optics,af,timing));
+        bodies.put(kit.body,new BodyState(lens,stop,speed,white,look,thirds,drive,ae,dial,optics,af,timing));
         kit.switchBody(next);
         var state=bodies.get(next);
         if(state==null) {
             lens=next==CameraKit.Body.FILM?5:1;stop=4;speed=DEFAULT_SPEED;white=look=thirds=drive=0;
-            manual=false;dial=CameraMenu.Dial.PHOTO;optics=new Optics();af=new Focus();timing=new TimedDrive();fitLens();
+            ae=new Exposure();dial=CameraMenu.Dial.PHOTO;optics=new Optics();af=new Focus();timing=new TimedDrive();fitLens();
         } else {
             lens=state.lens;stop=state.stop;speed=state.speed;white=state.white;look=state.look;thirds=state.thirds;drive=state.drive;
-            manual=state.manual;dial=state.dial;optics=state.optics;af=state.focus;timing=state.timing;
+            ae=state.exposure;dial=state.dial;optics=state.optics;af=state.focus;timing=state.timing;
         }
         histogram.correction=0;djiEdge=0;overlay.invalidate();
     }
@@ -141,9 +142,12 @@ public final class Viewfinder extends Screen {
         af.touch(x,y);
         overlay.invalidate();
     }
-    public void focusFrame() { pass.focusPending=true; }
+    public void focusFrame() {
+        if (kit.meter!=3 || display==1 || awb() || ae.mode==Exposure.Mode.AUTO) histogram.sample(this);
+        pass.focusPending=true;
+    }
     public void assist(net.irisshaders.iris.targets.RenderTargets targets) {
-        if(minecraft.gui.screen()==this && !settings.open && !menu && !equipment.open && !help && display!=3 && (af.peaking || af.zoom!=0))
+        if(minecraft.gui.screen()==this && !settings.open && !menu && !equipment.open && !help && display!=3 && (af.peaking || af.zoom!=0 || ae.zebra!=0))
             pass.assist(this,targets);
     }
     public void beginOptics() {
@@ -154,22 +158,29 @@ public final class Viewfinder extends Screen {
     }
     float maxAperture() { return kit.body==CameraKit.Body.INSTANT?8f:kit.lens.open; }
     float diffraction() { return optics.diffraction(aperture(),maxAperture()); }
-    float aperture() { return kit.body==CameraKit.Body.INSTANT?8:STOPS[stop]; }
-    int iso() { return kit.stock()==null?100 << sensitivity:kit.stock().iso; }
-    int kelvin() { return TEMPS[white]; }
-    private double apertureFactor() { return aperture() == 0 ? 1 : Math.pow(4 / aperture(), 2); }
-    float meter() { return kit.meter==3?0:histogram.correction; }
-    private double referenceSpeed() { return 250 * apertureFactor() * iso() / 100; }
-    private int autoSpeed() {
-        double ideal=referenceSpeed()/Math.pow(2,meter()+thirds/3.0);
-        // Compare in stops: the boundary is the geometric mean, not the arithmetic mean.
-        for(int i=java.util.Arrays.binarySearch(SPEEDS,1.0)+1;i<SPEEDS.length;i++) if(ideal*ideal<SPEEDS[i-1]*SPEEDS[i]) return i-1;
-        return SPEEDS.length-1;
+    private Exposure.Reading reading() {
+        int first=1;
+        while(STOPS[first]<maxAperture()) first++;
+        return ae.solve(STOPS,SPEEDS,first,kit.body==CameraKit.Body.INSTANT?6:stop,Math.max(minSpeed(),speed),mm(),
+                kit.digital()?Exposure.ISOS[sensitivity]:kit.stock().iso,meter()+thirds/3f);
     }
-    double shutter() { return SPEEDS[manual?Math.max(minSpeed(),speed):autoSpeed()]; }
+    float aperture() {return STOPS[reading().stop()];}
+    int iso() {return reading().iso();}
+    boolean awb() {return TEMPS[white]==0 || ae.mode==Exposure.Mode.AUTO;}
+    int kelvin() {return awb()?Math.round(histogram.temperature):TEMPS[white];}
+    float meter() {return ae.locked?ae.lockedMeter:kit.meter==3 && ae.mode!=Exposure.Mode.AUTO?0:histogram.correction;}
+    private double referenceSpeed() {return 4000.0*iso()/(100*aperture()*aperture());}
+    double shutter() {return SPEEDS[reading().speed()];}
+    void mode(Exposure.Mode next) {
+        if(ae.mode==next)return;
+        var old=reading();
+        if(next==Exposure.Mode.M && !ae.autoIso) thirds=0;
+        speed=old.speed();stop=old.stop();ae.mode=next;
+        overlay.invalidate();
+    }
     CameraMenu.Item shutterItem() {
-        return CameraMenu.choice("快门",manual?Math.max(minSpeed(),speed):autoSpeed(),minSpeed(),SPEEDS.length-1,
-                i->shutterText(SPEEDS[i]),i->{if(!manual) thirds=0;manual=true;speed=i;});
+        return CameraMenu.choice("快门",reading().speed(),minSpeed(),SPEEDS.length-1,
+                i->shutterText(SPEEDS[i]),i->{if(!ae.fixedTime())mode(Exposure.Mode.M);speed=i;});
     }
     private static String shutterText(double s) {
         return s==0?"BULB":s<4?String.format(Locale.ROOT,"%.1f\"",1/s):"1/"+(int)s;
@@ -178,12 +189,12 @@ public final class Viewfinder extends Screen {
         int first=1;
         while(STOPS[first]<maxAperture()) first++;
         boolean fixed=kit.body==CameraKit.Body.INSTANT;
-        return CameraMenu.choice("光圈",fixed?6:stop,first,fixed?6:STOPS.length-1,
-                i->"F"+STOPS[i],i->{if(!fixed)stop=i;});
+        return CameraMenu.choice("光圈",reading().stop(),first,fixed?6:STOPS.length-1,
+                i->"F"+STOPS[i],i->{if(!fixed){if(!ae.fixedIris())mode(Exposure.Mode.A);stop=i;}});
     }
-    private int minSpeed() { return timing.intervalPhotos || dial!=CameraMenu.Dial.PHOTO ? 1 : 0; }
+    private int minSpeed() { return timing.intervalPhotos || dial!=CameraMenu.Dial.PHOTO || ae.mode==Exposure.Mode.S ? 1 : 0; }
     long durationNs() {
-        if(!manual || shutter()>4) return 0;
+        if(!ae.fixedTime() || shutter()>4) return 0;
         return shutter()==0 ? -1 : Math.round(1e9/shutter());
     }
     float exposure() {
@@ -194,11 +205,10 @@ public final class Viewfinder extends Screen {
             double seconds=shutter()==0?1:1/shutter();
             return timing.slowEv(referenceSpeed(),seconds,meter())+thirds/3f;
         }
-        return (manual?thirds/3f:0) + (float)(Math.log(referenceSpeed()/shutter())/Math.log(2));
+        return (ae.mode==Exposure.Mode.M && !ae.automatic()?thirds/3f:0) + (float)(Math.log(referenceSpeed()/shutter())/Math.log(2));
     }
     public void preview(net.irisshaders.iris.targets.RenderTargets targets) {
         if(pass.stackDrawn) return;
-        if (kit.meter!=3 || display==1) histogram.sample(this);
         pass.render(this, targets);
     }
     public float verticalFov() {
@@ -232,12 +242,12 @@ public final class Viewfinder extends Screen {
 
     String value(Setting s) {
         return switch (s) {
-            case MODE -> manual ? "M" : "A";
+            case MODE -> ae.mode.name();
             case SHUTTER -> shutterText(shutter());
             case APERTURE -> String.format(Locale.ROOT, "F%.1f", aperture());
-            case ISO -> Integer.toString(iso());
+            case ISO -> (ae.automatic()?"A ":"")+iso();
             case EV -> String.format(Locale.ROOT, "%+.1f", thirds / 3f);
-            case WB -> kelvin() + "K";
+            case WB -> awb()?"AWB":kelvin()+"K";
             case LOOK -> LOOKS[look];
             case DRIVE -> timing.intervalPhotos && dial==CameraMenu.Dial.PHOTO?"INT":drive == 0 ? "S" : drive == 1 ? "2s" : "10s";
             case FORMAT -> kit.stock()==null?kit.selected().label:kit.stock().name+"  "+kit.remaining();
@@ -280,15 +290,18 @@ public final class Viewfinder extends Screen {
         }
         switch (s) {
             case MODE -> {
-                if (!manual) { speed=autoSpeed(); thirds=0; }
-                manual = !manual;
+                int n=kit.digital()?Exposure.Mode.values().length:2;
+                mode(Exposure.Mode.values()[Math.floorMod(ae.mode.ordinal()+delta,n)]);
             }
             case SHUTTER -> {
-                if (!manual) adjust(Setting.MODE, 1);
+                if (!ae.fixedTime()) mode(Exposure.Mode.M);
                 speed = Math.clamp(Math.max(minSpeed(),speed) + delta, minSpeed(), SPEEDS.length-1);
             }
             case APERTURE -> adjustStop(delta);
-            case ISO -> { if (kit.stock()==null) sensitivity = Math.floorMod(sensitivity+delta, 8); else notify("ISO 由胶卷决定"); }
+            case ISO -> { if (kit.digital()) {
+                int n=Math.floorMod((ae.autoIso?0:sensitivity+1)+delta,Exposure.ISOS.length+1);
+                ae.autoIso=n==0;if(n>0)sensitivity=n-1;
+            } else notify("ISO 由胶卷决定"); }
             case EV -> thirds = Math.clamp(thirds+delta, -12, 12);
             case WB -> white = Math.floorMod(white+delta, TEMPS.length);
             case LOOK -> look = Math.floorMod(look+delta, LOOKS.length);
@@ -300,6 +313,7 @@ public final class Viewfinder extends Screen {
     }
     private void adjustStop(int delta) {
         if (kit.body==CameraKit.Body.INSTANT) { notify("固定光圈 F8"); return; }
+        if(!ae.fixedIris()) mode(Exposure.Mode.A);
         do { stop=Math.floorMod(stop+delta,STOPS.length); } while(STOPS[stop]<kit.lens.open && delta!=0);
     }
     void openMenu(int next) {
@@ -527,6 +541,8 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_O -> openMenu(2);
             case GLFW_KEY_SLASH -> help = true;
             case GLFW_KEY_M -> adjust(Setting.MODE, 1);
+            case GLFW_KEY_U -> {if(kit.digital()){ae.lock(meter());overlay.invalidate();}}
+            case GLFW_KEY_GRAVE_ACCENT -> {if(kit.digital()){ae.zebra=ae.zebra==0?6:0;overlay.invalidate();}}
             case GLFW_KEY_I -> {if(kit.layout==CameraKit.Layout.NIKON) openMenu(0); else adjust(Setting.ISO,1);}
             case GLFW_KEY_W -> adjust(Setting.WB, 1);
             case GLFW_KEY_T -> adjust(Setting.DRIVE, 1);
@@ -548,7 +564,7 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_V -> videoButton();
             case GLFW_KEY_G -> grid = !grid;
             case GLFW_KEY_H -> { display = display == 3 ? 0 : 3; af.zoom=0; }
-            case GLFW_KEY_R -> { rig = ZERO; optics = new Optics(); af=new Focus(); timing=new TimedDrive(); thirds = look = sensitivity = white = drive = 0; stop=4; speed=DEFAULT_SPEED; lens = 1; manual = false; fitLens(); countdown = playing = 0; }
+            case GLFW_KEY_R -> { rig = ZERO; optics = new Optics(); af=new Focus(); timing=new TimedDrive(); thirds = look = sensitivity = white = drive = 0; stop=4; speed=DEFAULT_SPEED; lens = 1; ae=new Exposure(); fitLens(); countdown = playing = 0; }
             case GLFW_KEY_TAB -> {if(Capture.recordingLabel()==null) settings.show(this);}
             default -> { return super.keyPressed(event); }
         }

@@ -12,7 +12,7 @@ final class Histogram {
     private int input, output, color;
     long sampled;
 
-    float correction;
+    float correction, temperature=5600;
     void sample(Viewfinder v) {
         long now = System.nanoTime();
         if (now - sampled < 200_000_000L) return;
@@ -42,7 +42,8 @@ final class Histogram {
             for (int key : keys) glPixelStorei(key, 0);
             glReadPixels(0,0,128,72,GL_RGBA,GL_UNSIGNED_INT_8_8_8_8_REV,pixels);
             Arrays.fill(bins, 0);
-            double sum=0, weights=0;
+            double sum=0, weights=0, cast=0;
+            int neutrals=0;
             int mode=v.kit.meter;
             double ratio=v.cropRatio();
             double aspect=(double)main.width/main.height;
@@ -52,10 +53,20 @@ final class Histogram {
                 int p=pixels[i];
                 int level=((p&255)*54+((p>>8)&255)*183+((p>>16)&255)*19)>>8;
                 bins[level>>2]++;
+                int red=p&255, green=(p>>8)&255, blue=(p>>16)&255;
+                int hi=Math.max(red,Math.max(green,blue)),lo=Math.min(red,Math.min(green,blue));
+                if(level>45 && hi<245 && hi-lo<level*.36) {
+                    cast+=Math.log((blue+1.)/(red+1.))/Math.log(2);
+                    neutrals++;
+                }
                 double dx=(x-(mode==2?v.af.x:.5))*aspect, dy=y-(mode==2?v.af.y:.5);
                 double r=dx*dx+dy*dy;
                 double weight=mode==2 ? (r<.0025?1:0) : mode==1 ? .08+Math.exp(-18*r) : 1;
                 sum+=Math.pow(level/255.,2.2)*weight;weights+=weight;
+            }
+            if(neutrals>=96) {
+                double target=Math.clamp(5600+1600*cast/neutrals,3200,7500);
+                temperature+=.18f*(target-temperature);
             }
             if (weights>0) {
                 float target=(float)Math.clamp(Math.log(.18/Math.max(.0001,sum/weights))/Math.log(2),-4,4);

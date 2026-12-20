@@ -70,10 +70,16 @@ final class CameraMenu {
             return;
         }
         boolean still=v.dial==Dial.PHOTO;
-        Item exposure=choices("照相模式",v.manual?1:0,new String[]{"A  光圈优先","M  手动曝光"},i->{if((i==1)!=v.manual)v.adjust(MODE,1);});
+        var a=v.ae;
+        Item exposure=choices("照相模式",a.mode.ordinal(),Exposure.NAMES,i->v.mode(Exposure.Mode.values()[i]));
         Item follow=choices("对焦",t.continuous?1:0,new String[]{"首帧锁定","持续"},i->t.continuous=i!=0);
         Item ae=choices("AE跟踪灵敏度",t.ae,new String[]{"锁定","低","中","高"},i->t.ae=i);
-        Item iso=choice("ISO",v.sensitivity,0,7,i->"ISO "+(100<<i),i->v.sensitivity=i);
+        Item iso=choice("ISO",a.autoIso?0:v.sensitivity+1,0,Exposure.ISOS.length,i->i==0?"ISO AUTO":"ISO "+Exposure.ISOS[i-1],i->{a.autoIso=i==0;if(i>0)v.sensitivity=i-1;});
+        Item auto=group("ISO AUTO 设置",
+                choice("最低 ISO",a.minIso,0,a.maxIso,i->"ISO "+Exposure.ISOS[i],i->a.minIso=i),
+                choice("最高 ISO",a.maxIso,a.minIso,Exposure.ISOS.length-1,i->"ISO "+Exposure.ISOS[i],i->a.maxIso=i),
+                choice("最小快门速度",a.minSpeed,0,Exposure.MINIMUM.length-1,i->i==0?"自动（焦距）":"1/"+Exposure.MINIMUM[i],i->a.minSpeed=i));
+        Item zebra=choice("斑马线显示",a.zebra,0,Exposure.ZEBRA.length-1,i->i==0?"关":Exposure.ZEBRA[i]+"%",i->a.zebra=i);
         Item movie=choices("文件格式（动态影像）",k.log?1:0,new String[]{"H.264 MP4","S-Log3 MOV"},i->k.log=i==1);
         Item mode=group("照相模式",exposure);
         Item delay=choices(still?"拍摄模式":"自拍定时",v.drive,still?new String[]{"单张拍摄","自拍定时 2秒","自拍定时 10秒"}:new String[]{"关","2秒","10秒"},i->{v.drive=i;if(still)t.intervalPhotos=false;});
@@ -96,11 +102,11 @@ final class CameraMenu {
                     i->rates[i]+" fps",i->t.captureRate=rates[i]));
             Item bulb=group("BULB定时器设置",toggle("BULB定时器",t.bulbTimer,i->t.bulbTimer=i==1),
                     choice("曝光时间",t.bulbSeconds,2,900,i->i+"秒",i->t.bulbSeconds=i));
-            var colorGroups=List.of(still?group("曝光",bulb,iso):group("曝光",iso),
+            var colorGroups=List.of(still?group("曝光",bulb,iso,auto):group("曝光",iso,auto),
                     group("曝光补偿",choice("曝光补偿",v.thirds,-12,12,i->String.format(java.util.Locale.ROOT,"%+.1f EV",i/3f),i->v.thirds=i)),
                     group("测光",choices("测光模式",k.meter,new String[]{"平均","中央重点","点测光","光影原生"},i->k.meter=i)),
-                    group("白平衡",choice("白平衡",v.white,0,Viewfinder.TEMPS.length-1,i->Viewfinder.TEMPS[i]+"K",i->v.white=i)),
-                    group("颜色/色调",choices("创意外观",v.look,Viewfinder.LOOKS,i->v.look=i)));
+                    group("白平衡",choice("白平衡",v.white,0,Viewfinder.TEMPS.length-1,i->Viewfinder.TEMPS[i]==0?"自动 AWB":Viewfinder.TEMPS[i]+"K",i->v.white=i)),
+                    group("颜色/色调",choices("创意外观",v.look,Viewfinder.LOOKS,i->v.look=i)),group("斑马线显示",zebra));
             var af=v.af;
             var focusGroups=List.of(group("AF/MF",choice("对焦模式",af.mode.ordinal(),0,Focus.Mode.values().length-1,
                     i->Focus.Mode.values()[i].label,i->af.select(Focus.Mode.values()[i])),
@@ -133,21 +139,21 @@ final class CameraMenu {
             Item ev=first(colorGroups,1), meter=first(colorGroups,2), wb=first(colorGroups,3),look=first(colorGroups,4);
             groups=switch(k.layout) {
                 case DJI -> List.of(
-                        group("控制中心",dial,grid,peak,bag,lens,glass,layout,hiore),
+                        group("控制中心",dial,grid,peak,bag,lens,glass,layout,hiore,auto,zebra),
                         group("拍摄参数",dial,still?photo:movie,still?delay.named("倒计时"):fps,interval,lapse,speed,bulb,slow),
                         group("PRO",exposure,shutter,aperture,iso,ev,wb,look,focus,area,target,meter,assist));
                 case NIKON -> List.of(
                         group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式")),
                         group("视频录制菜单",movie.named("视频文件类型"),fps,wb,look.named("设定优化校准"),speed,focus,area),
-                        group("自定义设定",group("a  自动对焦",focus,area,target,focusGroups.get(0).children.get(1)),group("b  测光 / 曝光",meter,ev,exposure),
-                                group("d  拍摄 / 显示",grid,peak,bulb,slow)),system.named("设定菜单"),
+                        group("自定义设定",group("a  自动对焦",focus,area,target,focusGroups.get(0).children.get(1)),group("b  测光 / 曝光",meter,ev,exposure,auto),
+                                group("d  拍摄 / 显示",grid,peak,bulb,slow,zebra)),system.named("设定菜单"),
                         group("i",look.named("优化校准"),wb,still?photo.named("图像品质"):movie.named("视频格式"),still?delay.named("释放模式"):fps,meter,grid,
                                 focus,area,target,iso,ev,dial));
                 case ARRI -> List.of(
                         group("HOME",fps.named("FPS"),shutter.named("SHUTTER"),iso.named("EI"),slow.children.get(1).named("ND"),look.named("LOOK"),wb.named("WB")),
                         group("Recording",dial,movie,fps,photo,interval,lapse,speed),
-                        group("Monitoring",look,grid,peak,assist,focus,area,target),
-                        group("System",exposure,aperture,iso,wb,ev,meter,slow),group("User",layout,bulb,delay,bag,hiore,lens,glass));
+                        group("Monitoring",look,grid,peak,assist,focus,area,target,zebra),
+                        group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",layout,bulb,delay,bag,hiore,lens,glass));
                 default -> throw new IllegalStateException();
             };
         }
