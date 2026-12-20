@@ -3,6 +3,7 @@ package dev.mcoo.time;
 import com.mojang.blaze3d.opengl.GlTexture;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
+import net.irisshaders.iris.targets.RenderTargets;
 import net.minecraft.client.Minecraft;
 import org.slf4j.LoggerFactory;
 import javax.imageio.ImageIO;
@@ -25,6 +26,7 @@ public final class Capture {
     private static int w, h;
     private static Runnable disconnect;
     private static boolean lightAdded;
+    private static int afterBeams;
     private static LogRecorder recorder;
     private static boolean movieFrame;
     private static long lastMovieFrame;
@@ -58,6 +60,25 @@ public final class Capture {
         try {
             glBindTexture(GL_TEXTURE_2D, texture);
             read(Layer.LIGHT);
+            // Clair v1 delivers its float layer AFTER beams and BEFORE point lights/Bloom.
+            // This is the reference for late display-only light, not the raw image source.
+            var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+            if (main.width == w && main.height == h && main.getColorTexture() instanceof GlTexture gl) {
+                int read = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
+                int fbo = glGenFramebuffers();
+                try {
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER,fbo);
+                    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,gl.glId(),0);
+                    if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return;
+                    afterBeams = glGenTextures();
+                    glBindTexture(GL_TEXTURE_2D,afterBeams);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+                    glCopyTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,0,0,w,h,0);
+                } finally {
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+                    glDeleteFramebuffers(fbo);
+                }
+            }
         } finally { glBindTexture(GL_TEXTURE_2D, bound); }
     }
 
@@ -109,6 +130,8 @@ public final class Capture {
         movieFrame = false;
         hdr = null;
         lightAdded = false;
+        if (afterBeams!=0) glDeleteTextures(afterBeams);
+        afterBeams = 0;
     }
 
     static void expire() {
@@ -136,10 +159,13 @@ public final class Capture {
             LOG.warn("Unrecognized composite5: EXR capture unavailable");
             return source;
         }
+        int end = point.end();
+        var bloom = java.util.regex.Pattern.compile("DoBloom\\s*\\(\\s*color\\s*,\\s*texCoord\\s*,\\s*dither\\s*,\\s*lViewPos\\s*\\)\\s*;").matcher(source);
+        if (bloom.find(end)) end = bloom.end();
         return source.substring(0, main.start()) + "uniform bool mcooCapture;\n"
-                + source.substring(main.start(), point.end())
+                + source.substring(main.start(), end)
                 + "\nif (mcooCapture) { gl_FragData[0] = vec4(color, 1.0); return; }\n"
-                + source.substring(point.end());
+                + source.substring(end);
     }
 
     public static void beforeToneMap(int mode, int count, int type, long offset) {
@@ -190,10 +216,18 @@ public final class Capture {
         }
     }
 
+    public static void expose(Viewfinder view, RenderTargets targets) {
+        if (!pending || hdr == null) return;
+        try {
+            if (view == null) throw new IllegalStateException("Camera removed before exposure");
+            view.pass.expose(view,targets,hdr,w,h,afterBeams,movieFrame);
+        } catch (RuntimeException e) { fail(e); }
+    }
+
     public static void finish() {
         if (!pending) return;
         pending = false;
-        if (format != Format.PNG && hdr == null) { status = "未找到 composite5 输入，已取消"; return; }
+        if (format != Format.PNG && hdr == null) { cancelPending(); status = "未找到 composite5 输入，已取消"; return; }
         if (movieFrame) {
             try {
                 recorder.submit(w, h, hdr);

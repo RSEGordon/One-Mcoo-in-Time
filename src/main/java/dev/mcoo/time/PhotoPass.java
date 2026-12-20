@@ -7,9 +7,10 @@ import net.minecraft.client.Minecraft;
 import org.slf4j.LoggerFactory;
 import static org.lwjgl.opengl.GL33C.*;
 
-/** Display-referred preview and PNG only. Raw layers are captured before this pass. */
+/** Shared lens model. The sensor path exits before display grading, film and the creative LUT. */
 final class PhotoPass {
     private int program, scatter, vao, fbo, copy, glow, lutTexture, width, height;
+    private int merge, sensor, linear;
     private CubeLut uploaded;
     private boolean failed;
     private static final String VERTEX = """
@@ -20,8 +21,23 @@ final class PhotoPass {
                 gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
             }
             """;
+    private static final String MERGE = """
+            #version 330 core
+            in vec2 uv;
+            out vec4 result;
+            uniform sampler2D base, reference, finalScene;
+            void main() {
+                ivec2 p = ivec2(gl_FragCoord.xy);
+                vec3 before = texelFetch(reference,p,0).rgb;
+                vec3 after = texelFetch(finalScene,p,0).rgb;
+                // Approximate only the late, positive light increment; keep unclipped HDR underneath.
+                vec3 late = max(pow(after,vec3(2.2))-pow(before,vec3(2.2)),vec3(0));
+                result = vec4(texelFetch(base,p,0).rgb + late,1);
+            }
+            """;
     private static final String OPTICAL = """
             uniform sampler2D scene, depthMap;
+            uniform bool sensorPath;
             uniform vec2 focus, projection;
             uniform float lens, aperture, manualFocus, bokeh, arc, stars, sensorWidth;
             uniform int blades, spikes;
@@ -53,7 +69,8 @@ final class PhotoPass {
             uniform float warmth, ev, mist, vignette, fringe, lutMix;
             uniform int look, lutSize, stock, frameNo;
             uniform bool scatterOn;
-            vec3 sampleColor(vec2 p) { return pow(max(texture(scene, p).rgb, vec3(0)), vec3(2.2)); }
+            vec3 decode(vec3 c) { return sensorPath ? c : pow(max(c,vec3(0)),vec3(2.2)); }
+            vec3 sampleColor(vec2 p) { return decode(texture(scene,p).rgb); }
             vec3 develop(vec3 rgb) {
                 vec3 c=max(vec3(0),rgb);
                 if(stock==1) c*=vec3(1.04,1.02,.96);
@@ -102,7 +119,7 @@ final class PhotoPass {
                             vec2 p = uv + vec2(cos(angle), sin(angle)) * pupil(angle) * sqrt((float(i)+0.5)/float(taps)) * radius / size;
                             float tap = distanceAt(p);
                             float w = smoothstep(z * 0.85, z * 0.99, tap);
-                            color += pow(textureLod(scene,p,lod).rgb,vec3(2.2)) * w;
+                            color += decode(textureLod(scene,p,lod).rgb) * w;
                             weight += w;
                         }
                         color /= weight;
@@ -114,16 +131,19 @@ final class PhotoPass {
                     vec2 shift = axis*r2*fringe*0.002;
                     float lod = max(0.0,log2(max(1.0,radius*.5)));
                     vec3 base = textureLod(scene,uv,lod).rgb;
-                    color.rb += (vec2(textureLod(scene,uv+shift,lod).r,textureLod(scene,uv-shift,lod).b)-base.rb)*base.rb*1.6;
+                    vec2 delta = vec2(textureLod(scene,uv+shift,lod).r,textureLod(scene,uv-shift,lod).b)-base.rb;
+                    color.rb += sensorPath ? delta : delta*base.rb*1.6;
                 }
                 if (mist>0.0) {
                     vec3 soft = textureLod(scene,uv,3.0).rgb*.65 + textureLod(scene,uv,5.0).rgb*.35;
-                    color = mix(color,soft*soft,mist*.28) + mist*soft*soft*.42;
+                    vec3 haze = sensorPath ? soft : soft*soft;
+                    color = mix(color,haze,mist*.28) + mist*haze*.42;
                 }
                 if (scatterOn) color += texture(highlights,uv).rgb;
                 color *= exp(-vignette*r2*r2*.95);
                 color *= exp2(ev);
                 color *= exp2(vec3(warmth, 0.0, -warmth));
+                if (sensorPath) { result = vec4(max(color,vec3(0)),1); return; }
                 float l = dot(color, vec3(0.2126, 0.7152, 0.0722));
                 if (look == 1) color = (mix(vec3(l), color, 1.22) - 0.18) * 1.12 + 0.18;
                 if (look == 2) color = mix(vec3(l), color, 0.88) * vec3(1.05, 0.97, 0.88)
@@ -164,7 +184,7 @@ final class PhotoPass {
                     if(v>best || (v==best && (j<0 || (j==0 && i<0)))) return;
                 }
                 float contrast = best - peak(textureLod(scene,pos,3.5).rgb);
-                energy = source*source * smoothstep(.58,.96,best) * smoothstep(.12,.58,contrast);
+                energy = (sensorPath ? source : source*source) * smoothstep(.58,.96,best) * smoothstep(.12,.58,contrast);
                 radius = coc(distanceAt(pos));
             }
             """;
@@ -241,6 +261,11 @@ final class PhotoPass {
     }
 
     private void init() {
+        merge = glCreateProgram();
+        attach(merge,GL_VERTEX_SHADER,VERTEX);
+        attach(merge,GL_FRAGMENT_SHADER,MERGE);
+        glLinkProgram(merge);
+        if (glGetProgrami(merge,GL_LINK_STATUS)==0) throw new IllegalStateException(glGetProgramInfoLog(merge));
         program = glCreateProgram();
         attach(program, GL_VERTEX_SHADER, VERTEX);
         attach(program, GL_FRAGMENT_SHADER, FRAGMENT);
@@ -266,9 +291,10 @@ final class PhotoPass {
 
     private int uniform(String name) { return glGetUniformLocation(program, name); }
 
-    private void opticalUniforms(int id, Viewfinder view, int depth, org.joml.Matrix4fc projection) {
+    private void opticalUniforms(int id, Viewfinder view, int depth, org.joml.Matrix4fc projection, boolean raw) {
         var lens = view.optics;
         glUseProgram(id);
+        glUniform1i(glGetUniformLocation(id,"sensorPath"),raw?1:0);
         glUniform1i(glGetUniformLocation(id,"scene"),0);
         glUniform1i(glGetUniformLocation(id,"depthMap"),1);
         glUniform1f(glGetUniformLocation(id,"lens"),view.mm());
@@ -308,10 +334,24 @@ final class PhotoPass {
         uploaded = lut;
     }
 
-    void render(Viewfinder v, RenderTargets targets) {
-        if (failed) return;
+    private record Exposure(float[] rgb, int before, boolean movie) {}
+
+    void expose(Viewfinder v, RenderTargets targets, float[] rgb, int w, int h, int before, boolean movie) {
         var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        if (!(main.getColorTexture() instanceof GlTexture color)) return;
+        if (w!=main.width || h!=main.height) throw new IllegalStateException("HDR and main resolution mismatch");
+        render(v,targets,new Exposure(rgb,before,movie));
+    }
+
+    void render(Viewfinder v, RenderTargets targets) { render(v,targets,null); }
+
+    private void render(Viewfinder v, RenderTargets targets, Exposure exposure) {
+        boolean raw = exposure != null;
+        if (failed) {
+            if (raw) throw new IllegalStateException("Lens unavailable");
+            return;
+        }
+        var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+        if (!(main.getColorTexture() instanceof GlTexture color)) throw new IllegalStateException("OpenGL required");
         var projection = CapturedRenderingState.INSTANCE.getGbufferProjection();
         int depth = targets.getDepthTextureNoTranslucents() instanceof GlTexture tex ? tex.glId() : 0;
         int active = glGetInteger(GL_ACTIVE_TEXTURE), previous = glGetInteger(GL_CURRENT_PROGRAM);
@@ -342,6 +382,7 @@ final class PhotoPass {
             glBindTexture(GL_TEXTURE_2D, copy);
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
             if (main.width != width || main.height != height) {
+                releaseSensor();
                 width = main.width;
                 height = main.height;
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
@@ -351,24 +392,25 @@ final class PhotoPass {
                 glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
                 glBindTexture(GL_TEXTURE_2D,copy);
             }
-            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
-            glGenerateMipmap(GL_TEXTURE_2D);
-            glActiveTexture(GL_TEXTURE1);
-            glBindSampler(1, 0);
-            glBindTexture(GL_TEXTURE_2D, depth);
-            glViewport(0, 0, width, height);
-            glDisablei(GL_BLEND, 0);
+            glViewport(0,0,width,height);
+            glDisablei(GL_BLEND,0);
             glDisable(GL_DEPTH_TEST);
             glDisable(GL_SCISSOR_TEST);
             glDisable(GL_CULL_FACE);
             glBindVertexArray(vao);
+            if (raw) prepareSensor(exposure,color.glId());
+            else glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+            glGenerateMipmap(GL_TEXTURE_2D);
+            glActiveTexture(GL_TEXTURE1);
+            glBindSampler(1, 0);
+            glBindTexture(GL_TEXTURE_2D, depth);
             Optics o = v.optics;
             float stars = o.linked ? 0f : o.stars < 0 ? 0f : o.stars * .1f;
             boolean lights = o.arc>0 || stars>0 || (o.bokeh>0 && v.aperture()>0);
             if (lights) {
                 glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,glow,0);
                 glClearBufferfv(GL_COLOR,0,new float[4]);
-                opticalUniforms(scatter,v,depth,projection);
+                opticalUniforms(scatter,v,depth,projection,raw);
                 glUniform1f(glGetUniformLocation(scatter,"bokeh"),o.bokeh*.1f);
                 glUniform1f(glGetUniformLocation(scatter,"arc"),o.arc*.1f);
                 glUniform1f(glGetUniformLocation(scatter,"stars"),stars);
@@ -378,13 +420,13 @@ final class PhotoPass {
                 glBlendFunc(GL_ONE,GL_ONE);
                 glDrawArrays(GL_POINTS,0,((width+3)/4)*((height+3)/4));
                 glDisablei(GL_BLEND,0);
-                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color.glId(),0);
+                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,raw?sensor:color.glId(),0);
             }
             glActiveTexture(GL_TEXTURE2);
             glBindSampler(2,0);
             glBindTexture(GL_TEXTURE_2D,glow);
-            bindLut(o.lut);
-            opticalUniforms(program,v,depth,projection);
+            bindLut(raw?null:o.lut);
+            opticalUniforms(program,v,depth,projection,raw);
             glUniform1i(uniform("highlights"),2);
             glUniform1i(uniform("scatterOn"),lights?1:0);
             glUniform1i(uniform("grade"),3);
@@ -398,13 +440,15 @@ final class PhotoPass {
                 glUniform3fv(uniform("high"),o.lut.max());
             }
             glUniform1f(uniform("ev"), v.exposure());
-            glUniform1f(uniform("warmth"), (v.kelvin() - 5600) / 3200f);
+            glUniform1f(uniform("warmth"), raw && !exposure.movie ? 0 : (v.kelvin() - 5600) / 3200f);
             glUniform1i(uniform("look"), v.look);
             glUniform1i(uniform("stock"), v.kit.stock()==null ? 0 : v.kit.stock().curve);
             glUniform1i(uniform("frameNo"),v.kit.remaining());
             glDrawArrays(GL_TRIANGLES, 0, 3);
+            if (raw) transfer(exposure.rgb,false);
         } catch (RuntimeException e) {
             failed = true;
+            if (raw) throw e;
             Capture.status = "取景效果不可用，查看 latest.log";
             LoggerFactory.getLogger("OneMcooInTime").error("Viewfinder pass failed", e);
         } finally {
@@ -436,7 +480,69 @@ final class PhotoPass {
         }
     }
 
+    private int sensorTexture() {
+        int id=glGenTextures();
+        glBindTexture(GL_TEXTURE_2D,id);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,width,height,0,GL_RGBA,GL_FLOAT,0L);
+        return id;
+    }
+
+    private void prepareSensor(Exposure exposure,int finalScene) {
+        if (sensor==0) { sensor=sensorTexture(); linear=sensorTexture(); }
+        glBindTexture(GL_TEXTURE_2D,linear);
+        transfer(exposure.rgb,true);
+        if (exposure.before!=0) {
+            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,sensor,0);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+            glActiveTexture(GL_TEXTURE1); glBindSampler(1,0); glBindTexture(GL_TEXTURE_2D,exposure.before);
+            glActiveTexture(GL_TEXTURE2); glBindSampler(2,0); glBindTexture(GL_TEXTURE_2D,finalScene);
+            glUseProgram(merge);
+            glUniform1i(glGetUniformLocation(merge,"base"),0);
+            glUniform1i(glGetUniformLocation(merge,"reference"),1);
+            glUniform1i(glGetUniformLocation(merge,"finalScene"),2);
+            glDrawArrays(GL_TRIANGLES,0,3);
+            glActiveTexture(GL_TEXTURE0);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+            int swap=linear; linear=sensor; sensor=swap;
+            glBindTexture(GL_TEXTURE_2D,linear);
+        }
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,sensor,0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
+            throw new IllegalStateException("Float sensor FBO incomplete");
+    }
+
+    private void transfer(float[] rgb, boolean upload) {
+        int[] keys=upload ? new int[]{GL_UNPACK_ALIGNMENT,GL_UNPACK_ROW_LENGTH,GL_UNPACK_SKIP_PIXELS,GL_UNPACK_SKIP_ROWS,GL_UNPACK_SWAP_BYTES}
+                : new int[]{GL_PACK_ALIGNMENT,GL_PACK_ROW_LENGTH,GL_PACK_SKIP_PIXELS,GL_PACK_SKIP_ROWS,GL_PACK_SWAP_BYTES};
+        int[] saved=java.util.Arrays.stream(keys).map(k->glGetInteger(k)).toArray();
+        int pack=glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
+        try {
+            for (int i=0;i<keys.length;i++) glPixelStorei(keys[i],i==0?1:0);
+            if (upload) glTexSubImage2D(GL_TEXTURE_2D,0,0,0,width,height,GL_RGB,GL_FLOAT,rgb);
+            else {
+                glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+                glReadPixels(0,0,width,height,GL_RGB,GL_FLOAT,rgb);
+            }
+        } finally {
+            glBindBuffer(GL_PIXEL_PACK_BUFFER,pack);
+            for (int i=0;i<keys.length;i++) glPixelStorei(keys[i],saved[i]);
+        }
+    }
+
+    private void releaseSensor() {
+        if (sensor!=0) glDeleteTextures(sensor);
+        if (linear!=0) glDeleteTextures(linear);
+        sensor=linear=0;
+    }
+
     void close() {
+        releaseSensor();
+        if (merge!=0) glDeleteProgram(merge);
+        merge=0;
         if (program != 0) glDeleteProgram(program);
         if (scatter != 0) glDeleteProgram(scatter);
         if (glow != 0) glDeleteTextures(glow);
