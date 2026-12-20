@@ -82,13 +82,14 @@ final class CameraMenu {
         Item zebra=choice("斑马线显示",a.zebra,0,Exposure.ZEBRA.length-1,i->i==0?"关":Exposure.ZEBRA[i]+"%",i->a.zebra=i);
         Item movie=choices("文件格式（动态影像）",k.log?1:0,new String[]{"H.264 MP4","S-Log3 MOV"},i->k.log=i==1);
         Item mode=group("照相模式",exposure);
-        Item delay=choices(still?"拍摄模式":"自拍定时",v.drive,still?new String[]{"单张拍摄","自拍定时 2秒","自拍定时 10秒"}:new String[]{"关","2秒","10秒"},i->{v.drive=i;if(still)t.intervalPhotos=false;});
+        Item delay=choices(still?"拍摄模式":"自拍定时",v.driveIndex(),still?new String[]{"单张拍摄","自拍定时 2秒","自拍定时 10秒","低速连拍 3 fps","高速连拍 8 fps"}:new String[]{"关","2秒","10秒"},v::setDrive);
+        Item steady=choices("取景防抖",t.stabilization,new String[]{"关","标准","水平摇拍"},i->t.stabilization=i);
         Item slow=group("慢门合成",choices("合成方式",t.trails?1:0,new String[]{"时间平均","光轨 · 变亮"},i->t.trails=i!=0),
                 choice("减光镜",t.nd,0,17,i->i==0?"自动 ND":i==1?"无 ND":"ND "+(i-1)+" 档",i->t.nd=i),follow);
         {
             Item photo=choice("文件格式（静止影像）",k.selected().ordinal(),0,Capture.supportsHdr()?Capture.Format.values().length-1:1,
                     i->Capture.Format.values()[i].label,i->k.photo=Capture.Format.values()[i]);
-            Item interval=group("间隔拍摄功能",toggle("间隔拍摄",t.intervalPhotos,i->{t.intervalPhotos=i==1;v.drive=0;}),
+            Item interval=group("间隔拍摄功能",toggle("间隔拍摄",t.intervalPhotos,i->{t.intervalPhotos=i==1;v.drive=t.burst=0;}),
                     choice("拍摄开始时间",t.delay,1,5999,i->i/60+"分 "+i%60+"秒",i->t.delay=i),
                     choice("拍摄间隔",t.interval,1,60,i->i+"秒",i->t.interval=i),
                     choice("拍摄次数",t.count,1,9999,i->i+"张",i->t.count=i),ae,follow);
@@ -121,7 +122,7 @@ final class CameraMenu {
             Item layout=action("菜单样式",k.layout.title,()->{close();v.bag();v.equipment.styles();});
             if(!alternate()) {
                 groups=switch(tab) {
-                    case 0 -> still?List.of(quality,mode,group("拍摄模式",delay,interval),group("快门/静音",slow),group("拍摄显示",grid)):
+                    case 0 -> still?List.of(quality,mode,group("拍摄模式",delay,interval),group("快门/静音",slow),group("拍摄显示",grid,steady)):
                             List.of(group("影像质量/记录",movie,group("动态影像设置",rate(k)),speed,lapse),
                                     v.dial==Dial.SQ?group("照相模式",exposure,sq):mode,group("拍摄选项",delay),group("快门/静音",slow));
                     case 1 -> colorGroups;
@@ -139,19 +140,19 @@ final class CameraMenu {
             Item ev=first(colorGroups,1), meter=first(colorGroups,2), wb=first(colorGroups,3),look=first(colorGroups,4);
             groups=switch(k.layout) {
                 case DJI -> List.of(
-                        group("控制中心",dial,grid,peak,bag,lens,glass,layout,hiore,auto,zebra),
-                        group("拍摄参数",dial,still?photo:movie,still?delay.named("倒计时"):fps,interval,lapse,speed,bulb,slow),
+                        group("控制中心",dial,grid,peak,bag,lens,glass,layout,hiore,auto,zebra,steady),
+                        group("拍摄参数",dial,still?photo:movie,still?delay.named("快门释放"):fps,interval,lapse,speed,bulb,slow),
                         group("PRO",exposure,shutter,aperture,iso,ev,wb,look,focus,area,target,meter,assist));
                 case NIKON -> List.of(
                         group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式")),
                         group("视频录制菜单",movie.named("视频文件类型"),fps,wb,look.named("设定优化校准"),speed,focus,area),
                         group("自定义设定",group("a  自动对焦",focus,area,target,focusGroups.get(0).children.get(1)),group("b  测光 / 曝光",meter,ev,exposure,auto),
-                                group("d  拍摄 / 显示",grid,peak,bulb,slow,zebra)),system.named("设定菜单"),
+                                group("d  拍摄 / 显示",grid,peak,bulb,slow,zebra,steady)),system.named("设定菜单"),
                         group("i",look.named("优化校准"),wb,still?photo.named("图像品质"):movie.named("视频格式"),still?delay.named("释放模式"):fps,meter,grid,
                                 focus,area,target,iso,ev,dial));
                 case ARRI -> List.of(
                         group("HOME",fps.named("FPS"),shutter.named("SHUTTER"),iso.named("EI"),slow.children.get(1).named("ND"),look.named("LOOK"),wb.named("WB")),
-                        group("Recording",dial,movie,fps,photo,interval,lapse,speed),
+                        group("Recording",dial,movie,fps,photo,interval,lapse,speed,steady),
                         group("Monitoring",look,grid,peak,assist,focus,area,target,zebra),
                         group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",layout,bulb,delay,bag,hiore,lens,glass));
                 default -> throw new IllegalStateException();

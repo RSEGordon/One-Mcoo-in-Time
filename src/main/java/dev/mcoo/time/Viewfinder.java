@@ -194,14 +194,14 @@ public final class Viewfinder extends Screen {
     }
     private int minSpeed() { return timing.intervalPhotos || dial!=CameraMenu.Dial.PHOTO || ae.mode==Exposure.Mode.S ? 1 : 0; }
     long durationNs() {
-        if(!ae.fixedTime() || shutter()>4) return 0;
+        if(!ae.fixedTime() || shutter()>(kit.digital() && dial==CameraMenu.Dial.PHOTO?60:4)) return 0;
         return shutter()==0 ? -1 : Math.round(1e9/shutter());
     }
     float exposure() {
         var run=Capture.drive();
         if(run!=null && !run.autoMeter) return run.lockedEv;
         // Auto-ND keeps the reference brightness while a slow shutter changes motion rendition.
-        if(durationNs()!=0) {
+        if(durationNs()!=0 && shutter()<=4) {
             double seconds=shutter()==0?1:1/shutter();
             return timing.slowEv(referenceSpeed(),seconds,meter())+thirds/3f;
         }
@@ -218,6 +218,8 @@ public final class Viewfinder extends Screen {
     }
 
     private static float mix(float a, float b, float t) { return a + (b-a)*t; }
+    private float steadyPan,steadyTilt;
+    private long steadyTime;
     public Vec3 applyRig(Camera cam) {
         if (playing != 0) {
             float t = Math.clamp((System.nanoTime()-playing)/5_000_000_000f, 0, 1);
@@ -229,7 +231,13 @@ public final class Viewfinder extends Screen {
         var q = cam.rotation();
         var offset = q.transform(new Vector3f(rig.x, rig.y, rig.z));
         float rad = (float) (Math.PI / 180);
-        q.rotateYXZ(-rig.pan*rad, -rig.tilt*rad, rig.roll*rad);
+        long now=System.nanoTime();
+        float dt=(now-steadyTime)*1e-9f;
+        steadyTime=now;
+        float response=timing.stabilization==0 || dt>.25f || playing!=0?1:(float)-Math.expm1(-dt/.075);
+        steadyPan=mix(steadyPan,rig.pan,timing.stabilization==2?1:response);
+        steadyTilt=mix(steadyTilt,rig.tilt,response);
+        q.rotateYXZ(-steadyPan*rad, -steadyTilt*rad, rig.roll*rad);
         var up = q.transformInverse(new Vector3f(0,1,0));
         bank = (float) Math.toDegrees(Math.atan2(up.x, up.y));
         var pos = cam.position();
@@ -249,7 +257,7 @@ public final class Viewfinder extends Screen {
             case EV -> String.format(Locale.ROOT, "%+.1f", thirds / 3f);
             case WB -> awb()?"AWB":kelvin()+"K";
             case LOOK -> LOOKS[look];
-            case DRIVE -> timing.intervalPhotos && dial==CameraMenu.Dial.PHOTO?"INT":drive == 0 ? "S" : drive == 1 ? "2s" : "10s";
+            case DRIVE -> timing.intervalPhotos && dial==CameraMenu.Dial.PHOTO?"INT":timing.burst!=0 && dial==CameraMenu.Dial.PHOTO?"C"+TimedDrive.BURST_FPS[timing.burst]:drive == 0 ? "S" : drive == 1 ? "2s" : "10s";
             case FORMAT -> kit.stock()==null?kit.selected().label:kit.stock().name+"  "+kit.remaining();
             case GRID -> grid ? "3 × 3" : "OFF";
         };
@@ -305,7 +313,7 @@ public final class Viewfinder extends Screen {
             case EV -> thirds = Math.clamp(thirds+delta, -12, 12);
             case WB -> white = Math.floorMod(white+delta, TEMPS.length);
             case LOOK -> look = Math.floorMod(look+delta, LOOKS.length);
-            case DRIVE -> { if(!timing.intervalPhotos) drive=Math.floorMod(drive+delta,3); else notify("请先在 MENU 关闭间隔拍摄"); }
+            case DRIVE -> { if(!timing.intervalPhotos) setDrive(Math.floorMod(driveIndex()+delta,kit.digital() && dial==CameraMenu.Dial.PHOTO?5:3)); else notify("请先在 MENU 关闭间隔拍摄"); }
             case FORMAT -> { if (kit.stock()==null) { kit.cycleFormat(delta); kit.save(); } else notify("按 B 更换胶卷"); }
             case GRID -> grid = !grid;
         }
@@ -333,9 +341,15 @@ public final class Viewfinder extends Screen {
         catch (java.io.IOException e) { notify("滤镜目录不可用"); }
         overlay.invalidate();
     }
+    int driveIndex() {return timing.burst!=0 && dial==CameraMenu.Dial.PHOTO?timing.burst+2:drive;}
+    void setDrive(int index) {
+        drive=index<3?index:0;
+        timing.burst=Math.max(0,index-2);
+        if(dial==CameraMenu.Dial.PHOTO) timing.intervalPhotos=false;
+    }
     private void shoot() {
         countdown = 0;
-        if (delayedMovie || timing.intervalPhotos || durationNs()!=0) {
+        if (delayedMovie || timing.intervalPhotos || timing.burst!=0 || durationNs()!=0) {
             boolean lapse=delayedMovie;
             delayedMovie=false;
             if(!Capture.startDrive(this,lapse)) notify(Capture.status);
@@ -467,7 +481,7 @@ public final class Viewfinder extends Screen {
     @Override public boolean keyReleased(KeyEvent event) {
         if(event.key()==pressedTrigger) {
             pressedTrigger=-1;
-            if(Capture.drive()!=null && Capture.drive().duration<0) Capture.stopDrive(true);
+            if(Capture.drive()!=null && (Capture.drive().duration<0 || Capture.drive().mode==TimedDrive.Mode.BURST)) Capture.stopDrive(true);
             return true;
         }
         return super.keyReleased(event);

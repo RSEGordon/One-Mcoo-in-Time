@@ -56,6 +56,12 @@ Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录
 - W 可选 AWB。用调色前的显示信号估计近中性区域红蓝偏色并平滑修正；中性样本不足则保持上次估计。静态 RAW 不烘焙白平衡。
 - 反引号键切换 95% 斑马纹，菜单可设 70–100%。按调色后的显示亮度标记，仅用于取景，不代表 RAW 通道溢出。
 
+### 连拍与摇拍
+
+- 数码照片模式按 T 或进入拍摄模式选择 C3 / C8，按住空格或 Enter 连拍，松开结束。序列存入 `BURST_时间`。3、8 张/秒是目标速率，取决于渲染、快门和写盘速度。缓存最多 6 张，按约 96 MiB 原始帧预算缩减，至少保留一张。满载时跳过错过的时点。
+- S / M 档选 1/60 至 1/5 秒，按帧时间合成真实运动轨迹。更快的快门取单帧，无法恢复游戏帧之间的动作。1/4 秒及更慢沿用长曝光和 ND 设置。
+- 索尼菜单 → 拍摄 → 拍摄显示 → 取景防抖。标准模式平滑右键拖动的横纵角度，水平摇拍仅平滑俯仰，保留横向跟随。默认关闭；不改变玩家或载具本身的姿态。
+
 ### 快门、间隔照片和延时视频
 
 菜单分组参考 Sony α7C II 的 [MENU](https://helpguide.sony.net/ilc/2360/v1/zh-cn/contents/0201B_using_menu.html)、[间隔拍摄](https://helpguide.sony.net/ilc/2360/v1/zh-cn/contents/0407P_interval_shoot_setting.html)、[缩时摄影](https://helpguide.sony.net/ilc/2360/v1/zh-cn/contents/221h_timelapse_movie_settings.html) 和 [BULB 定时器](https://helpguide.sony.net/ilc/2360/v1/zh-cn/contents/211h_bulb_timer.html)。菜单按旋钮位置显示相关项目；PgUp/PgDn 可快调 10 个单位，Home/End 跳至上下限。

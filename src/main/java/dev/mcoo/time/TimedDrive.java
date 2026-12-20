@@ -7,13 +7,15 @@ import java.util.Locale;
 /** Settings for the drive dial. A running sequence takes a snapshot at shutter release. */
 final class TimedDrive {
     enum Mode {
-        LONG("长曝光"), INTERVAL("间隔拍摄"), LAPSE("延时摄影");
+        LONG("长曝光"), INTERVAL("间隔拍摄"), LAPSE("延时摄影"), BURST("连拍");
         final String label;
         Mode(String label) { this.label=label; }
     }
     int interval=3, count=30, delay=1, nd, bulbSeconds=60, ae=2;
     int lapseSeconds=1, lapseFrames, captureRate=60;
     boolean intervalPhotos, trails, continuous, bulbTimer, slowQuick;
+    int burst, stabilization;
+    static final int[] BURST_FPS={0,3,8};
 
     private static String seconds(long ms) {
         return ms%1000==0?ms/1000+"s":ms/1000f+"s";
@@ -32,27 +34,27 @@ final class TimedDrive {
         int completed, samples, width, height;
         long next, opened, previous, lastFrame, initialStep;
         float lockedPlane, lockedEv;
-        boolean endBulb, ready;
+        boolean endBulb, ready, released;
         volatile boolean writeFailed;
 
         Run(Viewfinder v,boolean lapse,long now) {
             var settings=v.timing;
             var kit=v.kit;
-            mode=lapse?Mode.LAPSE:settings.intervalPhotos?Mode.INTERVAL:Mode.LONG;
+            mode=lapse?Mode.LAPSE:settings.intervalPhotos?Mode.INTERVAL:settings.burst!=0?Mode.BURST:Mode.LONG;
             bulb=v.durationNs()<0;
             duration=bulb && settings.bulbTimer ? settings.bulbSeconds*1_000_000_000L : v.durationNs();
             bulbGain=bulb && settings.nd!=0 && !settings.trails;
-            interval=lapse && settings.slowQuick ? 1_000_000_000L/settings.captureRate : (lapse?settings.lapseSeconds:settings.interval)*1_000_000_000L;
-            limit=mode==Mode.LONG?1:lapse?(settings.slowQuick?0:settings.lapseFrames):settings.count;
-            trails=settings.trails; continuous=settings.continuous;autoMeter=settings.ae!=0 && mode!=Mode.LONG;
+            interval=mode==Mode.BURST?1_000_000_000L/BURST_FPS[settings.burst]:lapse && settings.slowQuick ? 1_000_000_000L/settings.captureRate : (lapse?settings.lapseSeconds:settings.interval)*1_000_000_000L;
+            limit=mode==Mode.BURST?0:mode==Mode.LONG?1:lapse?(settings.slowQuick?0:settings.lapseFrames):settings.count;
+            trails=settings.trails && v.shutter()<=4; continuous=mode==Mode.BURST || settings.continuous;autoMeter=mode==Mode.BURST || settings.ae!=0 && mode!=Mode.LONG;
             lockedPlane=v.af.plane; lockedEv=v.exposure();
             output=mode==Mode.LAPSE?(kit.log?Capture.Format.EXR_ONLY:Capture.Format.PNG):kit.selected();
-            folder=mode==Mode.INTERVAL?LocalDateTime.now().format(DateTimeFormatter.ofPattern("'INT_'yyyyMMdd_HHmmss_SSS")):null;
+            folder=mode==Mode.INTERVAL || mode==Mode.BURST?(mode==Mode.BURST?"BURST_":"INT_")+LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS")):null;
             lastFrame=next=now;
         }
         boolean stacking() { return duration!=0; }
         boolean video() { return mode==Mode.LAPSE; }
-        boolean done() { return limit!=0 && completed>=limit; }
+        boolean done() { return released || limit!=0 && completed>=limit; }
         float elapsedGain() { return bulbGain ? Math.max(.001f,(previous-opened)*1e-9f) : 1; }
         void complete(long now) {
             completed++;

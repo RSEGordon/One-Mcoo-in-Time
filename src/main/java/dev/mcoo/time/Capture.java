@@ -17,7 +17,11 @@ public final class Capture {
     private static final String PACK = "ComplementaryUnbound_r5.10.1 + EuphoriaPatches_1.11.6";
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger("OneMcooInTime");
     static volatile String status = "照片保存至 screenshots/OneMcooInTime";
-    private static volatile boolean writing;
+    private static final java.util.concurrent.atomic.AtomicInteger queued=new java.util.concurrent.atomic.AtomicInteger();
+    private static final java.util.concurrent.ExecutorService writer=new java.util.concurrent.ThreadPoolExecutor(
+            0,1,1,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.LinkedBlockingQueue<>(),
+            Thread.ofPlatform().name("One Mcoo photo writer").factory());
+    private static boolean writing() {return queued.get()>0;}
     enum Format {
         PNG("PNG",false,true), JPEG("JPEG",false,true), DNG("DNG+PNG",true,true),
         EXR("EXR+PNG",true,true), BOTH("DNG+EXR+PNG",true,true),
@@ -132,7 +136,7 @@ public final class Capture {
     static boolean stacking() { return run!=null && pending && run.stacking(); }
 
     static boolean startDrive(Viewfinder view,boolean lapse) {
-        if(run!=null || recorder!=null || pending || writing || LogRecorder.finishing) {
+        if(run!=null || recorder!=null || pending || writing() || LogRecorder.finishing) {
             status="相机忙，请稍后再试"; return false;
         }
         if(!IrisApi.getInstance().isShaderPackInUse()) { status="请先开启 Iris 光影"; return false; }
@@ -153,12 +157,13 @@ public final class Capture {
     static void stopDrive(boolean saveBulb) {
         if(run==null) return;
         if(saveBulb && run.bulb) { run.endBulb=true; return; }
+        if(saveBulb && run.mode==TimedDrive.Mode.BURST && (run.completed==0 || pending)) {run.released=true;return;}
         var job=run;
         run=null;
         cancelPending();
         if(job.video()) {
             recorder.stop(); recorder=null;
-        } else if(!writing) status=job.completed==0?"拍摄已取消":"间隔拍摄结束 · "+job.completed+" 张";
+        } else if(!writing()) status=job.completed==0?"拍摄已取消":job.mode.label+"结束 · "+job.completed+" 张";
     }
 
     static void beginFrame() {
@@ -176,7 +181,12 @@ public final class Capture {
         if(run.width!=target.width || run.height!=target.height) {
             stopDrive(false);status="分辨率改变，定时拍摄结束";return;
         }
-        if(writing || pending || now<run.next || run.video()&&!recorder.ready()) return;
+        int capacity=1;
+        if(run.mode==TimedDrive.Mode.BURST) {
+            long bytes=(long)run.width*run.height*(run.output.hdr?16:4);
+            capacity=(int)Math.clamp((96L<<20)/Math.max(1,bytes),1,6);
+        }
+        if(queued.get()>=capacity || pending || now<run.next || run.video()&&!recorder.ready()) return;
         if(CameraKit.INSTANCE.remaining()==0) {stopDrive(false);status="胶卷已用完";return;}
         format=run.output;
         movieFrame=run.video();
@@ -193,7 +203,7 @@ public final class Capture {
         } else if (CameraKit.INSTANCE.stock()!=null) status = "请切换到数码机身录像";
         else if (!IrisApi.getInstance().isShaderPackInUse()) status = "请先开启 Iris 光影";
         else if (CameraKit.INSTANCE.log && !supportsHdr()) status = "当前光影暂无 S-Log3 配置";
-        else if (!pending && !writing && !LogRecorder.finishing) {
+        else if (!pending && !writing() && !LogRecorder.finishing) {
             recorder = new LogRecorder(CameraKit.INSTANCE.log,CameraKit.INSTANCE.fps,false);
             lastMovieFrame = System.nanoTime();
             status = (recorder.log?"S-Log3 / ":"MP4 / ")+recorder.fps+" fps";
@@ -203,7 +213,7 @@ public final class Capture {
     static boolean request(Format requested) {
         if(run!=null) {status="定时拍摄中";return false;}
         if (recorder != null || LogRecorder.finishing) { status = "请先完成录制"; return false; }
-        if (pending || writing) return false;
+        if (pending || writing()) return false;
         if (CameraKit.INSTANCE.remaining()==0) { status="胶卷已用完，请按 B 换卷"; return false; }
         if (CameraKit.INSTANCE.stock()!=null && requested!=Format.PNG) { status="胶片机仅支持 PNG 直出"; return false; }
         if (!IrisApi.getInstance().isShaderPackInUse()) { status = "请先开启 Iris 光影"; return false; }
@@ -462,9 +472,9 @@ public final class Capture {
         var name = series?String.format(java.util.Locale.ROOT,"%06d",job.completed+1):shot.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
         var output = format;
         var stock = CameraKit.INSTANCE.stock();
-        writing = true;
+        queued.incrementAndGet();
         status = "正在写入…";
-        Thread.ofPlatform().name("One Mcoo photo writer").start(() -> {
+        writer.execute(() -> {
             try {
                 Files.createDirectories(dir);
                 if (pixels!=null) {
@@ -491,7 +501,7 @@ public final class Capture {
                 if(job!=null) job.writeFailed=true;
                 LOG.error("Photo write failed", e);
             }
-            finally { writing = false; }
+            finally { queued.decrementAndGet(); }
         });
     }
 

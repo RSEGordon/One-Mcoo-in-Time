@@ -343,7 +343,7 @@ final class FinderDisplay {
                 if(v.dial!=CameraMenu.Dial.PHOTO) {
                     if(s==DRIVE) {title="记录帧速率";value=v.kit.fps+"p";}
                     if(s==FORMAT) {title="文件格式";value=v.kit.log?"S-Log3":"MP4";}
-                } else if(s==DRIVE) value=v.timing.intervalPhotos?"INT":v.drive==0?"单张":"自拍 "+value;
+                } else if(s==DRIVE) value=v.timing.intervalPhotos?"INT":v.timing.burst!=0?"连拍 "+value:v.drive==0?"单张":"自拍 "+value;
                 box(l+1,top+1,114,78,active?AMBER:new Color(41,45,50,225));
                 text(title,l+58,top+21,14,active?BLACK:DIM);
                 text(value,l+58,top+53,value.length()>9?12:value.length()>5?16:20,active?BLACK:WHITE);
