@@ -1,0 +1,36 @@
+package dev.mcoo.time;
+
+import java.awt.image.BufferedImage;
+import java.io.*;
+import java.time.LocalDateTime;
+import java.util.Locale;
+import java.util.zip.CRC32;
+import javax.imageio.ImageIO;
+
+/** Immutable shutter metadata, copied before dispatch to the writer. */
+record Shot(LocalDateTime time,int mm,float aperture,double seconds,int iso,int thirds,int kelvin,boolean awb,String lens) {
+    static Shot from(Viewfinder v,LocalDateTime time,TimedDrive.Run job) {
+        double seconds=v.shutter()>0?1/v.shutter():job==null?0:(job.previous-job.opened)*1e-9;
+        return new Shot(time,v.mm(),v.aperture(),seconds,v.iso(),v.thirds,v.kelvin(),v.awb(),
+                v.kit.body==CameraKit.Body.INSTANT?"Fixed 65mm":v.kit.lens.name);
+    }
+    String caption() {
+        String speed=seconds<=.25?"1/"+Math.round(1/seconds):String.format(Locale.ROOT,"%.2fs",seconds);
+        return String.format(Locale.ROOT,"%dmm  F%.1f  %s  ISO %d  %+.1f EV  %dK",mm,aperture,speed,iso,thirds/3.,kelvin);
+    }
+    void print(BufferedImage image,String ext,OutputStream stream) throws IOException {
+        ByteArrayOutputStream encoded=new ByteArrayOutputStream();
+        if(!ImageIO.write(image,ext,encoded))throw new IOException("Encoder unavailable: "+ext);
+        byte[] data=encoded.toByteArray(),meta=Dng.metadata(this);
+        var out=new DataOutputStream(stream);
+        if(ext.equals("jpg")) {
+            out.write(data,0,2);out.writeShort(0xffe1);out.writeShort(meta.length+8);
+            out.writeBytes("Exif\0\0");out.write(meta);out.write(data,2,data.length-2);
+        } else {
+            // Insert eXIf after IHDR, before the first IDAT.
+            out.write(data,0,33);out.writeInt(meta.length);out.writeBytes("eXIf");out.write(meta);
+            CRC32 crc=new CRC32();crc.update(new byte[]{'e','X','I','f'});crc.update(meta);
+            out.writeInt((int)crc.getValue());out.write(data,33,data.length-33);
+        }
+    }
+}

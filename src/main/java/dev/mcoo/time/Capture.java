@@ -6,7 +6,6 @@ import net.irisshaders.iris.api.v0.IrisApi;
 import net.irisshaders.iris.targets.RenderTargets;
 import net.minecraft.client.Minecraft;
 import org.slf4j.LoggerFactory;
-import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.nio.file.*;
 import java.time.LocalDateTime;
@@ -486,6 +485,7 @@ public final class Capture {
         var output = format;
         var stock = CameraKit.INSTANCE.stock();
         var view=Viewfinder.active();
+        var metadata=Shot.from(view,shot,job);
         double ratio=stock==null && view!=null?TimedDrive.RATIOS[view.timing.aspect]:0;
         int scale=job==null?1:job.scale;
         queued.incrementAndGet();
@@ -500,7 +500,7 @@ public final class Capture {
                     image.setRGB(0,0,cw,ch,frame.resolve(pixels),cw*(ch-1),-cw);
                     String ext=output==Format.JPEG?"jpg":"png";
                     try (var out = Files.newOutputStream(dir.resolve(name + "."+ext), StandardOpenOption.CREATE_NEW)) {
-                        if (!ImageIO.write(CameraKit.print(image,stock), ext, out)) throw new java.io.IOException("Encoder unavailable: "+ext);
+                        metadata.print(CameraKit.print(image,stock),ext,out);
                     }
                 }
                 CameraKit.INSTANCE.expose(stock);
@@ -508,9 +508,9 @@ public final class Capture {
                     var frame=StillFrame.of(exrW,exrH,ratio,scale);
                     float[] rgb=frame.resolve(data);
                     if (output == Format.EXR || output == Format.EXR_ONLY || output == Format.BOTH)
-                        Exr.write(dir.resolve(name + ".exr"),frame.width(),frame.height(),rgb);
+                        Exr.write(dir.resolve(name + ".exr"),frame.width(),frame.height(),rgb,metadata.caption());
                     if (output == Format.DNG || output == Format.DNG_ONLY || output == Format.BOTH)
-                        Dng.write(dir.resolve(name + ".dng"),frame.width(),frame.height(),rgb,shot);
+                        Dng.write(dir.resolve(name + ".dng"),frame.width(),frame.height(),rgb,metadata);
                     float peak = 0;
                     for (float v : data) if (Float.isFinite(v)) peak = Math.max(peak, v);
                     LOG.info("{} {} RGB peak: {}, Clair HDR: {}", name, output, peak, clair);

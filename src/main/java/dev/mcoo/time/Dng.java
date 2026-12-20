@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.TreeMap;
 
@@ -24,6 +23,7 @@ final class Dng {
 
     private static class Directory {
         final TreeMap<Integer, Tag> tags = new TreeMap<>();
+        Directory() {}
 
         Directory(int width, int height, boolean raw) {
             int bits = raw ? 16 : 8;
@@ -82,7 +82,27 @@ final class Dng {
         }
     }
 
-    static void write(Path file, int width, int height, float[] rgb, LocalDateTime shot) throws IOException {
+    private static Directory details(Shot shot) {
+        Directory d=new Directory();
+        d.put(33434,RATIONAL,(int)Math.round(shot.seconds()*1_000_000),1_000_000);
+        d.put(33437,RATIONAL,Math.round(10*shot.aperture()),10);
+        d.put(34855,SHORT,shot.iso());
+        d.text(36867,shot.time().format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")));
+        d.put(37380,SRATIONAL,shot.thirds(),3);
+        d.put(37386,RATIONAL,shot.mm(),1);
+        d.put(41987,SHORT,shot.awb()?0:1);
+        d.text(42036,shot.lens());
+        return d;
+    }
+    static byte[] metadata(Shot shot) {
+        Directory main=new Directory(),exif=details(shot);
+        main.text(271,"Mcoo");main.text(272,MODEL);main.text(270,shot.caption());
+        main.put(34665,LONG,0);main.put(34665,LONG,8+main.size());
+        var out=bytes(8+main.size()+exif.size()).putInt(0x002a4949).putInt(8);
+        main.write(out);exif.write(out);
+        return out.array();
+    }
+    static void write(Path file, int width, int height, float[] rgb, Shot shot) throws IOException {
         if (width <= 0 || height <= 0 || rgb.length != 3L * width * height) throw new IllegalArgumentException();
         // Keep a single scale for all channels. The next whole stop fits the brightest sample.
         double range = 1;
@@ -98,7 +118,10 @@ final class Dng {
         preview.text(272, MODEL);
         preview.put(274, SHORT, 1);
         preview.text(305, MODEL);
-        preview.text(306, shot.format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")));
+        preview.text(306, shot.time().format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")));
+        preview.text(270,shot.caption());
+        Directory exif=details(shot);
+        preview.put(34665,LONG,0);
         preview.put(330, LONG, 0);
         preview.put(50706, BYTE, 1, 4, 0, 0);
         preview.put(50707, BYTE, 1, 1, 0, 0);
@@ -116,13 +139,15 @@ final class Dng {
         raw.put(50719, LONG, 0, 0);
         raw.put(50720, LONG, width, height);
 
-        int rawIfd = 8 + preview.size(), thumbnail = rawIfd + raw.size();
+        int exifIfd=8+preview.size(),rawIfd=exifIfd+exif.size(),thumbnail=rawIfd+raw.size();
+        preview.put(34665,LONG,exifIfd);
         int start = Directory.aligned(thumbnail + tw * th * 3);
         preview.put(330, LONG, rawIfd);
         preview.put(273, LONG, thumbnail);
         raw.put(273, LONG, start);
         var header = bytes(start).putInt(0x002a4949).putInt(8);
         preview.write(header);
+        exif.write(header);
         raw.write(header);
         for (int y = 0; y < th; y++) {
             for (int x = 0; x < tw; x++) {

@@ -3,6 +3,7 @@ package dev.mcoo.time;
 import java.io.*;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 
 /** OpenEXR v2, uncompressed planar FLOAT scanlines. Input is bottom-up interleaved RGB. */
@@ -21,8 +22,9 @@ final class Exr {
         out.putInt(bytes.length).put(bytes);
     }
 
-    static void write(Path file, int width, int height, float[] rgb) throws IOException {
-        var header = buffer(512).putInt(20000630).putInt(2);
+    static void write(Path file, int width, int height, float[] rgb,String caption) throws IOException {
+        var header = buffer(768).putInt(20000630).putInt(2);
+        attribute(header,"comments","string",caption.getBytes(StandardCharsets.US_ASCII));
         var channels = buffer(55);
         for (String name : new String[]{"B", "G", "R"}) {
             string(channels, name);

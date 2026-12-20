@@ -88,7 +88,7 @@ final class FinderDisplay {
         String progress=job==null?null:job.label(now);
         String note = now < v.noticeUntil ? v.notice : null;
         int timer = (int)Math.ceil((v.countdown-now)/1e9);
-        if (v.display == 3 && !v.settings.open && !v.menu && !v.help && !v.equipment.open && v.kit.stock()==null && v.timing.aspect==0 && rec == null && progress==null && timer <= 0 && note == null && now>=v.flashUntil) return;
+        if (!v.album.open && v.display == 3 && !v.settings.open && !v.menu && !v.help && !v.equipment.open && v.kit.stock()==null && v.timing.aspect==0 && rec == null && progress==null && timer <= 0 && note == null && now>=v.flashUntil) return;
         var win = Minecraft.getInstance().getWindow();
         double ratio = Math.min(1, Math.min(1920.0/Math.max(1,win.getWidth()),1080.0/Math.max(1,win.getHeight())));
         int width = Math.max(1,(int)(win.getWidth()*ratio)), height = Math.max(1,(int)(win.getHeight()*ratio));
@@ -105,6 +105,7 @@ final class FinderDisplay {
         int hash = Objects.hash(v.kit.layout,v.settings.open,v.dial,v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),Math.round(af.x*w),Math.round(af.y*h),af.mode,af.state,af.area,af.target,af.kind,af.zoom,af.peaking,af.distance(),v.optics.blades,
                 Math.round(af.frameW*w),Math.round(af.frameH*h),af.holdingPoint(),
                 Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture(),v.iso(),v.ae.mode,v.ae.locked,v.ae.zebra,v.timing.aspect);
+        if(v.album.open) hash=System.identityHashCode(v.album.state());
         if (dirty || hash != state) {
             g = surface.createGraphics();
             g.setComposite(AlphaComposite.Clear);
@@ -149,6 +150,7 @@ final class FinderDisplay {
                 g.translate((w-740)/2,(h-470)/2);
                 v.equipment.paint(g,hover);
             }
+            if(v.album.open)v.album.paint(g,w,h);
             g.dispose();
             int[] pixels = ((DataBufferInt)surface.getRaster().getDataBuffer()).getData();
             var dest = texture.getPixels().getPixelBytes().order(java.nio.ByteOrder.nativeOrder()).asIntBuffer();
@@ -391,6 +393,7 @@ final class FinderDisplay {
         }
         String[] keys={"空格   拍摄      V   录像", "D   DISP      X   "+v.kit.layout.quick+" 快捷设置", "滚轮   焦距      右拖   转动相机", "中键拖动   平移      按住滚动   前后", "左键   对焦      Q / E   横滚", "1 / 2   保存机位      P   回放", "M   曝光模式      I   "+(v.kit.layout==CameraKit.Layout.NIKON?"i 菜单":"感光度"), "A   光圈      [ / ]   曝光补偿", "W   白平衡      C   风格", "T   自拍      F   格式", "G   网格      H   隐藏", "Y   照片/视频/S&Q    Tab   MENU"};
         for(int i=0;i<keys.length;i++) text(keys[i],x+(i%2==0?-167:167),y-103+i/2*41,16,WHITE);
+        text("Backspace 照片回放   U 测光锁定   ` 斑马纹",x,y+126,15,AMBER);
         text("B 器材库   L 镜头   O 光学   J 对焦   N 模式   K 峰值   Z 放大   Home 回中",x,y+156,15,DIM);
     }
 }

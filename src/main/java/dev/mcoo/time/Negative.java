@@ -1,0 +1,106 @@
+package dev.mcoo.time;
+
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import java.io.IOException;
+import java.nio.*;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+
+/** Reader for this mod's own uncompressed LinearRaw and planar RGB FLOAT files. */
+final class Negative {
+    private final ByteBuffer file;
+    private int width,height,offset;
+    private double unit;
+    String caption="";
+
+    Negative(Path path) throws IOException {
+        try(var channel=FileChannel.open(path)) {
+            check(channel.size()>8 && channel.size()<420_000_000);
+            file=channel.map(FileChannel.MapMode.READ_ONLY,0,channel.size()).order(ByteOrder.LITTLE_ENDIAN);
+        }
+        if(file.getInt(0)==0x002a4949) {
+            int root=file.getInt(4),raw=tag(file,root,330);
+            caption=caption(file,root);
+            width=tag(file,raw,256);height=tag(file,raw,257);offset=tag(file,raw,273);
+            int gain=tag(file,root,50730);
+            check(tag(file,raw,259)==1 && tag(file,raw,262)==34892 && tag(file,raw,277)==3 && file.getInt(gain+4)==1);
+            unit=Math.scalb(1.,file.getInt(gain))/65535;
+            check(unit>0 && Double.isFinite(unit) && offset>0 && offset+6L*width*height==file.limit());
+        } else {
+            check(file.getInt()==20000630 && file.getInt()==2);
+            boolean plain=false,rgb=false;
+            while(true) {
+                String name=string();if(name.isEmpty())break;
+                string();int length=file.getInt(),p=file.position();
+                check(length>=0 && length<=file.remaining());
+                switch(name) {
+                    case "comments" -> caption=text(file,p,length);
+                    case "compression" -> plain=file.get(p)==0;
+                    case "channels" -> {
+                        check(length==55);
+                        for(int c=0;c<3;c++)check(file.get(p+18*c)=="BGR".charAt(c) && file.getInt(p+18*c+2)==2);
+                        rgb=true;
+                    }
+                    case "dataWindow" -> {width=file.getInt(p+8)+1;height=file.getInt(p+12)+1;}
+                }
+                file.position(p+length);
+            }
+            offset=file.position()+8*height;
+            check(plain && rgb && offset>0 && offset+(8L+12L*width)*height==file.limit());
+        }
+        check(width>0 && height>0 && (long)width*height<=34_000_000);
+    }
+    private static void check(boolean ok) throws IOException {if(!ok)throw new IOException("不支持的原片格式");}
+    private String string() throws IOException {
+        int p=file.position();while(file.get()!=0)check(file.position()-p<=128);
+        return text(file,p,file.position()-p-1);
+    }
+    private static String text(ByteBuffer b,int p,int n) {
+        byte[] a=new byte[Math.min(160,n)];b.get(p,a);return new String(a,StandardCharsets.US_ASCII).trim();
+    }
+    private static int tag(ByteBuffer b,int dir,int id) {
+        int n=b.getShort(dir)&65535;
+        for(int i=0;i<n;i++) {
+            int p=dir+2+12*i;
+            if((b.getShort(p)&65535)==id)return b.getInt(p+8);
+        }
+        return 0;
+    }
+    private static String caption(ByteBuffer b,int root) {
+        int p=tag(b,root,270);if(p==0)return "";
+        int n=0;while(n<128 && b.get(p+n)!=0)n++;
+        return text(b,p,n);
+    }
+    static String caption(Path image) throws IOException {
+        try(var in=Files.newInputStream(image)) {
+            byte[] header=in.readNBytes(1024);
+            int p=image.toString().endsWith(".png")?41:12;
+            if(header.length<p+8)return "";
+            ByteBuffer b=ByteBuffer.wrap(header,p,header.length-p).slice().order(ByteOrder.LITTLE_ENDIAN);
+            return b.getInt(0)==0x002a4949?caption(b,b.getInt(4)):"";
+        } catch(IndexOutOfBoundsException malformed) {return "";}
+    }
+    BufferedImage develop(int thirds,int kelvin,boolean full) {
+        int step=full?1:Math.max(1,Math.max(width,height)/1280);
+        int w=Math.max(1,width/step),h=Math.max(1,height/step);
+        var image=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
+        int[] pixels=((DataBufferInt)image.getRaster().getDataBuffer()).getData();
+        double[] gains=new double[3];
+        for(int i=0;i<3;i++)gains[i]=Math.pow(2,thirds/3.+(1-i)*(kelvin-5600)/3200.);
+        for(int y=0;y<h;y++) {
+            int row=offset+y*step*(unit==0?8+12*width:6*width);
+            for(int x=0;x<w;x++) {
+                int pixel=0;
+                for(int c=0;c<3;c++) {
+                    double v=unit==0?file.getFloat(row+8+4*((2-c)*width+x*step)):(file.getShort(row+6*x*step+2*c)&65535)*unit;
+                    v=Math.max(0,v*gains[c]);
+                    pixel=pixel<<8 | (int)Math.round(255*Math.pow(v/(1+v),1/2.2));
+                }
+                pixels[y*w+x]=pixel;
+            }
+        }
+        return image;
+    }
+}

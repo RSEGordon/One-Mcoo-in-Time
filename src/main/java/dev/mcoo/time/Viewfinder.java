@@ -34,6 +34,7 @@ public final class Viewfinder extends Screen {
     int sensitivity, white;
     CameraMenu.Dial dial=CameraMenu.Dial.PHOTO;
     final CameraMenu settings=new CameraMenu();
+    final Album album=new Album();
     private record BodyState(int lens,int stop,int speed,int white,int look,int thirds,int drive,Exposure exposure,
                              CameraMenu.Dial dial,Optics optics,Focus focus,TimedDrive timing) {}
     private final java.util.EnumMap<CameraKit.Body,BodyState> bodies=new java.util.EnumMap<>(CameraKit.Body.class);
@@ -107,6 +108,7 @@ public final class Viewfinder extends Screen {
         if (minecraft.player == null) onClose();
     }
     @Override public void removed() {
+        album.close();
         layers.close();
         Capture.closeCamera();
         countdown = playing = 0;
@@ -371,6 +373,7 @@ public final class Viewfinder extends Screen {
     }
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
         if(Capture.drive()!=null || countdown!=0) return true;
+        if(album.open) {album.key(dy>0?GLFW_KEY_LEFT:GLFW_KEY_RIGHT);return true;}
         if(settings.open) {settings.scroll(dy>0?-1:1);return true;}
         if (equipment.open) return true;
         if (help) return true;
@@ -392,6 +395,7 @@ public final class Viewfinder extends Screen {
         return true;
     }
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
+        if(album.open) {album.key(e.button()==1?GLFW_KEY_ESCAPE:e.x()<width/2.?GLFW_KEY_LEFT:GLFW_KEY_RIGHT);return true;}
         if(Capture.drive()!=null || countdown!=0) return true;
         if(settings.open) {overlay.clickMenu(this,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if (help) { help = false; return true; }
@@ -435,7 +439,7 @@ public final class Viewfinder extends Screen {
         return true;
     }
     @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
-        if (menu || help || equipment.open || settings.open) return true;
+        if (menu || help || equipment.open || settings.open || album.open) return true;
         if(kit.digital() && kit.layout==CameraKit.Layout.DJI && e.button()==GLFW_MOUSE_BUTTON_LEFT && Capture.drive()==null
                 && countdown==0 && Capture.recordingLabel()==null) {
             double x=e.x()/width,y=e.y()/height;
@@ -487,6 +491,7 @@ public final class Viewfinder extends Screen {
         return super.keyReleased(event);
     }
     @Override public boolean keyPressed(KeyEvent event) {
+        if(album.open) {album.key(event.key());overlay.invalidate();return true;}
         if(settings.open) {settings.key(kit.digital() && kit.layout==CameraKit.Layout.NIKON && event.key()==GLFW_KEY_I?GLFW_KEY_X:event.key());return true;}
         if(event.key()==GLFW_KEY_SPACE || event.key()==GLFW_KEY_V || event.key()==GLFW_KEY_ENTER && !menu) {
             if(pressedTrigger==event.key()) return true;
@@ -541,6 +546,9 @@ public final class Viewfinder extends Screen {
         switch (event.key()) {
             case GLFW_KEY_ESCAPE -> { if (countdown != 0) countdown = 0; else onClose(); }
             case GLFW_KEY_B -> bag();
+            case GLFW_KEY_BACKSPACE -> {
+                if(kit.digital() && Capture.recordingLabel()==null)album.show(minecraft.gameDirectory.toPath().resolve("screenshots/OneMcooInTime"));
+            }
             case GLFW_KEY_Y -> cycleDial(1);
             case GLFW_KEY_J -> openMenu(3);
             case GLFW_KEY_N -> af.cycle(1);
