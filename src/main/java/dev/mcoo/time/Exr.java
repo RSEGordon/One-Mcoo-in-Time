@@ -34,6 +34,10 @@ final class Exr {
         attribute(header, "dataWindow", "box2i", window);
         attribute(header, "displayWindow", "box2i", window);
         attribute(header, "lineOrder", "lineOrder", new byte[1]);
+        // Same linear Rec.709 / D65 working primaries as the DNG matrix.
+        attribute(header,"chromaticities","chromaticities",buffer(32)
+                .putFloat(.64f).putFloat(.33f).putFloat(.30f).putFloat(.60f)
+                .putFloat(.15f).putFloat(.06f).putFloat(.3127f).putFloat(.3290f).array());
         byte[] one = buffer(4).putFloat(1).array();
         attribute(header, "pixelAspectRatio", "float", one);
         attribute(header, "screenWindowCenter", "v2f", new byte[8]);

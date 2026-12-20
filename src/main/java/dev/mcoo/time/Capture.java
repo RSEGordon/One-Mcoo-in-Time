@@ -15,6 +15,10 @@ import static org.lwjgl.opengl.GL33C.*;
 
 public final class Capture {
     private static final String PACK = "ComplementaryUnbound_r5.10.1 + EuphoriaPatches_1.11.6";
+    private static boolean compatiblePack() {
+        String name=Iris.getCurrentPackName();
+        return PACK.equals(name) || "ComplementaryUnbound_r5.10.1.zip".equals(name);
+    }
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger("OneMcooInTime");
     static volatile String status = "照片保存至 screenshots/OneMcooInTime";
     private static final java.util.concurrent.atomic.AtomicInteger queued=new java.util.concurrent.atomic.AtomicInteger();
@@ -117,12 +121,12 @@ public final class Capture {
 
     static String profile() {
         if (!IrisApi.getInstance().isShaderPackInUse()) return "请先开启 Iris 光影";
-        if (!PACK.equals(Iris.getCurrentPackName())) return "IRIS  /  PNG ONLY";
-        return "IRIS  /  EUPHORIA 1.11.6" + (disconnect == null ? "  /  PRE-TONEMAP" : layered ? "  +  CLAIR HDR v2" : "  +  CLAIR HDR v1");
+        if (!compatiblePack()) return "IRIS  /  PNG ONLY";
+        return (PACK.equals(Iris.getCurrentPackName())?"IRIS  /  EUPHORIA 1.11.6":"IRIS  /  UNBOUND 5.10.1") + (disconnect == null ? "  /  PRE-TONEMAP" : layered ? "  +  CLAIR HDR v2" : "  +  CLAIR HDR v1");
     }
 
     static boolean supportsHdr() {
-        return IrisApi.getInstance().isShaderPackInUse() && PACK.equals(Iris.getCurrentPackName());
+        return IrisApi.getInstance().isShaderPackInUse() && compatiblePack();
     }
 
     static boolean hasClair() { return disconnect != null; }
@@ -226,7 +230,7 @@ public final class Capture {
         if (CameraKit.INSTANCE.remaining()==0) { status="胶卷已用完，请按 B 换卷"; return false; }
         if (CameraKit.INSTANCE.stock()!=null && requested!=Format.PNG) { status="胶片机仅支持 PNG 直出"; return false; }
         if (!IrisApi.getInstance().isShaderPackInUse()) { status = "请先开启 Iris 光影"; return false; }
-        if (requested.hdr && !PACK.equals(Iris.getCurrentPackName())) { status = "此光影暂无 HDR 配置，请选择 PNG"; return false; }
+        if (requested.hdr && !supportsHdr()) { status = "此光影暂无 HDR 配置，请选择 PNG"; return false; }
         format = requested;
         pending = true;
         deadline = System.nanoTime() + 5_000_000_000L;
@@ -261,7 +265,7 @@ public final class Capture {
     }
 
     public static String prepare(String source) {
-        if (!PACK.equals(Iris.getCurrentPackName())) return source;
+        if (!compatiblePack()) return source;
         var main = java.util.regex.Pattern.compile("void\\s+main\\s*\\(\\s*\\)\\s*\\{").matcher(source);
         // Iris has already preprocessed the pack. With Bloom Fog disabled the initial
         // colortex0 sample needs no inverse gain; never guess if the fog code changes.
@@ -301,7 +305,7 @@ public final class Capture {
         }
         boolean shutter=pending && format.hdr;
         if (!shutter && (!layered || Viewfinder.active()==null)) return;
-        if (!PACK.equals(Iris.getCurrentPackName())) return;
+        if (!compatiblePack()) return;
         try {
             int program = glGetInteger(GL_CURRENT_PROGRAM);
             int capture = glGetUniformLocation(program, "mcooCapture");

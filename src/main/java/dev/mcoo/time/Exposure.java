@@ -11,6 +11,7 @@ final class Exposure {
     int minIso, maxIso=18, minSpeed, zebra;
     float zebraLevel() {return ZEBRA[zebra]/100f;}
     boolean autoIso, locked;
+    int signal;
     float lockedMeter;
     boolean fixedTime() { return mode==Mode.M || mode==Mode.S; }
     boolean fixedIris() { return mode==Mode.M || mode==Mode.A; }

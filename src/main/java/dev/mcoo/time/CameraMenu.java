@@ -75,6 +75,7 @@ final class CameraMenu {
         Item follow=choices("对焦",t.continuous?1:0,new String[]{"首帧锁定","持续"},i->t.continuous=i!=0);
         Item ae=choices("AE跟踪灵敏度",t.ae,new String[]{"锁定","低","中","高"},i->t.ae=i);
         Item iso=choice("ISO",a.autoIso?0:v.sensitivity+1,0,Exposure.ISOS.length,i->i==0?"ISO AUTO":"ISO "+Exposure.ISOS[i-1],i->{a.autoIso=i==0;if(i>0)v.sensitivity=i-1;});
+        Item signal=choices("测光信号",a.signal,new String[]{"显示亮度","场景线性","高光优先"},i->{a.signal=i;if(k.meter==3)k.meter=0;});
         Item auto=group("ISO AUTO 设置",
                 choice("最低 ISO",a.minIso,0,a.maxIso,i->"ISO "+Exposure.ISOS[i],i->a.minIso=i),
                 choice("最高 ISO",a.maxIso,a.minIso,Exposure.ISOS.length-1,i->"ISO "+Exposure.ISOS[i],i->a.maxIso=i),
@@ -109,7 +110,7 @@ final class CameraMenu {
                     choice("曝光时间",t.bulbSeconds,2,900,i->i+"秒",i->t.bulbSeconds=i));
             var colorGroups=List.of(still?group("曝光",bulb,iso,auto):group("曝光",iso,auto),
                     group("曝光补偿",choice("曝光补偿",v.thirds,-12,12,i->String.format(java.util.Locale.ROOT,"%+.1f EV",i/3f),i->v.thirds=i)),
-                    group("测光",choices("测光模式",k.meter,new String[]{"平均","中央重点","点测光","光影原生"},i->k.meter=i)),
+                    group("测光",choices("测光模式",k.meter,new String[]{"平均","中央重点","点测光","光影原生"},i->k.meter=i),signal),
                     group("白平衡",choice("白平衡",v.white,0,Viewfinder.TEMPS.length-1,i->Viewfinder.TEMPS[i]==0?"自动 AWB":Viewfinder.TEMPS[i]+"K",i->v.white=i)),
                     group("颜色/色调",choices("创意外观",v.look,Viewfinder.LOOKS,i->v.look=i)),group("斑马线显示",zebra));
             var af=v.af;
@@ -141,7 +142,7 @@ final class CameraMenu {
             lapse=withMode(lapse,false); speed=withMode(speed,true);
             Item system=group("设置",layout,bag,hiore,grid,lens,glass,assist);
             Item focus=first(focusGroups,0),area=first(focusGroups,1),target=first(focusGroups,2),peak=first(focusGroups,3);
-            Item ev=first(colorGroups,1), meter=first(colorGroups,2), wb=first(colorGroups,3),look=first(colorGroups,4);
+            Item ev=first(colorGroups,1), meter=colorGroups.get(2), wb=first(colorGroups,3),look=first(colorGroups,4);
             groups=switch(k.layout) {
                 case DJI -> List.of(
                         group("控制中心",dial,grid,peak,bag,lens,glass,layout,hiore,auto,zebra,steady,frame),
