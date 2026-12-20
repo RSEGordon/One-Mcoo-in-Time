@@ -24,6 +24,7 @@ public final class CameraScreen extends Screen {
     public CameraScreen() { super(Component.literal("One Mcoo in Time")); }
 
     @Override protected void init() {
+        Capture.connectClair();
         if (host != null && host.isMounted()) host.unmount();
         host = HiOreHost.mount(this, new SceneModel(SizeToken.MODAL_W_MD, SizeToken.TOOLTIP_MAX_WIDTH,
                 OreTokens.DARK, Space.SM, Space.XS, List.of(this::panel)));
@@ -66,7 +67,7 @@ public final class CameraScreen extends Screen {
     }
 
     @Override public void removed() {
-        Capture.cancelPending();
+        Capture.closeCamera();
         super.removed();
     }
 }

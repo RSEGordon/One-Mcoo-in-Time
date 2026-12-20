@@ -21,10 +21,44 @@ public final class Capture {
     private static long deadline;
     private static float[] hdr;
     private static int w, h;
+    private static Runnable disconnect;
+    private static boolean lightAdded;
+    private enum Layer { BASE, LIGHT, PNG }
+
+    static void connectClair() {
+        if (disconnect != null) return;
+        try {
+            Class.forName("dev.mcoo.irisaddon.ClairHdrApi");
+            disconnect = ClairBridge.connect();
+        } catch (ClassNotFoundException absent) {
+            // Older Clair and installations without Clair can still capture the Iris base.
+        } catch (LinkageError | RuntimeException e) {
+            LOG.warn("Clair HDR unavailable; using Iris base", e);
+        }
+    }
+
+    static void closeCamera() {
+        cancelPending();
+        if (disconnect != null) disconnect.run();
+        disconnect = null;
+    }
+
+    static boolean wantsLight(int width, int height) {
+        return pending && pair && hdr != null && !lightAdded && width == w && height == h;
+    }
+
+    static void addLight(int texture) {
+        int bound = glGetInteger(GL_TEXTURE_BINDING_2D);
+        try {
+            glBindTexture(GL_TEXTURE_2D, texture);
+            read(Layer.LIGHT);
+        } finally { glBindTexture(GL_TEXTURE_2D, bound); }
+    }
 
     static String profile() {
         if (!IrisApi.getInstance().isShaderPackInUse()) return "请先开启 Iris 光影";
-        return PACK.equals(Iris.getCurrentPackName()) ? "IRIS  /  EUPHORIA 1.11.6  /  PRE-TONEMAP" : "IRIS  /  PNG ONLY";
+        if (!PACK.equals(Iris.getCurrentPackName())) return "IRIS  /  PNG ONLY";
+        return "IRIS  /  EUPHORIA 1.11.6" + (disconnect == null ? "  /  PRE-TONEMAP" : "  +  CLAIR HDR");
     }
 
     static void request(boolean exr) {
@@ -37,10 +71,11 @@ public final class Capture {
         status = "正在采集…";
     }
 
-    static void cancelPending() {
+    private static void cancelPending() {
         if (pending) status = "拍摄已取消";
         pending = false;
         hdr = null;
+        lightAdded = false;
     }
 
     static void expire() {
@@ -102,7 +137,7 @@ public final class Capture {
             glUniform1i(capture, 1);
             glDrawElements(mode, count, type, offset);
             glBindTexture(GL_TEXTURE_2D, tex);
-            read(true);
+            read(Layer.BASE);
         } finally {
             glUniform1i(capture, 0);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
@@ -121,12 +156,12 @@ public final class Capture {
             var texture = Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture();
             if (!(texture instanceof GlTexture gl)) throw new IllegalStateException("OpenGL required");
             glBindTexture(GL_TEXTURE_2D, gl.glId());
-            read(false);
+            read(Layer.PNG);
         } catch (RuntimeException e) { fail(e); }
-        finally { glBindTexture(GL_TEXTURE_2D, bound); hdr = null; }
+        finally { glBindTexture(GL_TEXTURE_2D, bound); cancelPending(); }
     }
 
-    private static void read(boolean floating) {
+    private static void read(Layer layer) {
         int width = glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH);
         int height = glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT);
         if (width <= 0 || height <= 0 || (long) width * height > 34_000_000L)
@@ -137,14 +172,21 @@ public final class Capture {
         try {
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
             for (int k : keys) glPixelStorei(k, k == GL_PACK_ALIGNMENT ? 1 : 0);
-            if (floating) {
+            if (layer == Layer.LIGHT) {
+                if (!wantsLight(width, height)) return;
+                float[] light = new float[hdr.length];
+                glGetTexImage(GL_TEXTURE_2D, 0, GL_RGB, GL_FLOAT, light);
+                for (int i = 0; i < hdr.length; i++) hdr[i] += light[i];
+                lightAdded = true;
+            } else if (layer == Layer.BASE) {
+                lightAdded = false;
                 w = width; h = height;
                 hdr = new float[w * h * 3];
                 glGetTexImage(GL_TEXTURE_2D, 0, GL_RGB, GL_FLOAT, hdr);
             } else {
                 int[] pixels = new int[width * height];
                 glGetTexImage(GL_TEXTURE_2D, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
-                save(width, height, pixels, w, h, hdr);
+                save(width, height, pixels, w, h, hdr, lightAdded);
             }
         } finally {
             for (int i = 0; i < keys.length; i++) glPixelStorei(keys[i], saved[i]);
@@ -152,7 +194,7 @@ public final class Capture {
         }
     }
 
-    private static void save(int width, int height, int[] pixels, int exrW, int exrH, float[] data) {
+    private static void save(int width, int height, int[] pixels, int exrW, int exrH, float[] data, boolean clair) {
         var dir = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots/OneMcooInTime");
         var name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
         writing = true;
@@ -169,10 +211,13 @@ public final class Capture {
                     Exr.write(dir.resolve(name + ".exr"), exrW, exrH, data);
                     float peak = 0;
                     for (float v : data) if (Float.isFinite(v)) peak = Math.max(peak, v);
-                    LOG.info("{} composite5 RGB peak: {}", name, peak);
+                    LOG.info("{} EXR RGB peak: {}, Clair HDR: {}", name, peak, clair);
                 }
-                status = "已保存 " + name + (data == null ? " PNG" : " EXR + PNG");
-            } catch (Exception e) { fail(e); }
+                status = "已保存 " + name + (data == null ? " PNG" : clair ? " EXR + PNG · Clair" : " EXR + PNG");
+            } catch (Exception e) {
+                status = "写入失败，请查看 latest.log";
+                LOG.error("Photo write failed", e);
+            }
             finally { writing = false; }
         });
     }

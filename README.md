@@ -15,11 +15,17 @@ Minecraft 26.2 客户端摄影模组。使用 HiOre 控制拍摄，从 Iris 渲�
 
 模组在 Iris 编译 `composite5` 时向内存中的片元着色器加入采集分支，不改写光影文件。拍摄 EXR 时额外绘制一次到独立的浮点缓冲区。直接读取原始 `colortex0` 会保留 Bloom Fog 的临时增益，使玻璃前后的明暗关系失真。
 
-EXR 使用无压缩 32 位浮点 RGB，保留输入数值。该光影的上游处理和色彩空间尚未标定，不能把它视作相机 RAW。Clair 在 Final Pass 后叠加的灯光不会出现在这个 EXR 中。其他光影暂时只开放 PNG。高分辨率拍摄同步回读显存，可能短暂停顿；编码与写盘在后台完成。
+EXR 使用无压缩 32 位浮点 RGB，保留输入数值。该光影的上游处理和色彩空间尚未标定，不能把它视作相机 RAW。其他光影暂时只开放 PNG。高分辨率拍摄同步回读显存，可能短暂停顿；编码与写盘在后台完成。
+
+## 可选：Clair HDR 摄影联动
+
+安装 Clair de Mcoo 3.2.0（HDR API v1）后，支持的摄影配置显示 `CLAIR HDR`。仅在 EXR 快门帧，模组将同尺寸的浮点光照增量按 `底图 + 光照` 合成一次。成功接收光照层后，保存提示带有 `Clair`。未安装、接口不兼容或该帧没有匹配的光照层时仍输出 Iris 底图。
+
+v1 包含主光束、镜面、折射与反射光束及光斑。亮度为相对值；光斑仍依赖显示画面的材质响应。Clair 的 Bloom、星芒、载具点光源和尾焰只出现在正常渲染的 PNG 中。
 
 ## 开发
 
-使用 JDK 25。把对应的 HiOre 和 Iris JAR 放入 `libs/`，或传入 `-PmodsDir=路径` 指定依赖目录。构建产物位于 `build/libs/`。
+使用 JDK 25。把对应的 HiOre、Iris 和 `clair-de-mcoo-3.2.0+mc26.2.jar` 放入 `libs/`，或传入 `-PmodsDir=路径` 指定依赖目录。Clair 仅作编译依赖，也可通过 `-PclairJar=路径` 单独指定。构建产物位于 `build/libs/`。
 
 ```powershell
 .\gradlew.bat build
