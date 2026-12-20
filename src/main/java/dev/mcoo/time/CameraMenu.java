@@ -15,15 +15,18 @@ final class CameraMenu {
         final String title;
         Dial(String title) { this.title=title; }
     }
-    private record Item(String name,String value,List<Item> children,IntFunction<String> option,
-                        int min,int max,int current,IntConsumer commit) {}
+    record Item(String name,String value,List<Item> children,IntFunction<String> option,
+                int min,int max,int current,IntConsumer commit) {
+        Item named(String label) {return new Item(label,value,children,option,min,max,current,commit);}
+        boolean enabled() { return !children.isEmpty() || commit!=null; }
+    }
     private static Item group(String name,Item... items) {
         return new Item(name,"›",List.of(items),null,0,0,0,null);
     }
     private static Item action(String name,String value,Runnable fn) {
-        return new Item(name,value,List.of(),null,0,0,0,i->fn.run());
+        return new Item(name,value,List.of(),null,0,0,0,fn==null?null:i->fn.run());
     }
-    private static Item choice(String name,int current,int min,int max,IntFunction<String> label,IntConsumer commit) {
+    static Item choice(String name,int current,int min,int max,IntFunction<String> label,IntConsumer commit) {
         return new Item(name,label.apply(current),List.of(),label,min,max,current,commit);
     }
     private static Item choices(String name,int current,String[] labels,IntConsumer commit) {
@@ -41,6 +44,8 @@ final class CameraMenu {
     private Item edit;
     private List<Item> groups;
     private Viewfinder view;
+    private final PresetMenu preset=new PresetMenu();
+    private boolean alternate() {return view.kit.digital() && view.kit.layout!=CameraKit.Layout.SONY;}
 
     private Item rate(CameraKit k) {
         return choice("记录帧速率",Arrays.binarySearch(CameraKit.RATES,k.fps),0,CameraKit.RATES.length-1,
@@ -48,6 +53,22 @@ final class CameraMenu {
     }
     private void rebuild() {
         var v=view; var t=v.timing; var k=v.kit;
+        if(!k.digital()) {
+            boolean instant=k.body==CameraKit.Body.INSTANT;
+            Item media=action(instant?"更换相纸":"更换胶卷",k.stock().name,()->{close();v.bag();v.equipment.show(instant?5:2);});
+            Item timer=choices("自拍定时",v.drive,new String[]{"关","2 秒","10 秒"},i->v.drive=i);
+            Item compensation=choice("曝光补偿",v.thirds,-12,12,i->String.format(java.util.Locale.ROOT,"%+.1f EV",i/3f),i->v.thirds=i);
+            Item focus=action("对焦",v.af.mode.label,()->jump(3));
+            Item change=action("更换机身",k.body.label,()->{close();v.bag();});
+            if(instant) {
+                groups=List.of(group("拍立得",media,compensation,timer,focus,change));
+            } else {
+                Item filmLens=action("更换镜头",k.lens.name,()->{close();v.bag();v.equipment.show(1);});
+                Item meter=choices("测光方式",k.meter,new String[]{"平均","中央重点","点测光","光影原生"},i->k.meter=i);
+                groups=List.of(group("胶片相机",media,filmLens,v.apertureItem(),v.shutterItem(),meter,compensation,timer,focus,change));
+            }
+            return;
+        }
         boolean still=v.dial==Dial.PHOTO;
         Item exposure=choices("照相模式",v.manual?1:0,new String[]{"A  光圈优先","M  手动曝光"},i->{if((i==1)!=v.manual)v.adjust(MODE,1);});
         Item follow=choices("对焦",t.continuous?1:0,new String[]{"首帧锁定","持续"},i->t.continuous=i!=0);
@@ -58,38 +79,30 @@ final class CameraMenu {
         Item delay=choices(still?"拍摄模式":"自拍定时",v.drive,still?new String[]{"单张拍摄","自拍定时 2秒","自拍定时 10秒"}:new String[]{"关","2秒","10秒"},i->{v.drive=i;if(still)t.intervalPhotos=false;});
         Item slow=group("慢门合成",choices("合成方式",t.trails?1:0,new String[]{"时间平均","光轨 · 变亮"},i->t.trails=i!=0),
                 choice("减光镜",t.nd,0,17,i->i==0?"自动 ND":i==1?"无 ND":"ND "+(i-1)+" 档",i->t.nd=i),follow);
-        if(tab==0 && still) {
+        {
             Item photo=choice("文件格式（静止影像）",k.selected().ordinal(),0,Capture.supportsHdr()?Capture.Format.values().length-1:1,
                     i->Capture.Format.values()[i].label,i->k.photo=Capture.Format.values()[i]);
             Item interval=group("间隔拍摄功能",toggle("间隔拍摄",t.intervalPhotos,i->{t.intervalPhotos=i==1;v.drive=0;}),
                     choice("拍摄开始时间",t.delay,1,5999,i->i/60+"分 "+i%60+"秒",i->t.delay=i),
                     choice("拍摄间隔",t.interval,1,60,i->i+"秒",i->t.interval=i),
                     choice("拍摄次数",t.count,1,9999,i->i+"张",i->t.count=i),ae,follow);
-            Item quality=k.stock()==null?group("影像质量/记录",photo,movie,group("动态影像设置",rate(k))):
-                    group("影像质量/记录",action("胶卷直出","PNG",()->{}));
-            groups=List.of(quality,mode,group("拍摄模式",delay,interval),group("快门/静音",slow),
-                    group("拍摄显示",toggle("网格线显示",v.grid,i->v.grid=i!=0)));
-        } else if(tab==0) {
+            Item quality=group("影像质量/记录",photo,movie,group("动态影像设置",rate(k)));
+            Item grid=toggle("网格线显示",v.grid,i->v.grid=i!=0);
             int[] rates={1,2,4,8,15,24,25,30,50,60};
             Item sq=choices("拍摄模式（S&Q/延时）",t.slowQuick?0:1,new String[]{"慢和快动作","缩时摄影"},i->t.slowQuick=i==0);
             Item lapse=group("缩时摄影设置",rate(k),choice("间隔时间",t.lapseSeconds,1,60,i->i+"秒",i->t.lapseSeconds=i),
                     choice("拍摄帧数",t.lapseFrames,0,9999,i->i==0?"不限":i+"帧",i->t.lapseFrames=i),ae,follow);
             Item speed=group("慢和快设置",rate(k),choice("帧速率",Arrays.binarySearch(rates,t.captureRate),0,rates.length-1,
                     i->rates[i]+" fps",i->t.captureRate=rates[i]));
-            groups=List.of(group("影像质量/记录",movie,group("动态影像设置",rate(k)),speed,lapse),
-                    v.dial==Dial.SQ?group("照相模式",exposure,sq):mode,group("拍摄选项",delay),group("快门/静音",slow));
-        } else if(tab==1) {
             Item bulb=group("BULB定时器设置",toggle("BULB定时器",t.bulbTimer,i->t.bulbTimer=i==1),
                     choice("曝光时间",t.bulbSeconds,2,900,i->i+"秒",i->t.bulbSeconds=i));
-            if(k.stock()!=null) iso=action("ISO（胶卷固定）",Integer.toString(v.iso()),()->{});
-            groups=List.of(still?group("曝光",bulb,iso):group("曝光",iso),
+            var colorGroups=List.of(still?group("曝光",bulb,iso):group("曝光",iso),
                     group("曝光补偿",choice("曝光补偿",v.thirds,-12,12,i->String.format(java.util.Locale.ROOT,"%+.1f EV",i/3f),i->v.thirds=i)),
                     group("测光",choices("测光模式",k.meter,new String[]{"平均","中央重点","点测光","光影原生"},i->k.meter=i)),
                     group("白平衡",choice("白平衡",v.white,0,Viewfinder.TEMPS.length-1,i->Viewfinder.TEMPS[i]+"K",i->v.white=i)),
                     group("颜色/色调",choices("创意外观",v.look,Viewfinder.LOOKS,i->v.look=i)));
-        } else if(tab==2) {
             var af=v.af;
-            groups=List.of(group("AF/MF",choice("对焦模式",af.mode.ordinal(),0,Focus.Mode.values().length-1,
+            var focusGroups=List.of(group("AF/MF",choice("对焦模式",af.mode.ordinal(),0,Focus.Mode.values().length-1,
                     i->Focus.Mode.values()[i].label,i->af.select(Focus.Mode.values()[i])),
                     choice("AF跟踪灵敏度",af.sensitivity,0,4,i->Integer.toString(i+1),i->af.sensitivity=i)),
                     group("对焦区域",choice("对焦区域",af.area.ordinal(),0,Focus.Area.values().length-1,
@@ -97,14 +110,67 @@ final class CameraMenu {
                     group("被摄体识别",choice("识别目标",af.target.ordinal(),0,Focus.Target.values().length-1,
                             i->Focus.Target.values()[i].label,i->af.cycleTarget(i-af.target.ordinal()))),
                     group("峰值显示",toggle("峰值显示",af.peaking,i->af.peaking=i!=0)));
-        } else {
-            groups=List.of(group("操作自定义",action("镜头与滤镜","L",()->jump(1)),action("镜头特性","O",()->jump(2)),action("对焦辅助","J",()->jump(3))),
-                    group("器材",action("器材库","B",()->{close();v.bag();}),action("HiOre 快速拍摄","›",()->{close();v.hiore();})));
+            Item lens=action("镜头与滤镜","L",()->jump(1)), glass=action("镜头特性","O",()->jump(2)), assist=action("对焦辅助","J",()->jump(3));
+            Item bag=action("器材库","B",()->{close();v.bag();}), hiore=action("HiOre 快速拍摄","›",()->{close();v.hiore();});
+            Item layout=action("菜单样式",k.layout.title,()->{close();v.bag();v.equipment.styles();});
+            if(!alternate()) {
+                groups=switch(tab) {
+                    case 0 -> still?List.of(quality,mode,group("拍摄模式",delay,interval),group("快门/静音",slow),group("拍摄显示",grid)):
+                            List.of(group("影像质量/记录",movie,group("动态影像设置",rate(k)),speed,lapse),
+                                    v.dial==Dial.SQ?group("照相模式",exposure,sq):mode,group("拍摄选项",delay),group("快门/静音",slow));
+                    case 1 -> colorGroups;
+                    case 2 -> focusGroups;
+                    default -> List.of(group("操作自定义",layout,lens,glass,assist),group("器材",bag,hiore));
+                };
+                return;
+            }
+            Item dial=choices("拍摄类型",v.dial==Dial.SQ?(t.slowQuick?2:3):v.dial.ordinal(),
+                    new String[]{"照片","视频","慢和快动作","延时摄影"},i->{v.dial=Dial.values()[Math.min(i,2)];if(i>=2)t.slowQuick=i==2;});
+            Item shutter=v.shutterItem(),aperture=v.apertureItem(),fps=rate(k);
+            lapse=withMode(lapse,false); speed=withMode(speed,true);
+            Item system=group("设置",layout,bag,hiore,grid,lens,glass,assist);
+            Item focus=first(focusGroups,0),area=first(focusGroups,1),target=first(focusGroups,2),peak=first(focusGroups,3);
+            Item ev=first(colorGroups,1), meter=first(colorGroups,2), wb=first(colorGroups,3),look=first(colorGroups,4);
+            groups=switch(k.layout) {
+                case DJI -> List.of(
+                        group("控制中心",dial,grid,peak,bag,lens,glass,layout,hiore),
+                        group("拍摄参数",dial,still?photo:movie,still?delay.named("倒计时"):fps,interval,lapse,speed,bulb,slow),
+                        group("PRO",exposure,shutter,aperture,iso,ev,wb,look,focus,area,target,meter,assist));
+                case NIKON -> List.of(
+                        group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式")),
+                        group("视频录制菜单",movie.named("视频文件类型"),fps,wb,look.named("设定优化校准"),speed,focus,area),
+                        group("自定义设定",group("a  自动对焦",focus,area,target,focusGroups.get(0).children.get(1)),group("b  测光 / 曝光",meter,ev,exposure),
+                                group("d  拍摄 / 显示",grid,peak,bulb,slow)),system.named("设定菜单"),
+                        group("i",look.named("优化校准"),wb,still?photo.named("图像品质"):movie.named("视频格式"),still?delay.named("释放模式"):fps,meter,grid,
+                                focus,area,target,iso,ev,dial));
+                case ARRI -> List.of(
+                        group("HOME",fps.named("FPS"),shutter.named("SHUTTER"),iso.named("EI"),slow.children.get(1).named("ND"),look.named("LOOK"),wb.named("WB")),
+                        group("Recording",dial,movie,fps,photo,interval,lapse,speed),
+                        group("Monitoring",look,grid,peak,assist,focus,area,target),
+                        group("System",exposure,aperture,iso,wb,ev,meter,slow),group("User",layout,bulb,delay,bag,hiore,lens,glass));
+                default -> throw new IllegalStateException();
+            };
         }
+    }
+    private static Item first(List<Item> groups,int idx) {return groups.get(idx).children.getFirst();}
+    private Item withMode(Item group,boolean fast) {
+        var items=new java.util.ArrayList<>(group.children);
+        items.add(action("切换到此模式","›",()->{view.dial=Dial.SQ;view.timing.slowQuick=fast;close();}));
+        return group(group.name,items.toArray(Item[]::new));
     }
     private void jump(int page) {close();view.openMenu(page);}
     void show(Viewfinder v) {
-        view=v;open=true;v.menu=false;edit=null;depth=0;section=row=sub=0;rebuild();v.overlay.invalidate();
+        view=v;open=true;v.menu=false;edit=null;depth=v.kit.digital()?0:2;section=row=sub=0;rebuild();v.overlay.invalidate();
+        if (alternate()) preset.open(v,groups,false,-1);
+    }
+    void quick(Viewfinder v,int section) {
+        show(v);
+        preset.open(v,groups,true,section);
+    }
+    private void handle(PresetMenu.Result result) {
+        if(result==PresetMenu.Result.CLOSE) close();
+        if(result==PresetMenu.Result.CHANGED && open) {rebuild();preset.refresh(groups);}
+        view.overlay.invalidate();
     }
     private void close() {open=false;view.kit.save();view.overlay.invalidate();}
     private Item parent(){return groups.get(section).children.get(row);}
@@ -112,6 +178,7 @@ final class CameraMenu {
     private int index(){return depth==3?sub:row;}
     private void back() {
         if(edit!=null) edit=null;
+        else if(!view.kit.digital()) close();
         else if(depth>0) depth--;
         else close();
     }
@@ -121,7 +188,7 @@ final class CameraMenu {
         Item item=items().get(index());
         if(!item.children.isEmpty()) {depth=3;sub=0;}
         else if(item.option!=null) {edit=item; draft=item.current;}
-        else item.commit.accept(0);
+        else if(item.enabled()) item.commit.accept(0);
     }
     private void step(int d) {
         if(edit!=null) draft=Math.clamp(draft+d,edit.min,edit.max);
@@ -130,7 +197,24 @@ final class CameraMenu {
         else if(depth==2) row=Math.floorMod(row+d,items().size());
         else sub=Math.floorMod(sub+d,items().size());
     }
+    void scroll(int d) {
+        if(alternate()) handle(preset.scroll(d));
+        else { step(d);view.overlay.invalidate(); }
+    }
     void key(int key) {
+        if(alternate()) {handle(preset.key(key));return;}
+        if(!view.kit.digital() && edit==null) {
+            int stride=view.kit.body==CameraKit.Body.FILM?3:1;
+            switch(key) {
+                case GLFW_KEY_ESCAPE, GLFW_KEY_TAB, GLFW_KEY_BACKSPACE -> close();
+                case GLFW_KEY_UP -> step(-stride);
+                case GLFW_KEY_DOWN -> step(stride);
+                case GLFW_KEY_LEFT -> step(-1);
+                case GLFW_KEY_RIGHT -> step(1);
+                case GLFW_KEY_ENTER, GLFW_KEY_SPACE -> enter();
+            }
+            view.overlay.invalidate();return;
+        }
         switch(key) {
             case GLFW_KEY_ESCAPE, GLFW_KEY_LEFT, GLFW_KEY_BACKSPACE -> back();
             case GLFW_KEY_TAB -> { if(edit!=null) back(); else close(); }
@@ -145,6 +229,15 @@ final class CameraMenu {
         view.overlay.invalidate();
     }
     void click(int x,int y,boolean right) {
+        if(alternate()) {handle(preset.click(x,y,right));return;}
+        if(!view.kit.digital() && edit==null) {
+            if(right || x<0 || x>=740 || y<0 || y>=470 || y>=420) close();
+            else {
+                int i=analogHit(x,y);
+                if(i>=0) {row=i;enter();}
+            }
+            view.overlay.invalidate();return;
+        }
         int i=(y-77)/48;
         if(right || y<65 || y>413 || x<0 || x>740) back();
         else if(edit!=null) {
@@ -173,6 +266,9 @@ final class CameraMenu {
         }
     }
     void paint(Graphics2D g) {
+        if(alternate()) {preset.paint(g);return;}
+        if(!view.kit.digital()) paintAnalog(g);
+        else {
         g.setColor(DARK);g.fillRoundRect(0,0,740,470,10,10);
         label(g,"MENU   /   "+TABS[tab]+"   /   "+(depth==3?parent().name:groups.get(section).name),18,37,20,WHITE);
         label(g,view.dial.title,630,37,16,DIM);
@@ -181,6 +277,7 @@ final class CameraMenu {
         for(int i=0;i<groups.size();i++) line(g,1,i,(i+1)+"   "+groups.get(i).name,"",i==section);
         var list=items();
         for(int i=0;i<list.size();i++) line(g,2,i,list.get(i).name,list.get(i).value,i==index());
+        }
         if(edit!=null) {
             g.setColor(new Color(0,0,0,180));g.fillRect(0,60,740,348);
             g.setColor(DARK);g.fillRect(410,73,320,300);
@@ -188,11 +285,48 @@ final class CameraMenu {
             for(int i=-2;i<=2;i++) {
                 int n=draft+i,y=222+i*48;
                 if(n<edit.min || n>edit.max) continue;
-                if(i==0) {g.setColor(COLORS[tab]);g.fillRect(420,y-22,300,44);}
+                if(i==0) {g.setColor(view.kit.digital()?COLORS[tab]:new Color(163,87,37));g.fillRect(420,y-22,300,44);}
                 label(g,edit.option.apply(n),438,y+6,17,i==0?WHITE:DIM);
                 if(n==edit.current) label(g,"✓",684,y+6,18,WHITE);
             }
         }
-        label(g,edit==null?"方向键 移动     Enter 确认     Esc 返回     MENU 退出":"滚轮 调节     PgUp / PgDn  快调     Enter 确认     Esc 取消",18,445,15,DIM);
+        label(g,edit==null?"方向键 移动     Enter 确认     Esc 返回     MENU 退出":"滚轮 调节     PgUp / PgDn  快调     Enter 确认     Esc 取消",18,445,15,view.kit.body==CameraKit.Body.INSTANT?DARK:DIM);
+    }
+
+    private Rectangle analogCell(int i) {
+        return view.kit.body==CameraKit.Body.INSTANT ? new Rectangle(324,76+i*66,386,58)
+                : new Rectangle(22+i%3*234,94+i/3*106,226,98);
+    }
+    private int analogHit(int x,int y) {
+        for(int i=0;i<items().size();i++) if(analogCell(i).contains(x,y)) return i;
+        return -1;
+    }
+    private void paintAnalog(Graphics2D g) {
+        var k=view.kit;
+        boolean instant=k.body==CameraKit.Body.INSTANT;
+        Color paper=new Color(245,238,219),amber=new Color(245,178,69),ink=new Color(32,30,26);
+        g.setColor(instant?paper:ink);g.fillRoundRect(0,0,740,470,18,18);
+        label(g,instant?"拍立得    /    INSTANT":"胶片相机    /    35 mm",24,43,24,instant?ink:amber);
+        label(g,"ISO "+k.stock().iso+"      剩余 "+k.remaining()+" / "+k.stock().capacity,490,42,18,instant?ink:WHITE);
+        if(instant) {
+            g.setColor(Color.WHITE);g.fillRect(25,76,267,326);
+            g.setColor(ink);g.fillRect(42,93,233,233);
+            for(int i=0;i<5;i++) {
+                int shade=65+i*40;
+                g.setColor(k.stock()==CameraKit.Stock.BW?new Color(shade,shade,shade):new Color[]{new Color(214,77,60),new Color(242,151,54),amber,new Color(72,158,114),new Color(68,129,179)}[i]);
+                g.fillRect(42+i*46,93,47,233);
+            }
+            label(g,"65 mm    F8    ·    1 : 1",58,369,18,ink);
+        } else {
+            g.setColor(amber);for(int x=24;x<720;x+=26)g.fillRoundRect(x,63,14,10,3,3);
+        }
+        for(int i=0;i<items().size();i++) {
+            var r=analogCell(i);var item=items().get(i);
+            g.setColor(i==row?amber:instant?Color.WHITE:new Color(57,53,48));
+            g.fillRoundRect(r.x,r.y,r.width,r.height,8,8);
+            Color text=i==row||instant?ink:WHITE;
+            label(g,item.name,r.x+14,r.y+(instant?36:31),16,text);
+            label(g,item.value,r.x+(instant?192:14),r.y+(instant?36:73),instant?18:22,text);
+        }
     }
 }

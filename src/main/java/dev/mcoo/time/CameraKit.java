@@ -10,12 +10,17 @@ import java.util.Properties;
 
 /** A change of body or stock parks the partly exposed roll. Only a successful print consumes a frame. */
 final class CameraKit {
+    enum Layout {
+        SONY("索尼", "Fn"), DJI("大疆", "PRO"), NIKON("尼康", "i"), ARRI("阿莱", "HOME");
+        final String title, quick;
+        Layout(String title,String quick) {this.title=title;this.quick=quick;}
+    }
     enum Body {
-        DIGITAL("M-1", "全画幅数码", "36 × 24 mm  /  DNG · EXR · PNG"),
-        FILM("F-35", "35 mm 胶片", "36 × 24 mm  /  36 EXP · 3:2"),
-        INSTANT("I-8", "一次成像", "62 × 62 mm  /  8 EXP · 1:1");
-        final String name, label, specs;
-        Body(String name,String label,String specs) { this.name=name; this.label=label; this.specs=specs; }
+        DIGITAL("数码相机", "36 × 24 mm  /  DNG · EXR · PNG"),
+        FILM("胶片相机", "35 mm  /  36 EXP · 3:2"),
+        INSTANT("拍立得", "62 × 62 mm  /  8 张 · 1:1");
+        final String label, specs;
+        Body(String label,String specs) { this.label=label; this.specs=specs; }
     }
     enum Lens {
         FREE("Free Zoom",14,600,1.2f,0), WIDE("Wide",14,24,2.8f,5), STANDARD("Standard",24,70,2.8f,7),
@@ -38,7 +43,24 @@ final class CameraKit {
     private final Path path = FabricLoader.getInstance().getConfigDir().resolve("one_mcoo_in_time/camera.properties");
     private final int[] used = new int[Stock.values().length];
     Body body = Body.DIGITAL;
+    Layout layout=Layout.SONY;
+    boolean digital() {return body==Body.DIGITAL;}
+    String quickLabel() {return digital()?layout.quick:body==Body.FILM?"胶卷":"相纸";}
     Lens lens = Lens.FREE;
+    private Lens digitalLens=Lens.FREE,filmLens=Lens.STANDARD;
+    private final int[] meters={3,1,0};
+    void switchBody(Body next) {
+        if(body==next) return;
+        remember();
+        body=next;
+        lens=digital()?digitalLens:body==Body.FILM?filmLens:Lens.FREE;
+        meter=meters[body.ordinal()];
+    }
+    private void remember() {
+        if(digital()) digitalLens=lens;
+        if(body==Body.FILM) filmLens=lens;
+        meters[body.ordinal()]=meter;
+    }
     Stock film = Stock.NEG, instant = Stock.COLOR;
     int meter = 3;
     Capture.Format photo=Capture.Format.PNG;
@@ -75,17 +97,26 @@ final class CameraKit {
             if (a.capacity==36) film=a;
             if (b.capacity==8) instant=b;
             meter=Math.clamp(Integer.parseInt(p.getProperty("meter","3")),0,3);
+            digitalLens=Lens.valueOf(p.getProperty("digitalLens",lens.name()));
+            filmLens=Lens.valueOf(p.getProperty("filmLens",body==Body.FILM?lens.name():"STANDARD"));
+            for(Body type:Body.values()) meters[type.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty("meter."+type.name(),Integer.toString(meters[type.ordinal()]))),0,3);
+            remember();
             for(Stock s:Stock.values()) used[s.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty(s.name(),"0")),0,s.capacity);
             photo=Capture.Format.valueOf(p.getProperty("photo","PNG"));
             softness=Math.clamp(Integer.parseInt(p.getProperty("softness","1")),0,2);
             log=Boolean.parseBoolean(p.getProperty("log","false"));
             int rate=Integer.parseInt(p.getProperty("fps","30"));
             for (int value:RATES) if(rate==value) fps=rate;
+            layout=Layout.valueOf(p.getProperty("layout","SONY"));
         } catch (IOException | IllegalArgumentException e) { LoggerFactory.getLogger("OneMcooInTime").warn("Camera settings",e); }
     }
     synchronized void save() {
+        remember();
         Properties p = new Properties();
+        p.setProperty("digitalLens",digitalLens.name());p.setProperty("filmLens",filmLens.name());
+        for(Body b:Body.values()) p.setProperty("meter."+b.name(),Integer.toString(meters[b.ordinal()]));
         p.setProperty("body",body.name()); p.setProperty("lens",lens.name());
+        p.setProperty("layout",layout.name());
         p.setProperty("film",film.name()); p.setProperty("instant",instant.name());
         p.setProperty("meter",Integer.toString(meter));
         p.setProperty("photo",photo.name());

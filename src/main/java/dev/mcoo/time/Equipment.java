@@ -6,7 +6,9 @@ import static org.lwjgl.glfw.GLFW.*;
 
 /** Camera bag: the preview follows the selected kit; changes are saved on exit. */
 final class Equipment {
-    private static final String[] TABS={"机身","镜头","胶卷","测光","输出"};
+    private static final String[] TABS={"机身","镜头","胶卷","测光","输出","相纸"};
+    private static final int[] DIGITAL={0,1,3,4}, FILM={0,1,2,3}, INSTANT={0,5};
+    private int[] tabs() {return switch(kit.body){case DIGITAL -> DIGITAL; case FILM -> FILM; case INSTANT -> INSTANT;};}
     private static final String[] METERS={"平均测光","中央重点","点测光","光影原生"};
     private static final String[] DETAIL={"取整个画幅的亮度","提高画面中心权重","取对焦框附近的亮度","不做自动亮度补偿"};
     private static final Color INK=new Color(17,20,24), GOLD=new Color(255,187,65), WHITE=new Color(244,246,248), DIM=new Color(165,176,188);
@@ -14,12 +16,16 @@ final class Equipment {
     boolean open;
     private int tab;
     private int row;
+    private int dropdown=-1;
+    void show(int page) {open=true;tab=page;dropdown=-1;}
+    void styles() {show(0);dropdown=kit.layout.ordinal();}
     private int count() {
         return switch(tab) {
             case 0 -> Body.values().length;
-            case 1 -> kit.body==Body.INSTANT?0:Lens.values().length;
-            case 2 -> kit.stock()==null?0:kit.body==Body.FILM?4:2;
+            case 1 -> Lens.values().length;
+            case 2 -> 4;
             case 4 -> 5;
+            case 5 -> 2;
             default -> METERS.length;
         };
     }
@@ -27,24 +33,39 @@ final class Equipment {
         return switch(tab) {
             case 0 -> kit.body.ordinal();
             case 1 -> kit.lens.ordinal();
-            case 2 -> kit.stock()==null?-1:kit.stock().ordinal()-(kit.body==Body.INSTANT?4:0);
+            case 2 -> kit.film.ordinal();
             case 4 -> row;
+            case 5 -> kit.instant.ordinal()-4;
             default -> kit.meter;
         };
     }
     int hit(int x,int y) {
-        if(x>=16 && x<16+TABS.length*102 && y>=52 && y<91) return 10+(x-16)/102;
+        if(dropdown>=0) return x>=508 && x<720 && y>=92 && y<252 ? 30+(y-92)/40 : 22;
+        if(kit.digital() && x>=508 && x<720 && y>=52 && y<91) return 22;
+        if(x>=16 && x<16+tabs().length*102 && y>=52 && y<91) return 10+tabs()[(x-16)/102];
         if(x>=390 && x<720 && y>=105 && y<105+count()*49) return (y-105)/49;
         if(x>=523 && x<720 && y>=417 && y<459) return 20;
-        if(tab==2 && kit.remaining()==0 && x>=390 && x<516 && y>=417 && y<459) return 21;
+        if((tab==2||tab==5) && kit.remaining()==0 && x>=390 && x<516 && y>=417 && y<459) return 21;
         return -1;
     }
     void key(Viewfinder v,int key) {
+        if(dropdown>=0) {
+            switch(key) {
+                case GLFW_KEY_UP,GLFW_KEY_DOWN -> dropdown=Math.floorMod(dropdown+(key==GLFW_KEY_UP?-1:1),Layout.values().length);
+                case GLFW_KEY_ENTER,GLFW_KEY_SPACE -> choose(v,30+dropdown);
+                case GLFW_KEY_ESCAPE,GLFW_KEY_B -> dropdown=-1;
+            }
+            v.overlay.invalidate();return;
+        }
         switch(key) {
             case GLFW_KEY_ESCAPE, GLFW_KEY_B -> choose(v,20);
             case GLFW_KEY_ENTER -> choose(v,tab==4?row:20);
-            case GLFW_KEY_LEFT -> choose(v,10+Math.floorMod(tab-1,TABS.length));
-            case GLFW_KEY_RIGHT, GLFW_KEY_TAB -> choose(v,10+(tab+1)%TABS.length);
+            case GLFW_KEY_LEFT,GLFW_KEY_RIGHT,GLFW_KEY_TAB -> {
+                int[] pages=tabs();
+                int idx=java.util.Arrays.binarySearch(pages,tab);
+                choose(v,10+pages[Math.floorMod(idx+(key==GLFW_KEY_LEFT?-1:1),pages.length)]);
+            }
+            case GLFW_KEY_U -> {if(kit.digital()) choose(v,22);}
             case GLFW_KEY_UP, GLFW_KEY_DOWN -> {
                 if (tab==4) { row=Math.floorMod(row+(key==GLFW_KEY_UP?-1:1),count()); v.overlay.invalidate(); }
                 else if (count()>0) choose(v,Math.floorMod(current()+(key==GLFW_KEY_UP?-1:1),count()));
@@ -54,16 +75,16 @@ final class Equipment {
     }
     void choose(Viewfinder v,int hit) {
         if(hit==20) { open=false; kit.save(); }
-        if(hit==21 && tab==2 && kit.remaining()==0) kit.reload();
-        if(hit>=10 && hit<10+TABS.length) tab=hit-10;
+        if(hit==21 && (tab==2 || tab==5) && kit.remaining()==0) kit.reload();
+        if(kit.digital() && hit==22) dropdown=dropdown<0?kit.layout.ordinal():-1;
+        if(kit.digital() && hit>=30 && hit<30+Layout.values().length) {kit.layout=Layout.values()[hit-30];dropdown=-1;kit.save();}
+        if(hit>=10 && java.util.Arrays.binarySearch(tabs(),hit-10)>=0) tab=hit-10;
         if(hit>=0 && hit<count()) {
             switch(tab) {
-                case 0 -> { kit.body=Body.values()[hit]; if(kit.stock()!=null) v.dial=CameraMenu.Dial.PHOTO; v.fitLens(); }
+                case 0 -> v.changeBody(Body.values()[hit]);
                 case 1 -> { kit.lens=Lens.values()[hit]; v.fitLens(); }
-                case 2 -> {
-                    if (kit.body==Body.FILM) kit.film=Stock.values()[hit];
-                    else kit.instant=Stock.values()[hit+4];
-                }
+                case 2 -> kit.film=Stock.values()[hit];
+                case 5 -> kit.instant=Stock.values()[hit+4];
                 case 3 -> kit.meter=hit;
                 case 4 -> {
                     row=hit;
@@ -89,19 +110,19 @@ final class Equipment {
         g.setColor(new Color(13,16,20,248));g.fillRoundRect(0,0,740,470,16,16);
         label(g,"ONE MCOO   /   器材库",22,33,19,WHITE);
         label(g,"CAMERA BAG",601,32,15,DIM);
-        for(int i=0;i<TABS.length;i++) {
-            g.setColor(i==tab?GOLD:hover==10+i?Color.GRAY:INK);
+        for(int i=0;i<tabs().length;i++) {
+            int page=tabs()[i];
+            g.setColor(page==tab?GOLD:hover==10+page?Color.GRAY:INK);
             g.fillRoundRect(16+i*102,52,98,38,5,5);
-            label(g,TABS[i],46+i*102,78,17,i==tab?INK:WHITE);
+            label(g,TABS[page],46+i*102,78,17,page==tab?INK:WHITE);
         }
         g.setPaint(new GradientPaint(0,105,new Color(64,71,79),0,345,INK));
         g.fillRoundRect(18,105,356,235,9,9);
         camera(g);
-        label(g,kit.body.name+"    "+kit.body.label,26,366,20,WHITE);
+        label(g,kit.body.label,26,366,20,WHITE);
         label(g,kit.body.specs,26,390,14,DIM);
         label(g,kit.body==Body.INSTANT?"固定镜头   65mm  F8":kit.lens.name+"    "+kit.lens.label(),26,418,15,WHITE);
         label(g,kit.stock()==null?kit.meterName():kit.stock().name+"    ISO "+kit.stock().iso+"    剩余 "+kit.remaining()+" 张",26,446,15,GOLD);
-        if(count()==0) label(g,tab==2?"数码机身使用存储卡，无需胶卷":"一次成像机身使用固定镜头",404,152,16,DIM);
         for(int i=0;i<count();i++) {
             int y=105+i*49;
             boolean active=i==current();
@@ -109,10 +130,10 @@ final class Equipment {
             g.fillRoundRect(390,y,330,45,6,6);
             String title,sub;
             if(tab==0) {
-                var b=Body.values()[i]; title=b.name+"   "+b.label;sub=b.specs;
+                var b=Body.values()[i]; title=b.label;sub=b.specs;
             } else if(tab==1) {
                 var l=Lens.values()[i];title=l.name+"   "+l.label();sub=l.blades==0?"自定义光圈":l.blades+" 片光圈叶片";
-            } else if(tab==2) {
+            } else if(tab==2 || tab==5) {
                 var s=Stock.values()[i+(kit.body==Body.FILM?0:4)];title=s.name;sub="ISO "+s.iso+"    "+kit.left(s)+" / "+s.capacity+" EXP";
             } else if(tab==4) {
                 title=switch(i) {
@@ -133,9 +154,19 @@ final class Equipment {
             label(g,title,405,y+19,16,active?INK:WHITE);label(g,sub,405,y+37,12,active?INK:DIM);
             if(active) label(g,"✓",687,y+29,18,INK);
         }
-        if(tab==2 && kit.remaining()==0) label(g,"R   装新卷",395,444,17,GOLD);
+        if((tab==2 || tab==5) && kit.remaining()==0) label(g,tab==2?"R   装新卷":"R   换相纸",395,444,17,GOLD);
         g.setColor(WHITE);g.fillRoundRect(523,417,197,42,6,6);
         label(g,"完成   /   返回取景",549,444,17,INK);
+        if(kit.digital()) {
+            g.setColor(hover==22?new Color(70,75,80):new Color(43,48,55));g.fillRoundRect(508,52,212,38,6,6);
+            label(g,"菜单样式",523,77,15,DIM);label(g,kit.layout.title,621,78,17,WHITE);label(g,dropdown<0?"▾":"▴",689,78,18,GOLD);
+            if(dropdown>=0) for(var style:Layout.values()) {
+                int i=style.ordinal(),y=92+i*40;
+                g.setColor((hover>=30?hover-30:dropdown)==i?new Color(74,80,90):new Color(26,30,36));g.fillRect(508,y,212,40);
+                label(g,style.title,526,y+26,17,WHITE);
+                if(style==kit.layout) label(g,"✓",686,y+26,17,GOLD);
+            }
+        }
     }
     private void camera(Graphics2D g) {
         boolean instant=kit.body==Body.INSTANT, silver=kit.body==Body.FILM;

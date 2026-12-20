@@ -21,7 +21,7 @@
 
 ## 固定拍摄流程
 
-1. 1280×720，Iris 1.11.2，Complementary Unbound r5.10.1 + Euphoria 1.11.6，Clair 3.2.x。M-1、自由变焦、光影原生、标准风格、DNG+EXR+PNG。保持色温 5600 K、曝光补偿 0、同一资源包。
+1. 1280×720，Iris 1.11.2，Complementary Unbound r5.10.1 + Euphoria 1.11.6，Clair 3.2.x。数码相机、自由变焦、光影原生、标准风格、DNG+EXR+PNG。保持色温 5600 K、曝光补偿 0、同一资源包。
 2. 按上表顺序各拍一组。彩灯采用 50 mm、F1.2、手动 3 m、奶油、焦外光斑 80%，其余场景 18 mm、F4、AF-C 中心、柔化。每次按快门等写入完成。
 3. 可选：回到彩灯机位，沿用第一组设置，焦外光斑 80%。依次拍猫眼 100% / 轴向色差 70% / 球面像差 -5 / 黑柔 1/4；手动 15 m 且前景扩散 0%；前景扩散 100%；手动 3 m 且桶形 7、呼吸 100%、白柔 1/2。第二、三张只改变前景扩散。
 4. 用 `python tools/check_lab.py run/screenshots/OneMcooInTime 第一张文件名不带扩展名 run/lab-results` 生成联系表并核对 DNG 和 EXR。需要 numpy、opencv-python（支持 EXR）、tifffile、Pillow。联系表只适用于连续的 8 或 12 组测试照片。原片按 DNG 的 BaselineExposure 还原后，应与 EXR 相差不超过半个量化单位。
@@ -43,7 +43,7 @@
 
 ## Clair 3.3.0 / v2 对照流程
 
-1. 运行 `/function omit_lab:runway`，在 M-1 装自由变焦，28 mm、5 片、手动 20 m、光影原生、A 档。选择「DNG + EXR + PNG」。
+1. 运行 `/function omit_lab:runway`，在数码相机装自由变焦，28 mm、5 片、手动 20 m、光影原生、A 档。选择「DNG + EXR + PNG」。
 2. 比较 F1.2 和 F16，检查蓝色跑道灯和远端绿色灯的衍射。收到 F16 时应比全开时明显，五叶镜头产生十道芒。只比较画面中满足 Clair 点灯尺寸与亮度条件的灯。
 3. 回到 F1.2，按 O 装四线星光镜，再换 1 档黑柔。前者产生十字光，后者扩大光晕、降低星芒反差。检查同帧 EXR 和直出，确认没有同时出现十道与四道芒。
 4. 不改 Clair 配置，切到 `/function omit_lab:lantern`，50 mm、F1.2、手动 3 m、奶油，检查近处花盆边缘、远灯散景和同帧高光。以同样设置录制 S-Log3，套用配套 Neutral 观察镜头运动时的变化。
