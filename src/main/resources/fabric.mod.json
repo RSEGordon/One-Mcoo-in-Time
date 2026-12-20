@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "id": "one_mcoo_in_time",
   "name": "One Mcoo in Time",
+  "icon": "assets/one_mcoo_in_time/icon.png",
   "version": "${version}",
   "authors": ["RSEGordon"],
   "environment": "client",
