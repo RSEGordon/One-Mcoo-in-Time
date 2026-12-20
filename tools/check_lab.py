@@ -28,7 +28,9 @@ def validate(png):
         rgb = tif.pages[0].pages[0].asarray()
         if rgb.shape != exr.shape:
             raise ValueError(f'{png}: inconsistent dimensions')
-        error = np.abs(rgb * step - exr[:, :, ::-1]).max()
+        # Bound working memory when checking a 33 MP tiled exposure.
+        error = max(np.abs(rgb[y:y+128] * step - exr[y:y+128, :, ::-1]).max()
+                    for y in range(0, len(rgb), 128))
         if error > step * .501:
             raise ValueError(f'{png}: DNG/EXR mismatch {error/step} LSB')
     print(f'{png.stem}  {exr.shape[1]}x{exr.shape[0]}  peak={exr.max():.4f}  error={error/step:.4f} LSB')

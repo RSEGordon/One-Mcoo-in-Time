@@ -11,7 +11,8 @@ import javax.imageio.ImageIO;
 record Shot(LocalDateTime time,int mm,float aperture,double seconds,int iso,int thirds,int kelvin,boolean awb,String lens) {
     static Shot from(Viewfinder v,LocalDateTime time,TimedDrive.Run job) {
         double seconds=v.shutter()>0?1/v.shutter():job==null?0:(job.previous-job.opened)*1e-9;
-        return new Shot(time,v.mm(),v.aperture(),seconds,v.iso(),v.thirds,v.kelvin(),v.awb(),
+        int bias=job!=null && job.stack==TimedDrive.Stack.EXPOSURE?3*job.offsetEV():0;
+        return new Shot(time,v.mm(),v.aperture(),seconds,v.iso(),v.thirds+bias,v.kelvin(),v.awb(),
                 v.kit.body==CameraKit.Body.INSTANT?"Fixed 65mm":v.kit.lens.name);
     }
     String caption() {

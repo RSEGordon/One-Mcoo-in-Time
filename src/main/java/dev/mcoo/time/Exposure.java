@@ -5,10 +5,12 @@ final class Exposure {
     enum Mode { A, M, S, P, AUTO }
     static final String[] NAMES={"A  光圈优先","M  手动曝光","S  快门优先","P  程序自动","AUTO  全自动"};
     static final int[] MINIMUM={0,15,30,60,125,250,500,1000,2000,4000};
-    static final int[] ISOS={100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800};
+    static final int[] ISOS={50,64,80,100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,16000,20000,25600,32000,40000,51200,64000,80000,102400,128000,160000,204800};
+    static final int BASE=3, AUTO_MAX=21;
+    static String isoName(int i) {int n=ISOS[i];return (n<100?"L ":n>51200?"H ":"ISO ")+n;}
     static final int[] ZEBRA={0,70,75,80,85,90,95,100};
     Mode mode=Mode.A;
-    int minIso, maxIso=18, minSpeed, zebra;
+    int minIso=BASE, maxIso=AUTO_MAX, minSpeed, zebra;
     float zebraLevel() {return ZEBRA[zebra]/100f;}
     boolean autoIso, locked;
     int signal;
@@ -32,7 +34,7 @@ final class Exposure {
         return stops.length-1;
     }
     private int nearestIso(double iso) {
-        for(int i=minIso+1;i<=maxIso;i++) if(iso*iso<ISOS[i-1]*ISOS[i]) return ISOS[i-1];
+        for(int i=minIso+1;i<=maxIso;i++) if(iso*iso<(double)ISOS[i-1]*ISOS[i]) return ISOS[i-1];
         return ISOS[maxIso];
     }
     Reading solve(float[] stops,double[] speeds,int first,int stop,int speed,int mm,int fixedIso,float target) {

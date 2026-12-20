@@ -136,12 +136,18 @@ public final class Capture {
 
     static String recordingLabel() { return recorder == null || recorder.lapse ? null : recorder.label(); }
     static TimedDrive.Run drive() { return run; }
+    static TileFrame tiles() {return run==null?null:run.tiles;}
+    public static org.joml.Matrix4f projection(org.joml.Matrix4f original) {
+        return tiles()==null?original:tiles().projection(original);
+    }
     public static int renderSize(int width,int height,boolean horizontal) {
         int original=horizontal?width:height;
         if(run==null || run.edge==0 || width<=0 || height<=0) return original;
+        if(run.tiles!=null)return horizontal?run.tiles.renderW():run.tiles.renderH();
         return Math.max(2,2*(int)Math.round(original*.5*run.edge/Math.max(width,height)));
     }
     static boolean stacking() { return run!=null && pending && run.stacking(); }
+    static boolean stillSample() {return pending && !movieFrame;}
 
     static boolean startDrive(Viewfinder view,boolean lapse) {
         if(run!=null || recorder!=null || pending || writing() || LogRecorder.finishing) {
@@ -150,6 +156,18 @@ public final class Capture {
         if(!IrisApi.getInstance().isShaderPackInUse()) { status="请先开启 Iris 光影"; return false; }
         var kit=CameraKit.INSTANCE;
         var job=new TimedDrive.Run(view,lapse,System.nanoTime());
+        if(job.stack!=TimedDrive.Stack.OFF) {
+            if(job.tiles!=null || job.duration!=0 || view.playing!=0) {status="包围与合成需要固定机位、普通快门和 4K 以内分辨率";return false;}
+            if(job.stack.focus() && job.lockedPlane<=0) {status="请先对焦确定中心距离";return false;}
+        }
+        if(job.tiles!=null) {
+            long pixels=(long)job.tiles.width*job.tiles.height;
+            if(pixels>34_000_000L) {status="8K 请使用 16:9 或更宽的窗口";return false;}
+            if(job.duration!=0 || view.playing!=0) {status="8K 需要固定机位和快于 1/60 秒的快门";return false;}
+            long needed=pixels*(job.output.hdr?28:12)+(384L<<20);
+            var rt=Runtime.getRuntime();
+            if(rt.maxMemory()-rt.totalMemory()+rt.freeMemory()<needed) {status="8K 可用堆内存不足";return false;}
+        }
         if(job.mode!=TimedDrive.Mode.LONG && (job.bulb || job.duration>=job.interval)) {
             status="间隔必须长于快门，且不能使用 B 门";return false;
         }
@@ -168,10 +186,11 @@ public final class Capture {
         if(saveBulb && run.mode==TimedDrive.Mode.BURST && (run.completed==0 || pending)) {run.released=true;return;}
         var job=run;
         run=null;
+        if(job.tiles!=null)job.tiles.close();
         cancelPending();
         if(job.video()) {
             recorder.stop(); recorder=null;
-        } else if(!writing()) status=job.completed==0?"拍摄已取消":job.mode.label+"结束 · "+job.completed+" 张";
+        } else if(!writing()) status=job.tiles!=null || job.completed==0?"拍摄已取消":job.mode.label+"结束 · "+job.completed+" 张";
     }
 
     static void beginFrame() {
@@ -185,8 +204,9 @@ public final class Capture {
             stopDrive(false);status="光影已切换，定时拍摄结束";return;
         }
         var target=Minecraft.getInstance().gameRenderer.mainRenderTarget();
+        if(run.tiles!=null)run.tiles.drain(run.warmup==0);
         if(run.warmup>0) {run.warmup--;return;}
-        if(run.edge!=0 && Math.max(target.width,target.height)!=run.edge) {
+        if(run.tiles!=null ? target.width!=run.tiles.renderW() || target.height!=run.tiles.renderH() : run.edge!=0 && Math.max(target.width,target.height)!=run.edge) {
             stopDrive(false);status="无法切换静帧分辨率";return;
         }
         if(run.width==0) {run.width=target.width;run.height=target.height;}
@@ -374,7 +394,7 @@ public final class Capture {
         try {
             if (view == null) throw new IllegalStateException("Camera removed before exposure");
             if (layered) {
-                if(!stacking()) hdr=new float[w*h*3];
+                if(!stacking() && tiles()==null) hdr=new float[w*h*3];
                 lightAdded=view.layers.combined!=0;
             }
             view.pass.expose(view,targets,hdr,w,h,afterBeams,movieFrame);
@@ -395,7 +415,7 @@ public final class Capture {
                 afterBeams=0;
                 return;
             }
-            LOG.info("Long exposure: {} samples, {}",run.samples,run.trails?"lighten":"mean");
+            LOG.info("Capture: {} samples, {}",run.samples,run.stack!=TimedDrive.Stack.OFF?run.stack.title:run.trails?"lighten":"mean");
         }
         var job=run;
         try { finishFrame(); }
@@ -412,13 +432,13 @@ public final class Capture {
 
     static float[] stackOutput(int width,int height) {
         if(!format.hdr) return null;
-        if(hdr==null) hdr=new float[width*height*3];
+        if(hdr==null && tiles()==null) hdr=new float[width*height*3];
         return hdr;
     }
 
     private static void finishFrame() {
         pending = false;
-        if (format.hdr && hdr == null) { if(run!=null) stopDrive(false); cancelPending(); status = "未找到 composite5 输入，已取消"; return; }
+        if (format.hdr && hdr == null && (tiles()==null || baseTexture==0)) { if(run!=null) stopDrive(false); cancelPending(); status = "未找到 composite5 输入，已取消"; return; }
         if (movieFrame && recorder.log) {
             try {
                 recorder.submit(w, h, hdr);
@@ -462,6 +482,9 @@ public final class Capture {
                 hdr = new float[w * h * 3];
                 glGetTexImage(GL_TEXTURE_2D, 0, GL_RGB, GL_FLOAT, hdr);
             } else {
+                if(tiles()!=null) {
+                    tiles().readPrint();save(width,height,null,w,h,null,lightAdded);return;
+                }
                 int[] pixels = new int[width * height];
                 glGetTexImage(GL_TEXTURE_2D, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
                 if (movieFrame) {
@@ -476,6 +499,13 @@ public final class Capture {
     }
 
     private static void save(int width, int height, int[] pixels, int exrW, int exrH, float[] data, boolean clair) {
+        var tiles=tiles();
+        if(tiles!=null) {
+            if(!tiles.submit())return;
+            writeFrame(tiles.width,tiles.height,tiles.print,tiles.width,tiles.height,tiles.raw,clair);
+        } else writeFrame(width,height,pixels,exrW,exrH,data,clair);
+    }
+    private static void writeFrame(int width, int height, int[] pixels, int exrW, int exrH, float[] data, boolean clair) {
         var root = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots/OneMcooInTime");
         var job=run;
         boolean series=job!=null && job.folder!=null;

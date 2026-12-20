@@ -16,7 +16,7 @@ final class CameraKit {
         Layout(String title,String quick) {this.title=title;this.quick=quick;}
     }
     enum Body {
-        DIGITAL("数码相机", "36 × 24 mm  /  DNG · EXR · PNG"),
+        DIGITAL("数码相机", "36 × 24 mm  /  33 MP · 8K"),
         FILM("胶片相机", "35 mm  /  36 EXP · 3:2"),
         INSTANT("拍立得", "62 × 62 mm  /  8 张 · 1:1");
         final String label, specs;

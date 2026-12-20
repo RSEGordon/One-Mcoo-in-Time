@@ -74,11 +74,11 @@ final class CameraMenu {
         Item exposure=choices("照相模式",a.mode.ordinal(),Exposure.NAMES,i->v.mode(Exposure.Mode.values()[i]));
         Item follow=choices("对焦",t.continuous?1:0,new String[]{"首帧锁定","持续"},i->t.continuous=i!=0);
         Item ae=choices("AE跟踪灵敏度",t.ae,new String[]{"锁定","低","中","高"},i->t.ae=i);
-        Item iso=choice("ISO",a.autoIso?0:v.sensitivity+1,0,Exposure.ISOS.length,i->i==0?"ISO AUTO":"ISO "+Exposure.ISOS[i-1],i->{a.autoIso=i==0;if(i>0)v.sensitivity=i-1;});
+        Item iso=choice("ISO",a.autoIso?0:v.sensitivity+1,0,Exposure.ISOS.length,i->i==0?"ISO AUTO":Exposure.isoName(i-1),i->{a.autoIso=i==0;if(i>0)v.sensitivity=i-1;});
         Item signal=choices("测光信号",a.signal,new String[]{"显示亮度","场景线性","高光优先"},i->{a.signal=i;if(k.meter==3)k.meter=0;});
         Item auto=group("ISO AUTO 设置",
-                choice("最低 ISO",a.minIso,0,a.maxIso,i->"ISO "+Exposure.ISOS[i],i->a.minIso=i),
-                choice("最高 ISO",a.maxIso,a.minIso,Exposure.ISOS.length-1,i->"ISO "+Exposure.ISOS[i],i->a.maxIso=i),
+                choice("最低 ISO",a.minIso,0,a.maxIso,Exposure::isoName,i->a.minIso=i),
+                choice("最高 ISO",a.maxIso,a.minIso,Exposure.ISOS.length-1,Exposure::isoName,i->a.maxIso=i),
                 choice("最小快门速度",a.minSpeed,0,Exposure.MINIMUM.length-1,i->i==0?"自动（焦距）":"1/"+Exposure.MINIMUM[i],i->a.minSpeed=i));
         Item zebra=choice("斑马线显示",a.zebra,0,Exposure.ZEBRA.length-1,i->i==0?"关":Exposure.ZEBRA[i]+"%",i->a.zebra=i);
         Item movie=choices("文件格式（动态影像）",k.log?1:0,new String[]{"H.264 MP4","S-Log3 MOV"},i->k.log=i==1);
@@ -90,14 +90,21 @@ final class CameraMenu {
         {
             Item photo=choice("文件格式（静止影像）",k.selected().ordinal(),0,Capture.supportsHdr()?Capture.Format.values().length-1:1,
                     i->Capture.Format.values()[i].label,i->k.photo=Capture.Format.values()[i]);
-            Item interval=group("间隔拍摄功能",toggle("间隔拍摄",t.intervalPhotos,i->{t.intervalPhotos=i==1;v.drive=t.burst=0;}),
+            Item interval=group("间隔拍摄功能",toggle("间隔拍摄",t.intervalPhotos,i->{t.intervalPhotos=i==1;v.drive=t.burst=0;if(i==1)t.stack=TimedDrive.Stack.OFF;}),
                     choice("拍摄开始时间",t.delay,1,5999,i->i/60+"分 "+i%60+"秒",i->t.delay=i),
                     choice("拍摄间隔",t.interval,1,60,i->i+"秒",i->t.interval=i),
                     choice("拍摄次数",t.count,1,9999,i->i+"张",i->t.count=i),ae,follow);
             Item frame=group("静帧设置",
-                    choices("渲染长边",t.size,new String[]{"窗口原生","1920 px","2560 px","3840 px","3840 → 1920"},i->t.size=i),
+                    choices("渲染长边",t.size,new String[]{"窗口原生","1920 px","2560 px","3840 px","3840 → 1920","8K 分块","8K → 4K"},i->t.size=i),
                     choices("纵横比",t.aspect,new String[]{"原生","3:2","4:3","1:1","16:9","2.39:1"},i->t.aspect=i),
-                    choices("多帧降噪",t.noise,new String[]{"关","4 帧","8 帧","16 帧"},i->t.noise=i));
+                    choices("多帧降噪",t.noise,new String[]{"关","4 帧","8 帧","16 帧"},i->{t.noise=i;if(i!=0)t.stack=TimedDrive.Stack.OFF;}),
+                    choice("包围与合成",t.stack.ordinal(),0,TimedDrive.Stack.values().length-1,i->TimedDrive.Stack.values()[i].title,i->{
+                        t.stack=TimedDrive.Stack.values()[i];
+                        if(i!=0){t.noise=t.burst=0;t.intervalPhotos=false;}
+                    }),
+                    choice("曝光间隔",t.step,1,3,i->"±"+i+" EV",i->t.step=i),
+                    choice("焦点张数",t.planes,3,15,i->i+" 张",i->t.planes=i),
+                    choice("焦点范围",t.span,1,4,i->"距离 ÷"+(1<<i)+" 至 ×"+(1<<i),i->t.span=i));
             Item quality=group("影像质量/记录",photo,frame,movie,group("动态影像设置",rate(k)));
             Item grid=toggle("网格线显示",v.grid,i->v.grid=i!=0);
             int[] rates={1,2,4,8,15,24,25,30,50,60};
