@@ -37,6 +37,7 @@ public final class Capture {
     private static boolean lightAdded;
     private static int afterBeams;
     private static LogRecorder recorder;
+    private static TimedDrive.Run run;
     private static boolean movieFrame;
     private static long lastMovieFrame;
     private enum Layer { BASE, LIGHT, PNG }
@@ -67,6 +68,7 @@ public final class Capture {
     }
 
     static void closeCamera() {
+        if(run!=null) stopDrive(false);
         if (recorder != null) toggleRecording();
         cancelPending();
         if (disconnect != null) disconnect.run();
@@ -125,9 +127,65 @@ public final class Capture {
     // Only our own replay allocation is reused. Its contents are valid for a single frame.
     public static void releaseBase() { baseTexture=0; }
 
-    static String recordingLabel() { return recorder == null ? null : recorder.label(); }
+    static String recordingLabel() { return recorder == null || recorder.lapse ? null : recorder.label(); }
+    static TimedDrive.Run drive() { return run; }
+    static boolean stacking() { return run!=null && pending && run.stacking(); }
+
+    static boolean startDrive(Viewfinder view,boolean lapse) {
+        if(run!=null || recorder!=null || pending || writing || LogRecorder.finishing) {
+            status="相机忙，请稍后再试"; return false;
+        }
+        if(!IrisApi.getInstance().isShaderPackInUse()) { status="请先开启 Iris 光影"; return false; }
+        var kit=CameraKit.INSTANCE;
+        var job=new TimedDrive.Run(view,lapse,System.nanoTime());
+        if(job.mode!=TimedDrive.Mode.LONG && (job.bulb || job.duration>=job.interval)) {
+            status="间隔必须长于快门，且不能使用 B 门";return false;
+        }
+        if(job.video() && kit.stock()!=null) { status="延时视频需要数码机身"; return false; }
+        if(job.output.hdr && !supportsHdr()) { status="当前光影不支持 HDR"; return false; }
+        if(kit.remaining()==0) { status="胶卷已用完，请换卷"; return false; }
+        if(job.video()) recorder=new LogRecorder(kit.log,kit.fps,true);
+        run=job;
+        status="正在定时拍摄…";
+        return true;
+    }
+
+    static void stopDrive(boolean saveBulb) {
+        if(run==null) return;
+        if(saveBulb && run.bulb) { run.endBulb=true; return; }
+        var job=run;
+        run=null;
+        cancelPending();
+        if(job.video()) {
+            recorder.stop(); recorder=null;
+        } else if(!writing) status=job.completed==0?"拍摄已取消":"间隔拍摄结束 · "+job.completed+" 张";
+    }
+
+    static void beginFrame() {
+        if(run==null) return;
+        long now=System.nanoTime();
+        run.lastFrame=now;
+        if(run.writeFailed || run.video() && recorder.stopped()) {
+            String reason=status; stopDrive(false); status=reason; return;
+        }
+        if(!IrisApi.getInstance().isShaderPackInUse() || run.output.hdr && !supportsHdr()) {
+            stopDrive(false);status="光影已切换，定时拍摄结束";return;
+        }
+        var target=Minecraft.getInstance().gameRenderer.mainRenderTarget();
+        if(run.width==0) {run.width=target.width;run.height=target.height;}
+        if(run.width!=target.width || run.height!=target.height) {
+            stopDrive(false);status="分辨率改变，定时拍摄结束";return;
+        }
+        if(writing || pending || now<run.next || run.video()&&!recorder.ready()) return;
+        if(CameraKit.INSTANCE.remaining()==0) {stopDrive(false);status="胶卷已用完";return;}
+        format=run.output;
+        movieFrame=run.video();
+        pending=true;
+        deadline=now+5_000_000_000L;
+    }
 
     static void toggleRecording() {
+        if(run!=null) {stopDrive(true);return;}
         if (recorder != null) {
             recorder.stop();
             recorder = null;
@@ -136,13 +194,14 @@ public final class Capture {
         else if (!IrisApi.getInstance().isShaderPackInUse()) status = "请先开启 Iris 光影";
         else if (CameraKit.INSTANCE.log && !supportsHdr()) status = "当前光影暂无 S-Log3 配置";
         else if (!pending && !writing && !LogRecorder.finishing) {
-            recorder = new LogRecorder(CameraKit.INSTANCE.log,CameraKit.INSTANCE.fps);
+            recorder = new LogRecorder(CameraKit.INSTANCE.log,CameraKit.INSTANCE.fps,false);
             lastMovieFrame = System.nanoTime();
             status = (recorder.log?"S-Log3 / ":"MP4 / ")+recorder.fps+" fps";
         }
     }
 
     static boolean request(Format requested) {
+        if(run!=null) {status="定时拍摄中";return false;}
         if (recorder != null || LogRecorder.finishing) { status = "请先完成录制"; return false; }
         if (pending || writing) return false;
         if (CameraKit.INSTANCE.remaining()==0) { status="胶卷已用完，请按 B 换卷"; return false; }
@@ -167,6 +226,10 @@ public final class Capture {
     }
 
     static void expire() {
+        if(run!=null) {
+            if(System.nanoTime()-run.lastFrame>5_000_000_000L) {stopDrive(false);status="未收到画面，定时拍摄结束";}
+            return;
+        }
         if (recorder != null && (recorder.stopped() || !IrisApi.getInstance().isShaderPackInUse() || (recorder.log && !supportsHdr()))) toggleRecording();
         if (recorder != null && System.nanoTime() - lastMovieFrame > 5_000_000_000L) {
             toggleRecording();
@@ -212,7 +275,7 @@ public final class Capture {
     }
 
     public static void beforeToneMap(int mode, int count, int type, long offset) {
-        if (recorder != null && recorder.log && !pending && recorder.ready() && supportsHdr()) {
+        if (run==null && recorder != null && recorder.log && !pending && recorder.ready() && supportsHdr()) {
             movieFrame = pending = true;
             format = Format.EXR;
             deadline = System.nanoTime() + 5_000_000_000L;
@@ -281,11 +344,15 @@ public final class Capture {
     }
 
     public static void expose(Viewfinder view, RenderTargets targets) {
-        if (!pending || !format.hdr || (hdr==null && baseTexture==0)) return;
+        if (!pending || !format.hdr) return;
+        if(hdr==null && baseTexture==0) {
+            if(stacking()) {stopDrive(false);status="未收到 HDR 底图，长曝光已停止";}
+            return;
+        }
         try {
             if (view == null) throw new IllegalStateException("Camera removed before exposure");
             if (layered) {
-                hdr=new float[w*h*3];
+                if(!stacking()) hdr=new float[w*h*3];
                 lightAdded=view.layers.combined!=0;
             }
             view.pass.expose(view,targets,hdr,w,h,afterBeams,movieFrame);
@@ -293,13 +360,43 @@ public final class Capture {
     }
 
     public static void finish() {
-        if (recorder!=null && !recorder.log && !pending && recorder.ready()) {
+        if (run==null && recorder!=null && !recorder.log && !pending && recorder.ready()) {
             pending=movieFrame=true;
             format=Format.PNG;
         }
         if (!pending) return;
+        if(stacking()) {
+            if(!run.ready) {
+                if(run.samples==0) {stopDrive(false);status="未能开始长曝光";return;}
+                hdr=null; lightAdded=false;
+                if(afterBeams!=0) glDeleteTextures(afterBeams);
+                afterBeams=0;
+                return;
+            }
+            LOG.info("Long exposure: {} samples, {}",run.samples,run.trails?"lighten":"mean");
+        }
+        var job=run;
+        try { finishFrame(); }
+        finally {
+            if(job!=null && job==run) {
+                job.complete(System.nanoTime());
+                if(job.done()) {
+                    run=null;
+                    if(job.video()) {recorder.stop();recorder=null;}
+                }
+            }
+        }
+    }
+
+    static float[] stackOutput(int width,int height) {
+        if(!format.hdr) return null;
+        if(hdr==null) hdr=new float[width*height*3];
+        return hdr;
+    }
+
+    private static void finishFrame() {
         pending = false;
-        if (format.hdr && hdr == null) { cancelPending(); status = "未找到 composite5 输入，已取消"; return; }
+        if (format.hdr && hdr == null) { if(run!=null) stopDrive(false); cancelPending(); status = "未找到 composite5 输入，已取消"; return; }
         if (movieFrame && recorder.log) {
             try {
                 recorder.submit(w, h, hdr);
@@ -357,9 +454,12 @@ public final class Capture {
     }
 
     private static void save(int width, int height, int[] pixels, int exrW, int exrH, float[] data, boolean clair) {
-        var dir = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots/OneMcooInTime");
+        var root = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots/OneMcooInTime");
+        var job=run;
+        boolean series=job!=null && job.folder!=null;
+        var dir=series?root.resolve(job.folder):root;
         var shot = LocalDateTime.now();
-        var name = shot.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
+        var name = series?String.format(java.util.Locale.ROOT,"%06d",job.completed+1):shot.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
         var output = format;
         var stock = CameraKit.INSTANCE.stock();
         writing = true;
@@ -385,16 +485,18 @@ public final class Capture {
                     for (float v : data) if (Float.isFinite(v)) peak = Math.max(peak, v);
                     LOG.info("{} {} RGB peak: {}, Clair HDR: {}", name, output, peak, clair);
                 }
-                status = "已保存 " + name + (clair ? " · Clair HDR" : "");
+                status = "已保存 " + (series?job.folder+"/":"") + name + (clair ? " · Clair HDR" : "");
             } catch (Exception e) {
                 status = "写入失败，请查看 latest.log";
+                if(job!=null) job.writeFailed=true;
                 LOG.error("Photo write failed", e);
             }
             finally { writing = false; }
         });
     }
 
-    private static void fail(Exception e) {
+    static void fail(Exception e) {
+        if(run!=null) stopDrive(false);
         if (recorder != null) toggleRecording();
         cancelPending();
         status = "拍摄失败，请查看 latest.log";

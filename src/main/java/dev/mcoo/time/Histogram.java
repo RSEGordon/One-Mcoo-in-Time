@@ -59,7 +59,9 @@ final class Histogram {
             }
             if (weights>0) {
                 float target=(float)Math.clamp(Math.log(.18/Math.max(.0001,sum/weights))/Math.log(2),-4,4);
-                correction+=.35f*(target-correction);
+                var job=Capture.drive();
+                float response=job!=null && job.autoMeter ? switch(v.timing.ae) {case 1 -> .08f; case 3 -> .75f; default -> .35f;} : .35f;
+                correction+=response*(target-correction);
             }
         } finally {
             for (int i = 0; i < keys.length; i++) glPixelStorei(keys[i],saved[i]);

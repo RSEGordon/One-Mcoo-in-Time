@@ -15,6 +15,7 @@ import static dev.mcoo.time.Viewfinder.Setting.*;
 /** Instrument graphics are cached independently of Minecraft's bitmap font and GUI scale. */
 final class FinderDisplay {
     static final int FN = -2, DISP = -3, HELP = -4, LENS = -5, BAG = -6, GLASS = -7, AF = -8;
+    static final int MENU=-9, DIAL=-10;
     private static final Identifier ID = Identifier.fromNamespaceAndPath("one_mcoo_in_time", "evf");
     private static final Color WHITE = new Color(249,250,251), AMBER = new Color(255,179,46),
             GREEN = new Color(94,255,143), RED = new Color(255,62,57), BLACK = new Color(10,12,15),
@@ -34,16 +35,21 @@ final class FinderDisplay {
         invalidate();
     }
 
+    void clickMenu(Viewfinder v,double mx,double my,boolean back) {
+        v.settings.click((int)(mx*w/v.width)-(w-740)/2,(int)(my*h/v.height)-(h-470)/2,back);
+    }
     int hit(Viewfinder v, double mx, double my) {
         int x = (int)(mx*w/v.width), y = (int)(my*h/v.height);
         if (v.equipment.open) return v.equipment.hit(x-(w-740)/2,y-(h-470)/2);
         if (v.menu) {
             int col = x - (w-700)/2, row = y - (h-235);
+            if(v.page==0) return col>=0 && col<696 && row>=0 && row<160?row/80*6+col/116:-1;
             if (row >= -43 && row < -6 && col>=0 && col<424) return col<106 ? FN : col<212 ? LENS : col<318 ? GLASS : AF;
             return col >= 0 && col < 700 && row >= 0 && row < 160 ? row/80*5+col/140 : -1;
         }
         if (v.display > 1) return -1;
         if (x >= w-78 && x < w-10) {
+            if (Math.abs(y-h/2-88)<19) return MENU;
             if (Math.abs(y-h/2+44) < 19) return FN;
             if (Math.abs(y-h/2) < 19) return DISP;
             if (Math.abs(y-h/2-44) < 19) return HELP;
@@ -51,6 +57,7 @@ final class FinderDisplay {
             if (Math.abs(y-h/2+132) < 19) return BAG;
         }
         if (y < 54 && x < 65) return MODE.ordinal();
+        if (y < 54 && x<145) return DIAL;
         if (y<54 && x>=152 && x<256) return AF;
         if (y > h-56) {
             if (x < w*.18) return SHUTTER.ordinal();
@@ -64,9 +71,11 @@ final class FinderDisplay {
     void draw(Viewfinder v, GuiGraphicsExtractor gui, int mx, int my) {
         long now = System.nanoTime();
         String rec = Capture.recordingLabel();
+        var job=Capture.drive();
+        String progress=job==null?null:job.label(now);
         String note = now < v.noticeUntil ? v.notice : null;
         int timer = (int)Math.ceil((v.countdown-now)/1e9);
-        if (v.display == 3 && !v.menu && !v.help && !v.equipment.open && v.kit.stock()==null && rec == null && timer <= 0 && note == null && now>=v.flashUntil) return;
+        if (v.display == 3 && !v.settings.open && !v.menu && !v.help && !v.equipment.open && v.kit.stock()==null && rec == null && progress==null && timer <= 0 && note == null && now>=v.flashUntil) return;
         var win = Minecraft.getInstance().getWindow();
         double ratio = Math.min(1, Math.min(1920.0/Math.max(1,win.getWidth()),1080.0/Math.max(1,win.getHeight())));
         int width = Math.max(1,(int)(win.getWidth()*ratio)), height = Math.max(1,(int)(win.getHeight()*ratio));
@@ -80,9 +89,9 @@ final class FinderDisplay {
         }
         int hover = hit(v,mx,my);
         Focus af=v.af;
-        int hash = Objects.hash(v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),Math.round(af.x*w),Math.round(af.y*h),af.mode,af.state,af.area,af.target,af.kind,af.zoom,af.peaking,af.distance(),v.optics.blades,
+        int hash = Objects.hash(v.settings.open,v.dial,v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),Math.round(af.x*w),Math.round(af.y*h),af.mode,af.state,af.area,af.target,af.kind,af.zoom,af.peaking,af.distance(),v.optics.blades,
                 Math.round(af.frameW*w),Math.round(af.frameH*h),af.holdingPoint(),
-                Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,note,Math.max(0,timer),v.grid,v.look,v.aperture());
+                Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture());
         if (dirty || hash != state) {
             g = surface.createGraphics();
             g.setComposite(AlphaComposite.Clear);
@@ -99,7 +108,7 @@ final class FinderDisplay {
                 g.fillRect(0,0,side,h);g.fillRect(w-side,0,side,h);
                 g.fillRect(0,0,w,top);g.fillRect(0,h-top,w,top);
             }
-            if (v.display != 3 && !v.equipment.open) {
+            if (v.display != 3 && !v.equipment.open && !v.settings.open) {
                 frame(v,now);
                 if (v.display < 2) instruments(v,rec,hover);
                 if (v.display == 1 && !v.menu) metering(v);
@@ -109,11 +118,20 @@ final class FinderDisplay {
                 box(x-96,12,192,34,PANEL); g.setColor(RED); g.fillOval(x-86,22,13,13);
                 text(rec,x+10,29,16,WHITE);
             }
-            if (v.playing != 0) text("A   →   B",w/2,70,16,AMBER);
+            if(progress!=null) {
+                box(w/2-157,52,314,31,PANEL);
+                text(progress,w/2,67,16,AMBER);
+                if(v.display!=3) text(job.duration<0?"松开快门结束曝光    Esc 取消":job.video()?"V 停止":"空格停止",w/2,94,13,WHITE);
+            }
+            if (v.playing != 0 && progress==null) text("A   →   B",w/2,70,16,AMBER);
             if (timer > 0) text(Integer.toString(timer),w/2,h/2-75,48,WHITE);
             if (note != null) text(note,w/2,v.menu?78:h-88,17,WHITE);
             if (v.menu) quick(v,hover);
             if (v.help) help();
+            if(v.settings.open) {
+                g.translate((w-740)/2,(h-470)/2);
+                v.settings.paint(g);
+            }
             if (v.equipment.open) {
                 g.translate((w-740)/2,(h-470)/2);
                 v.equipment.paint(g,hover);
@@ -211,18 +229,22 @@ final class FinderDisplay {
         box(18,12,40,34,hover==MODE.ordinal()?AMBER:WHITE);
         text(v.value(MODE),38,29,25,BLACK);
         g.setStroke(new BasicStroke(2));
-        g.setColor(WHITE); g.drawRoundRect(73,21,29,18,4,4); g.fillRect(79,16,13,6); g.drawOval(82,24,10,10);
-        text(v.value(DRIVE),123,29,17,WHITE);
+        if(v.dial==CameraMenu.Dial.PHOTO) {
+            g.setColor(WHITE); g.drawRoundRect(73,21,29,18,4,4); g.fillRect(79,16,13,6); g.drawOval(82,24,10,10);
+            text(v.value(DRIVE),123,29,17,WHITE);
+        } else text(v.dial==CameraMenu.Dial.MOVIE?"MOVIE":v.timing.slowQuick?"S&Q":"S&Q TL",103,29,15,AMBER);
         g.drawLine(145,18,145,40);
         text(v.af.mode.label,185,29,18,hover==AF?AMBER:WHITE);
         g.drawRect(222,19,29,20); g.fillRect(232,25,9,8);
         if (w>850) text(v.value(WB),302,29,17,WHITE);
         if(v.af.peaking && !v.menu) text("PEAK",55,67,14,RED);
-        String file = rec==null?v.value(FORMAT):(v.kit.log?"422 HQ   ":"H.264   ")+v.kit.fps+"p";
+        String file = rec==null && v.dial==CameraMenu.Dial.PHOTO?v.value(FORMAT):(v.kit.log?"422 HQ   ":"H.264   ")+v.kit.fps+"p";
         box(w-180,15,160,29,PANEL); text(file,w-100,29,file.length()>12?14:17,WHITE);
         text(v.value(LOOK),w-235,29,16,WHITE);
         if (rec != null) { g.setColor(RED); g.setStroke(new BasicStroke(5)); g.drawRect(2,2,w-4,h-4); }
         if (!v.menu) {
+            box(w-74,h/2+71,57,34,hover==MENU?AMBER:PANEL);
+            text("MENU",w-46,h/2+88,14,hover==MENU?BLACK:WHITE);
             String[] buttons = {"Fn","DISP","?","LENS","BAG"};
             for (int i=0;i<buttons.length;i++) {
                 int cy=h/2+(i>=3?44*(1-i):-44+44*i);
@@ -274,13 +296,31 @@ final class FinderDisplay {
 
     private void quick(Viewfinder v,int hover) {
         int x=(w-700)/2,y=h-235;
+        if(v.page==0) {
+            box(x-5,y-5,706,170,new Color(4,6,8,215));
+            for(int i=0;i<12;i++) {
+                int l=x+i%6*116,top=y+i/6*80;
+                boolean active=(hover>=0?hover:v.selected)==i;
+                var s=i<10?values()[i]:null;
+                String title=s==null?(i==10?"对焦模式":"对焦区域"):s.title;
+                String value=s==null?(i==10?v.af.mode.label:v.af.area.label):v.value(s);
+                if(v.dial!=CameraMenu.Dial.PHOTO) {
+                    if(s==DRIVE) {title="记录帧速率";value=v.kit.fps+"p";}
+                    if(s==FORMAT) {title="文件格式";value=v.kit.log?"S-Log3":"MP4";}
+                } else if(s==DRIVE) value=v.timing.intervalPhotos?"INT":v.drive==0?"单张":"自拍 "+value;
+                box(l+1,top+1,114,78,active?AMBER:new Color(41,45,50,225));
+                text(title,l+58,top+21,14,active?BLACK:DIM);
+                text(value,l+58,top+53,value.length()>9?12:value.length()>5?16:20,active?BLACK:WHITE);
+            }
+            return;
+        }
         box(x-6,y-43,712,38,PANEL);
         box(x+106*v.page,y-40,104,30,AMBER);
         text("Fn  拍摄", x+52,y-25,15,v.page==0?BLACK:WHITE);
         text("L  镜头", x+158,y-25,15,v.page==1?BLACK:WHITE);
         text("O  光学", x+264,y-25,15,v.page==2?BLACK:WHITE);
         text("J  对焦", x+370,y-25,15,v.page==3?BLACK:WHITE);
-        text(v.page==1 || v.page==2 ? v.optics.spikes()+" 道衍射芒    R 重置    Tab 切页" : v.page==3?"触控选焦    R 重置    Tab 切页":"滚轮调整    Tab 切页", x+565,y-25,14,DIM);
+        text(v.page==1 || v.page==2 ? v.optics.spikes()+" 道衍射芒    R 重置    Tab 菜单" : "触控选焦    R 重置    Tab 菜单", x+565,y-25,14,DIM);
         box(x-6,y-6,712,172,new Color(4,6,8,213));
         for (var s : values()) {
             int i=s.ordinal(), l=x+i%5*140, top=y+i/5*80;
@@ -303,7 +343,7 @@ final class FinderDisplay {
         int x=w/2, y=h/2;
         box(x-350,y-195,700,390,new Color(8,12,17,239));
         text("ONE MCOO IN TIME     /     操作指南",x,y-158,21,AMBER);
-        String[] keys={"空格   拍摄      V   录像", "D   DISP      X   Fn 快捷设置", "滚轮   焦距      右拖   转动相机", "中键拖动   平移      按住滚动   前后", "左键   对焦      Q / E   横滚", "1 / 2   保存机位      P   回放", "M   曝光模式      I   感光度", "A   光圈      [ / ]   曝光补偿", "W   白平衡      C   风格", "T   自拍      F   格式", "G   网格      H   隐藏", "R   复位      Tab   HiOre 面板"};
+        String[] keys={"空格   拍摄      V   录像", "D   DISP      X   Fn 快捷设置", "滚轮   焦距      右拖   转动相机", "中键拖动   平移      按住滚动   前后", "左键   对焦      Q / E   横滚", "1 / 2   保存机位      P   回放", "M   曝光模式      I   感光度", "A   光圈      [ / ]   曝光补偿", "W   白平衡      C   风格", "T   自拍      F   格式", "G   网格      H   隐藏", "Y   照片/视频/S&Q    Tab   MENU"};
         for(int i=0;i<keys.length;i++) text(keys[i],x+(i%2==0?-167:167),y-103+i/2*41,16,WHITE);
         text("B 器材库   L 镜头   O 光学   J 对焦   N 模式   K 峰值   Z 放大   Home 回中",x,y+156,15,DIM);
     }

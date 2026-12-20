@@ -58,7 +58,7 @@ final class Equipment {
         if(hit>=10 && hit<10+TABS.length) tab=hit-10;
         if(hit>=0 && hit<count()) {
             switch(tab) {
-                case 0 -> { kit.body=Body.values()[hit]; v.fitLens(); }
+                case 0 -> { kit.body=Body.values()[hit]; if(kit.stock()!=null) v.dial=CameraMenu.Dial.PHOTO; v.fitLens(); }
                 case 1 -> { kit.lens=Lens.values()[hit]; v.fitLens(); }
                 case 2 -> {
                     if (kit.body==Body.FILM) kit.film=Stock.values()[hit];

@@ -13,6 +13,8 @@ final class PhotoPass {
     private int merge, sensor, linear, separate, farLayer, nearLayer, nearRadius, underLayer;
     private CubeLut uploaded;
     private boolean failed;
+    private int accumulation;
+    boolean stackDrawn;
     boolean focusPending;
     private int probe, focusTexture, magnifier;
     static final String VERTEX = """
@@ -183,7 +185,8 @@ final class PhotoPass {
             uniform sampler3D grade;
             uniform vec3 low, high;
             uniform float warmth, ev, vignette, fringe, lutMix;
-            uniform bool rawOutput;
+            uniform bool rawOutput, resolveStack;
+            uniform float elapsedGain;
             uniform int look, lutSize, stock, frameNo;
             uniform bool scatterOn;
             vec3 decode(vec3 c) { return sensorPath ? c : pow(max(c,vec3(0)),vec3(2.2)); }
@@ -250,7 +253,7 @@ final class PhotoPass {
                 base=mix(base,background,max(edge,smoothstep(.04,.44,hidden)));
                 return mix(base,tint,alpha);
             }
-            void main() {
+            vec3 throughLens() {
                 vec2 size = vec2(textureSize(scene, 0));
                 float target=aperture>0.0 ? focalPlane() : 1e6;
                 vec2 p0=sourceUV(uv,target);
@@ -313,6 +316,10 @@ final class PhotoPass {
                 }
                 color *= exp(-vignette*r2*r2*.95);
                 color *= exp2(ev);
+                return color;
+            }
+            void main() {
+                vec3 color=resolveStack ? texelFetch(scene,ivec2(gl_FragCoord.xy),0).rgb*elapsedGain : throughLens();
                 color *= exp2(vec3(warmth, 0.0, -warmth));
                 if (rawOutput) { result = vec4(max(color,vec3(0)),1); return; }
                 if (sensorPath) {
@@ -593,6 +600,7 @@ final class PhotoPass {
 
     private void render(Viewfinder v, RenderTargets targets, Exposure exposure,boolean aid) {
         boolean raw = exposure != null;
+        boolean stacking=!aid && Capture.stacking();
         if (failed) {
             if (raw) throw new IllegalStateException("Lens unavailable");
             return;
@@ -686,10 +694,13 @@ final class PhotoPass {
             }
             if(focusPending) {
                 focusPending=false;
-                if(v.af.update(v,System.nanoTime())) {
+                var run=Capture.drive();
+                if(run!=null && !run.continuous && run.lockedPlane>0) v.af.plane=run.lockedPlane;
+                else if(v.af.update(v,System.nanoTime())) {
                     if(depth!=0 && projection!=null) measure(v,depth,projection,raw?sensor:color.glId());
                     else v.af.measured(0);
                 }
+                if(run!=null && run.lockedPlane<=0) run.lockedPlane=v.af.plane;
             }
             if (v.aperture()>0 && depth!=0 && projection!=null) {
                 boolean near = v.optics.near>0;
@@ -741,8 +752,9 @@ final class PhotoPass {
             glActiveTexture(GL_TEXTURE2);
             glBindSampler(2,0);
             glBindTexture(GL_TEXTURE_2D,glow);
-            bindLut(raw?null:o.lut);
+            bindLut(raw&&!stacking?null:o.lut);
             opticalUniforms(program,v,depth,projection,linearInput);
+            glUniform1i(uniform("resolveStack"),0);
             glUniform1i(uniform("rawOutput"),raw?1:0);
             glUniform1i(uniform("highlights"),2);
             glUniform1i(uniform("farColor"),4);
@@ -767,11 +779,17 @@ final class PhotoPass {
             glUniform1i(uniform("look"), v.look);
             glUniform1i(uniform("stock"), v.kit.stock()==null ? 0 : v.kit.stock().curve);
             glUniform1i(uniform("frameNo"),v.kit.remaining());
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-            if (raw) transfer(exposure.rgb,false);
+            if(stacking) {
+                integrate(v,color.glId(),raw,exposure!=null && exposure.movie);
+                stackDrawn=true;
+            } else {
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                if (raw) transfer(exposure.rgb,false);
+            }
         } catch (RuntimeException e) {
             failed = true;
             if (raw) throw e;
+            if (stacking) Capture.fail(e);
             Capture.status = "取景效果不可用，查看 latest.log";
             LoggerFactory.getLogger("OneMcooInTime").error("Viewfinder pass failed", e);
         } finally {
@@ -816,6 +834,54 @@ final class PhotoPass {
             glBindSampler(0, sampler0);
             glActiveTexture(active);
         }
+    }
+
+    // Integrate after optics but before white balance, display mapping, stock and LUT.
+    // The first frame overwrites the target; subsequent frames use a running mean or max.
+    private void integrate(Viewfinder view,int display,boolean raw,boolean log) {
+        var job=Capture.drive();
+        float weight=job.sampleWeight(System.nanoTime());
+        if(accumulation==0) {
+            glActiveTexture(GL_TEXTURE0);
+            int scene=glGetInteger(GL_TEXTURE_BINDING_2D);
+            accumulation=allocateTexture(GL_RGBA32F);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+            glBindTexture(GL_TEXTURE_2D,scene);
+        }
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,accumulation,0);
+        if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
+            throw new IllegalStateException("Exposure target incomplete");
+        glUniform1i(uniform("rawOutput"),1);
+        float warmth=(view.kelvin()-5600)/3200f;
+        glUniform1f(uniform("warmth"),log?warmth:0);
+        float[] blendColor=new float[4];
+        glGetFloatv(GL_BLEND_COLOR,blendColor);
+        try {
+            if(job.samples>1) {
+                glEnablei(GL_BLEND,0);
+                glBlendEquation(job.trails?GL_MAX:GL_FUNC_ADD);
+                glBlendColor(0,0,0,weight);
+                glBlendFunc(GL_CONSTANT_ALPHA,GL_ONE_MINUS_CONSTANT_ALPHA);
+            }
+            glDrawArrays(GL_TRIANGLES,0,3);
+        } finally {
+            glDisablei(GL_BLEND,0);
+            glBlendColor(blendColor[0],blendColor[1],blendColor[2],blendColor[3]);
+        }
+        if(raw && job.ready) {
+            float[] result=Capture.stackOutput(width,height);
+            transfer(result,false);
+            float gain=job.elapsedGain();
+            if(gain!=1) for(int i=0;i<result.length;i++) result[i]*=gain;
+        }
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,display,0);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D,accumulation);
+        glUniform1i(uniform("resolveStack"),1);
+        glUniform1f(uniform("elapsedGain"),job.elapsedGain());
+        glUniform1i(uniform("rawOutput"),0);
+        glUniform1f(uniform("warmth"),log?0:warmth);
+        glDrawArrays(GL_TRIANGLES,0,3);
     }
 
     private int depthLayer(int unit,int id,int format) {
@@ -891,6 +957,8 @@ final class PhotoPass {
     }
 
     private void releaseSensor() {
+        if(accumulation!=0) glDeleteTextures(accumulation);
+        accumulation=0;
         if (sensor!=0) glDeleteTextures(sensor);
         if (linear!=0) glDeleteTextures(linear);
         sensor=linear=0;

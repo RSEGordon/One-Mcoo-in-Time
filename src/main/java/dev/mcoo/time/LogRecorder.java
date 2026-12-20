@@ -14,7 +14,8 @@ import java.util.concurrent.TimeUnit;
 final class LogRecorder {
     final int fps;
     final boolean log;
-    LogRecorder(boolean log,int fps) { this.log=log; this.fps=fps; }
+    final boolean lapse;
+    LogRecorder(boolean log,int fps,boolean lapse) { this.log=log; this.fps=fps; this.lapse=lapse; }
     private record Frame(long index, float[] rgb, int[] display) {}
     private final ArrayBlockingQueue<Frame> queue = new ArrayBlockingQueue<>(2);
     private final Path dir = Minecraft.getInstance().gameDirectory.toPath().resolve("videos/OneMcooInTime");
@@ -25,7 +26,7 @@ final class LogRecorder {
     static volatile boolean finishing;
 
     private long index() { return (System.nanoTime() - start) * fps / 1_000_000_000L; }
-    boolean ready() { return !stopped && queue.remainingCapacity() > 0 && (width == 0 || index() >= next); }
+    boolean ready() { return !stopped && queue.remainingCapacity() > 0 && (lapse || width == 0 || index() >= next); }
     boolean stopped() { return stopped; }
 
     String label() {
@@ -46,7 +47,7 @@ final class LogRecorder {
             stop();
             return;
         }
-        long frame = index();
+        long frame = lapse ? next : index();
         if (queue.offer(new Frame(frame, rgb,display))) next = frame + 1;
     }
 
@@ -61,7 +62,7 @@ final class LogRecorder {
         Process process = null;
         try {
             Files.createDirectories(dir);
-            Path movie = dir.resolve(name + (log?"_SLog3_SGamut3Cine.mov":".mp4"));
+            Path movie = dir.resolve((lapse?"TL_":"")+name + (log?"_SLog3_SGamut3Cine.mov":".mp4"));
             var builder = new ProcessBuilder("ffmpeg", "-hide_banner", "-loglevel", "error", "-n",
                     "-f", "rawvideo", "-pixel_format", log?"rgb48le":"rgb24", "-video_size", width + "x" + height,
                     "-framerate", String.valueOf(fps), "-i", "pipe:0", "-an",
