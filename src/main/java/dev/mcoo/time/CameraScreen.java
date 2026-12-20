@@ -1,0 +1,72 @@
+package dev.mcoo.time;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.hiore.adapter262.HiOreHost;
+import dev.hiore.components.*;
+import dev.hiore.components.scene.SceneModel;
+import dev.hiore.layout.LayoutStyle;
+import dev.hiore.theme.*;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import org.lwjgl.glfw.GLFW;
+import java.util.List;
+
+public final class CameraScreen extends Screen {
+    public static final KeyMapping OPEN = new KeyMapping("key.one_mcoo_in_time.camera",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F8,
+            KeyMapping.Category.register(Identifier.fromNamespaceAndPath("one_mcoo_in_time", "camera")));
+    private HiOreHost host;
+    private OreLabel status;
+    private String previous;
+
+    public CameraScreen() { super(Component.literal("One Mcoo in Time")); }
+
+    @Override protected void init() {
+        if (host != null && host.isMounted()) host.unmount();
+        host = HiOreHost.mount(this, new SceneModel(SizeToken.MODAL_W_MD, SizeToken.TOOLTIP_MAX_WIDTH,
+                OreTokens.DARK, Space.SM, Space.XS, List.of(this::panel)));
+    }
+
+    private OreBox panel(ComponentContext ctx) {
+        var root = new OreBox(ctx);
+        root.style().width(300).height(180).direction(LayoutStyle.Direction.COLUMN).gap(7);
+        root.addChild(label(ctx, "ONE MCOO IN TIME", TypeRole.TITLE));
+        root.addChild(label(ctx, Capture.profile(), TypeRole.CAPTION));
+        root.addChild(button(ctx, "拍摄 PNG", ButtonVariant.PRIMARY, () -> Capture.request(false)));
+        root.addChild(button(ctx, "同帧 EXR + PNG  /  实验", ButtonVariant.SECONDARY, () -> Capture.request(true)));
+        previous = Capture.status;
+        status = label(ctx, previous, TypeRole.BODY);
+        root.addChild(status);
+        root.addChild(button(ctx, "返回取景", ButtonVariant.SECONDARY, this::onClose));
+        return root;
+    }
+
+    private OreLabel label(ComponentContext ctx, String text, TypeRole role) {
+        var label = new OreLabel(ctx, new LiteralText(text), role, LabelOverflow.ELLIPSIS, 300);
+        label.style().width(300);
+        return label;
+    }
+
+    private OreButton button(ComponentContext ctx, String text, ButtonVariant variant, Runnable action) {
+        var button = new OreButton(ctx, variant, ControlSize.MD, new LiteralText(text), action);
+        button.style().width(300).height(22);
+        return button;
+    }
+
+    @Override public boolean isPauseScreen() { return false; }
+
+    @Override public void tick() {
+        Capture.expire();
+        if (status != null && !Capture.status.equals(previous)) {
+            previous = Capture.status;
+            status.setText(new LiteralText(previous));
+        }
+    }
+
+    @Override public void removed() {
+        Capture.cancelPending();
+        super.removed();
+    }
+}

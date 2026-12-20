@@ -1,0 +1,28 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.4'
+}
+
+group = 'dev.mcoo'
+version = '0.1.0-alpha.1+mc26.2'
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+def mods = file(findProperty('modsDir') ?: 'libs')
+dependencies {
+    minecraft 'com.mojang:minecraft:26.2'
+    implementation 'net.fabricmc:fabric-loader:0.19.3'
+    ['hiore-*.jar', '*iris-fabric-1.11.2+mc26.2.jar'].each { pattern ->
+        def jars = fileTree(mods) { include pattern }
+        if (jars.files.size() != 1) throw new GradleException("Expected one ${pattern} in ${mods}")
+        compileOnly files(jars.singleFile)
+    }
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+tasks.matching { it.name == 'runClient' }.configureEach {
+    if (project.hasProperty('world')) args '--quickPlaySingleplayer', project.property('world')
+}
