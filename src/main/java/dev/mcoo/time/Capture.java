@@ -71,6 +71,8 @@ public final class Capture {
         return IrisApi.getInstance().isShaderPackInUse() && PACK.equals(Iris.getCurrentPackName());
     }
 
+    static boolean hasClair() { return disconnect != null; }
+
     static String recordingLabel() { return recorder == null ? null : recorder.label(); }
 
     static void toggleRecording() {
@@ -78,7 +80,8 @@ public final class Capture {
             recorder.stop();
             recorder = null;
             if (movieFrame) cancelPending();
-        } else if (!supportsHdr()) status = "当前光影暂无 M-Log 配置";
+        } else if (CameraKit.INSTANCE.stock()!=null) status = "请切换到数码机身录像";
+        else if (!supportsHdr()) status = "当前光影暂无 M-Log 配置";
         else if (!pending && !writing && !LogRecorder.finishing) {
             recorder = new LogRecorder();
             lastMovieFrame = System.nanoTime();
@@ -89,6 +92,8 @@ public final class Capture {
     static boolean request(Format requested) {
         if (recorder != null || LogRecorder.finishing) { status = "请先完成录制"; return false; }
         if (pending || writing) return false;
+        if (CameraKit.INSTANCE.remaining()==0) { status="胶卷已用完，请按 B 换卷"; return false; }
+        if (CameraKit.INSTANCE.stock()!=null && requested!=Format.PNG) { status="胶片机仅支持 PNG 直出"; return false; }
         if (!IrisApi.getInstance().isShaderPackInUse()) { status = "请先开启 Iris 光影"; return false; }
         if (requested != Format.PNG && !PACK.equals(Iris.getCurrentPackName())) { status = "此光影暂无 HDR 配置，请选择 PNG"; return false; }
         format = requested;
@@ -246,6 +251,7 @@ public final class Capture {
         var shot = LocalDateTime.now();
         var name = shot.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
         var output = format;
+        var stock = CameraKit.INSTANCE.stock();
         writing = true;
         status = "正在写入…";
         Thread.ofPlatform().name("One Mcoo photo writer").start(() -> {
@@ -254,8 +260,9 @@ public final class Capture {
                 var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
                 image.setRGB(0, 0, width, height, pixels, width * (height - 1), -width);
                 try (var out = Files.newOutputStream(dir.resolve(name + ".png"), StandardOpenOption.CREATE_NEW)) {
-                    ImageIO.write(image, "png", out);
+                    if (!ImageIO.write(CameraKit.print(image,stock), "png", out)) throw new java.io.IOException("PNG encoder unavailable");
                 }
+                CameraKit.INSTANCE.expose(stock);
                 if (data != null) {
                     if (output == Format.EXR || output == Format.BOTH)
                         Exr.write(dir.resolve(name + ".exr"), exrW, exrH, data);

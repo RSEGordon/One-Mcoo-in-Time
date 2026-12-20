@@ -14,7 +14,7 @@ import static dev.mcoo.time.Viewfinder.Setting.*;
 
 /** Instrument graphics are cached independently of Minecraft's bitmap font and GUI scale. */
 final class FinderDisplay {
-    static final int FN = -2, DISP = -3, HELP = -4;
+    static final int FN = -2, DISP = -3, HELP = -4, LENS = -5, BAG = -6;
     private static final Identifier ID = Identifier.fromNamespaceAndPath("one_mcoo_in_time", "evf");
     private static final Color WHITE = new Color(249,250,251), AMBER = new Color(255,179,46),
             GREEN = new Color(94,255,143), RED = new Color(255,62,57), BLACK = new Color(10,12,15),
@@ -36,8 +36,10 @@ final class FinderDisplay {
 
     int hit(Viewfinder v, double mx, double my) {
         int x = (int)(mx*w/v.width), y = (int)(my*h/v.height);
+        if (v.equipment.open) return v.equipment.hit(x-(w-740)/2,y-(h-470)/2);
         if (v.menu) {
             int col = x - (w-700)/2, row = y - (h-235);
+            if (row >= -43 && row < -6 && col>=0 && col<222) return col<105 ? FN : LENS;
             return col >= 0 && col < 700 && row >= 0 && row < 160 ? row/80*5+col/140 : -1;
         }
         if (v.display > 1) return -1;
@@ -45,6 +47,8 @@ final class FinderDisplay {
             if (Math.abs(y-h/2+44) < 19) return FN;
             if (Math.abs(y-h/2) < 19) return DISP;
             if (Math.abs(y-h/2-44) < 19) return HELP;
+            if (Math.abs(y-h/2+88) < 19) return LENS;
+            if (Math.abs(y-h/2+132) < 19) return BAG;
         }
         if (y < 54 && x < 65) return MODE.ordinal();
         if (y > h-56) {
@@ -61,7 +65,7 @@ final class FinderDisplay {
         String rec = Capture.recordingLabel();
         String note = now < v.noticeUntil ? v.notice : null;
         int timer = (int)Math.ceil((v.countdown-now)/1e9);
-        if (v.display == 3 && !v.menu && !v.help && rec == null && timer <= 0 && note == null) return;
+        if (v.display == 3 && !v.menu && !v.help && !v.equipment.open && v.kit.stock()==null && rec == null && timer <= 0 && note == null && now>=v.flashUntil) return;
         var win = Minecraft.getInstance().getWindow();
         double ratio = Math.min(1, Math.min(1920.0/Math.max(1,win.getWidth()),1080.0/Math.max(1,win.getHeight())));
         int width = Math.max(1,(int)(win.getWidth()*ratio)), height = Math.max(1,(int)(win.getHeight()*ratio));
@@ -74,7 +78,7 @@ final class FinderDisplay {
             w = (int)Math.round(width/scale); h = (int)Math.round(height/scale);
         }
         int hover = hit(v,mx,my);
-        int hash = Objects.hash(v.display,v.menu,v.help,v.selected,hover,v.mm(),v.focusX,v.focusY,now<v.focusUntil,
+        int hash = Objects.hash(v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),v.focusX,v.focusY,now<v.focusUntil,v.optics.focus,v.optics.linked,v.optics.nativeBlades,
                 Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,note,Math.max(0,timer),v.grid,v.look,v.aperture());
         if (dirty || hash != state) {
             g = surface.createGraphics();
@@ -85,7 +89,14 @@ final class FinderDisplay {
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             g.scale(scale,scale);
             g.setStroke(new BasicStroke(1.5f));
-            if (v.display != 3) {
+            if (v.kit.stock()!=null) {
+                int side=Math.max(0,(int)((w-h*v.cropRatio())/2));
+                int top=Math.max(0,(int)((h-w/v.cropRatio())/2));
+                g.setColor(new Color(0,0,0,212));
+                g.fillRect(0,0,side,h);g.fillRect(w-side,0,side,h);
+                g.fillRect(0,0,w,top);g.fillRect(0,h-top,w,top);
+            }
+            if (v.display != 3 && !v.equipment.open) {
                 frame(v,now);
                 if (v.display < 2) instruments(v,rec,hover);
                 if (v.display == 1 && !v.menu) metering(v);
@@ -97,9 +108,13 @@ final class FinderDisplay {
             }
             if (v.playing != 0) text("A   →   B",w/2,70,16,AMBER);
             if (timer > 0) text(Integer.toString(timer),w/2,h/2-75,48,WHITE);
-            if (note != null) text(note,w/2,h-88,17,WHITE);
+            if (note != null) text(note,w/2,v.menu?78:h-88,17,WHITE);
             if (v.menu) quick(v,hover);
             if (v.help) help();
+            if (v.equipment.open) {
+                g.translate((w-740)/2,(h-470)/2);
+                v.equipment.paint(g,hover);
+            }
             g.dispose();
             int[] pixels = ((DataBufferInt)surface.getRaster().getDataBuffer()).getData();
             var dest = texture.getPixels().getPixelBytes().order(java.nio.ByteOrder.nativeOrder()).asIntBuffer();
@@ -150,20 +165,20 @@ final class FinderDisplay {
         g.setColor(WHITE); g.drawRoundRect(73,21,29,18,4,4); g.fillRect(79,16,13,6); g.drawOval(82,24,10,10);
         text(v.value(DRIVE),123,29,17,WHITE);
         g.drawLine(145,18,145,40);
-        text(v.aperture()==0?"OFF":"AF-C",185,29,18,WHITE);
+        text(v.aperture()==0?"OFF":v.optics.focus==0?"AF-C":"MF",185,29,18,WHITE);
         g.drawRect(222,19,29,20); g.fillRect(232,25,9,8);
         if (w>850) text(v.value(WB),302,29,17,WHITE);
         String file = rec==null?v.value(FORMAT):"422 HQ   30p";
-        box(w-180,15,160,29,PANEL); text(file,w-100,29,17,WHITE);
+        box(w-180,15,160,29,PANEL); text(file,w-100,29,file.length()>12?14:17,WHITE);
         text(v.value(LOOK),w-235,29,16,WHITE);
         if (rec != null) { g.setColor(RED); g.setStroke(new BasicStroke(5)); g.drawRect(2,2,w-4,h-4); }
         if (!v.menu) {
-            String[] buttons = {"Fn","DISP","?"};
-            for (int i=0;i<3;i++) {
-                int cy=h/2-44+44*i;
+            String[] buttons = {"Fn","DISP","?","LENS","BAG"};
+            for (int i=0;i<buttons.length;i++) {
+                int cy=h/2+(i>=3?44*(1-i):-44+44*i);
                 boolean over = hover==FN-i;
                 box(w-74,cy-17,57,34,over?AMBER:PANEL);
-                text(buttons[i],w-46,cy,i==1?14:18,over?BLACK:WHITE);
+                text(buttons[i],w-46,cy,i%2==1?14:18,over?BLACK:WHITE);
             }
         }
         g.setPaint(new GradientPaint(0,h-78,new Color(0,0,0,0),0,h,new Color(0,0,0,218)));
@@ -178,7 +193,7 @@ final class FinderDisplay {
             g.drawLine(x,y,x,y+(i%3==0?9:5));
             if(i%3==0) text(i>0?"+"+i/3:Integer.toString(i/3),x,y-12,13,WHITE);
         }
-        int cursor=center+Math.clamp(Math.round(v.exposure()*3),-9,9)*pitch;
+        int cursor=center+Math.clamp(Math.round((v.exposure()-v.meter())*3),-9,9)*pitch;
         g.setColor(AMBER);g.fillPolygon(new int[]{cursor-6,cursor+6,cursor},new int[]{y+18,y+18,y+9},3);
         text("ISO",w*3/4-26,y,14,WHITE);
         text(v.value(ISO),w*3/4+29,y,24,hover==3?AMBER:WHITE);
@@ -187,6 +202,7 @@ final class FinderDisplay {
 
     private void metering(Viewfinder v) {
         int x=24,y=h-148;
+        text(v.kit.meterName(),x+100,y-14,16,WHITE);
         box(x,y,204,78,PANEL);
         g.setStroke(new BasicStroke(1));
         g.setColor(new Color(255,255,255,68));
@@ -208,13 +224,21 @@ final class FinderDisplay {
 
     private void quick(Viewfinder v,int hover) {
         int x=(w-700)/2,y=h-235;
+        box(x-6,y-43,712,38,PANEL);
+        box(x+(v.lensMenu?106:0),y-40,104,30,AMBER);
+        text("Fn  拍摄", x+52,y-25,15,v.lensMenu?WHITE:BLACK);
+        text("L  镜头", x+158,y-25,15,v.lensMenu?BLACK:WHITE);
+        text(v.lensMenu ? "滚轮调整    R 重置镜头    Tab 切页" : "滚轮调整    Tab 切页", x+520,y-25,14,DIM);
         box(x-6,y-6,712,172,new Color(4,6,8,213));
         for (var s : values()) {
             int i=s.ordinal(), l=x+i%5*140, top=y+i/5*80;
             boolean active = (hover>=0 ? hover : v.selected)==i;
             box(l+1,top+1,138,78,active?AMBER:new Color(41,45,50,225));
-            text(s.title,l+70,top+21,15,active?BLACK:DIM);
-            text(v.value(s),l+70,top+53,s==FORMAT?16:24,active?BLACK:WHITE);
+            String title = v.lensMenu ? Optics.Control.values()[i].title : s.title;
+            String value = v.lensMenu ? v.optics.value(i) : v.value(s);
+            if (value.length()>13) value = value.substring(0,12)+"…";
+            text(title,l+70,top+21,15,active?BLACK:DIM);
+            text(value,l+70,top+53,value.length()>9?13:value.length()>5?17:22,active?BLACK:WHITE);
         }
     }
 
@@ -224,6 +248,6 @@ final class FinderDisplay {
         text("ONE MCOO IN TIME     /     操作指南",x,y-158,21,AMBER);
         String[] keys={"空格   拍摄      V   录像", "D   DISP      X   Fn 快捷设置", "滚轮   焦距      右拖   转动相机", "中键拖动   平移      按住滚动   前后", "左键   对焦      Q / E   横滚", "1 / 2   保存机位      P   回放", "M   曝光模式      I   感光度", "A   光圈      [ / ]   曝光补偿", "W   白平衡      C   风格", "T   自拍      F   格式", "G   网格      H   隐藏", "R   复位      Tab   HiOre 面板"};
         for(int i=0;i<keys.length;i++) text(keys[i],x+(i%2==0?-167:167),y-103+i/2*41,16,WHITE);
-        text("点击或滚动参数调整   ·   按任意键返回",x,y+156,15,DIM);
+        text("B   器材库      ·      L   镜头与滤镜      ·      按任意键返回",x,y+156,15,DIM);
     }
 }

@@ -13,10 +13,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = IrisRenderingPipeline.class, remap = false)
 abstract class FinalFrame {
     @Shadow @Final private RenderTargets renderTargets;
+    @Inject(method = "finalizeLevelRendering", at = @At("HEAD"))
+    private void time$beginOptics(CallbackInfo ci) {
+        var view = Viewfinder.active();
+        if (view != null) view.beginOptics();
+    }
     @Inject(method = "finalizeLevelRendering", at = @At("RETURN"))
     private void time$finish(CallbackInfo ci) {
         var view = Viewfinder.active();
-        if (view != null) view.preview(renderTargets);
+        if (view != null) {
+            view.endOptics();
+            view.preview(renderTargets);
+        }
         Capture.finish();
     }
 }

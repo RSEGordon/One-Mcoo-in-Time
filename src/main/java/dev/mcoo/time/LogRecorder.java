@@ -68,6 +68,7 @@ final class LogRecorder {
                     "-colorspace", "bt709", "-color_primaries", "bt709", movie.toString())
                     .redirectError(dir.resolve(name + ".log").toFile()).start();
             writeLut(dir.resolve(name + "_M-Log_to_sRGB.cube"));
+            writeBridge(dir.resolve(name + "_M-Log_to_SLog3_Cine_approx.cube"));
             byte[] packed = new byte[width * height * 6];
             long count = 0;
             try (var pipe = new BufferedOutputStream(process.getOutputStream())) {
@@ -127,5 +128,27 @@ final class LogRecorder {
                 out.write(v + " " + v + " " + v + "\n");
             }
         }
+    }
+
+    // Assumes the pack uses linear Rec.709 primaries. The next LUT must expect
+    // S-Gamut3.Cine / S-Log3 full normalized code values, not display RGB.
+    private static void writeBridge(Path path) throws IOException {
+        double[] x = new double[33];
+        for (int i=0;i<x.length;i++) x[i]=Math.expm1(LOG_RANGE*i/32.0)/64;
+        try (var out=Files.newBufferedWriter(path,StandardOpenOption.CREATE_NEW)) {
+            out.write("TITLE \"M-Log v1 to S-Gamut3.Cine S-Log3 (approximate)\"\nLUT_3D_SIZE 33\n");
+            for (double b:x) for (double g:x) for (double r:x) {
+                float red=slog(.64567948*r+.25911455*g+.09520598*b);
+                float green=slog(.08753000*r+.75969956*g+.15277045*b);
+                float blue=slog(.03695742*r+.12928090*g+.83376167*b);
+                out.write(red+" "+green+" "+blue+"\n");
+            }
+        }
+    }
+
+    private static float slog(double linear) {
+        double code = linear < .01125 ? 95 + linear * (171.2102946929 - 95) / .01125
+                : 420 + 261.5 * Math.log10((linear + .01) / .19);
+        return (float)(code/1023);
     }
 }

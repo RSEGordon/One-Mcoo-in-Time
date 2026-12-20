@@ -5,14 +5,15 @@ import net.minecraft.client.Minecraft;
 import java.util.Arrays;
 import static org.lwjgl.opengl.GL33C.*;
 
-/** Display luminance only. Downsample before readback and run only on the metering DISP page. */
+/** Downsample the ungraded Iris display signal before CPU metering. */
 final class Histogram {
     final int[] bins = new int[64];
     private final int[] pixels = new int[128 * 72];
     private int input, output, color;
     long sampled;
 
-    void sample() {
+    float correction;
+    void sample(Viewfinder v) {
         long now = System.nanoTime();
         if (now - sampled < 200_000_000L) return;
         sampled = now;
@@ -41,7 +42,25 @@ final class Histogram {
             for (int key : keys) glPixelStorei(key, 0);
             glReadPixels(0,0,128,72,GL_RGBA,GL_UNSIGNED_INT_8_8_8_8_REV,pixels);
             Arrays.fill(bins, 0);
-            for (int p : pixels) bins[((p&255)*54 + ((p>>8)&255)*183 + ((p>>16)&255)*19) >> 10]++;
+            double sum=0, weights=0;
+            int mode=v.kit.meter;
+            double ratio=v.cropRatio();
+            double aspect=(double)main.width/main.height;
+            for(int i=0;i<pixels.length;i++) {
+                double x=(i%128+.5)/128, y=(i/128+.5)/72;
+                if (Math.abs(x-.5)*aspect>ratio*.5 || Math.abs(y-.5)*ratio>aspect*.5) continue;
+                int p=pixels[i];
+                int level=((p&255)*54+((p>>8)&255)*183+((p>>16)&255)*19)>>8;
+                bins[level>>2]++;
+                double dx=(x-(mode==2?v.focusX:.5))*aspect, dy=y-(mode==2?v.focusY:.5);
+                double r=dx*dx+dy*dy;
+                double weight=mode==2 ? (r<.0025?1:0) : mode==1 ? .08+Math.exp(-18*r) : 1;
+                sum+=Math.pow(level/255.,2.2)*weight;weights+=weight;
+            }
+            if (weights>0) {
+                float target=(float)Math.clamp(Math.log(.18/Math.max(.0001,sum/weights))/Math.log(2),-4,4);
+                correction+=.35f*(target-correction);
+            }
         } finally {
             for (int i = 0; i < keys.length; i++) glPixelStorei(keys[i],saved[i]);
             glBindBuffer(GL_PIXEL_PACK_BUFFER,pbo);

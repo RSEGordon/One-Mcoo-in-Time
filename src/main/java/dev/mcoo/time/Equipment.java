@@ -1,0 +1,131 @@
+package dev.mcoo.time;
+
+import java.awt.*;
+import static dev.mcoo.time.CameraKit.*;
+import static org.lwjgl.glfw.GLFW.*;
+
+/** Camera bag: the preview follows the selected kit; changes are saved on exit. */
+final class Equipment {
+    private static final String[] TABS={"机身","镜头","胶卷","测光"};
+    private static final String[] METERS={"平均测光","中央重点","点测光","光影原生"};
+    private static final String[] DETAIL={"取整个画幅的亮度","提高画面中心权重","取对焦框附近的亮度","不做自动亮度补偿"};
+    private static final Color INK=new Color(17,20,24), GOLD=new Color(255,187,65), WHITE=new Color(244,246,248), DIM=new Color(165,176,188);
+    private final CameraKit kit=CameraKit.INSTANCE;
+    boolean open;
+    private int tab;
+    private int count() {
+        return switch(tab) {
+            case 0 -> Body.values().length;
+            case 1 -> kit.body==Body.INSTANT?0:Lens.values().length;
+            case 2 -> kit.stock()==null?0:kit.body==Body.FILM?4:2;
+            default -> METERS.length;
+        };
+    }
+    private int current() {
+        return switch(tab) {
+            case 0 -> kit.body.ordinal();
+            case 1 -> kit.lens.ordinal();
+            case 2 -> kit.stock()==null?-1:kit.stock().ordinal()-(kit.body==Body.INSTANT?4:0);
+            default -> kit.meter;
+        };
+    }
+    int hit(int x,int y) {
+        if(x>=16 && x<424 && y>=52 && y<91) return 10+(x-16)/102;
+        if(x>=390 && x<720 && y>=105 && y<105+count()*49) return (y-105)/49;
+        if(x>=523 && x<720 && y>=417 && y<459) return 20;
+        if(tab==2 && kit.remaining()==0 && x>=390 && x<516 && y>=417 && y<459) return 21;
+        return -1;
+    }
+    void key(Viewfinder v,int key) {
+        switch(key) {
+            case GLFW_KEY_ESCAPE, GLFW_KEY_ENTER, GLFW_KEY_B -> choose(v,20);
+            case GLFW_KEY_LEFT -> choose(v,10+(tab+3)%4);
+            case GLFW_KEY_RIGHT, GLFW_KEY_TAB -> choose(v,10+(tab+1)%4);
+            case GLFW_KEY_UP, GLFW_KEY_DOWN -> {
+                if (count()>0) choose(v,Math.floorMod(current()+(key==GLFW_KEY_UP?-1:1),count()));
+            }
+            case GLFW_KEY_R -> choose(v,21);
+        }
+    }
+    void choose(Viewfinder v,int hit) {
+        if(hit==20) { open=false; kit.save(); }
+        if(hit==21 && tab==2 && kit.remaining()==0) kit.reload();
+        if(hit>=10 && hit<=13) tab=hit-10;
+        if(hit>=0 && hit<count()) {
+            switch(tab) {
+                case 0 -> { kit.body=Body.values()[hit]; v.fitLens(); }
+                case 1 -> { kit.lens=Lens.values()[hit]; v.fitLens(); }
+                case 2 -> {
+                    if (kit.body==Body.FILM) kit.film=Stock.values()[hit];
+                    else kit.instant=Stock.values()[hit+4];
+                }
+                case 3 -> kit.meter=hit;
+            }
+        }
+        v.overlay.invalidate();
+    }
+    private void label(Graphics2D g,String s,int x,int y,int size,Color color) {
+        g.setColor(color); g.setFont(new Font("SansSerif",Font.BOLD,size)); g.drawString(s,x,y);
+    }
+    void paint(Graphics2D g,int hover) {
+        g.setColor(new Color(13,16,20,248));g.fillRoundRect(0,0,740,470,16,16);
+        label(g,"ONE MCOO   /   器材库",22,33,19,WHITE);
+        label(g,"CAMERA BAG",601,32,15,DIM);
+        for(int i=0;i<4;i++) {
+            g.setColor(i==tab?GOLD:hover==10+i?Color.GRAY:INK);
+            g.fillRoundRect(16+i*102,52,98,38,5,5);
+            label(g,TABS[i],46+i*102,78,17,i==tab?INK:WHITE);
+        }
+        g.setPaint(new GradientPaint(0,105,new Color(64,71,79),0,345,INK));
+        g.fillRoundRect(18,105,356,235,9,9);
+        camera(g);
+        label(g,kit.body.name+"    "+kit.body.label,26,366,20,WHITE);
+        label(g,kit.body.specs,26,390,14,DIM);
+        label(g,kit.body==Body.INSTANT?"固定镜头   65mm  F8":kit.lens.name+"    "+kit.lens.label(),26,418,15,WHITE);
+        label(g,kit.stock()==null?kit.meterName():kit.stock().name+"    ISO "+kit.stock().iso+"    剩余 "+kit.remaining()+" 张",26,446,15,GOLD);
+        if(count()==0) label(g,tab==2?"数码机身使用存储卡，无需胶卷":"一次成像机身使用固定镜头",404,152,16,DIM);
+        for(int i=0;i<count();i++) {
+            int y=105+i*49;
+            boolean active=i==current();
+            g.setColor(active?GOLD:hover==i?new Color(67,75,84):new Color(38,43,50));
+            g.fillRoundRect(390,y,330,45,6,6);
+            String title,sub;
+            if(tab==0) {
+                var b=Body.values()[i]; title=b.name+"   "+b.label;sub=b.specs;
+            } else if(tab==1) {
+                var l=Lens.values()[i];title=l.name+"   "+l.label();sub=l.blades==0?"自定义光圈":l.blades+" 片光圈叶片";
+            } else if(tab==2) {
+                var s=Stock.values()[i+(kit.body==Body.FILM?0:4)];title=s.name;sub="ISO "+s.iso+"    "+kit.left(s)+" / "+s.capacity+" EXP";
+            } else {title=METERS[i];sub=DETAIL[i];}
+            label(g,title,405,y+19,16,active?INK:WHITE);label(g,sub,405,y+37,12,active?INK:DIM);
+            if(active) label(g,"✓",687,y+29,18,INK);
+        }
+        if(tab==2 && kit.remaining()==0) label(g,"R   装新卷",395,444,17,GOLD);
+        g.setColor(WHITE);g.fillRoundRect(523,417,197,42,6,6);
+        label(g,"完成   /   返回取景",549,444,17,INK);
+    }
+    private void camera(Graphics2D g) {
+        boolean instant=kit.body==Body.INSTANT, silver=kit.body==Body.FILM;
+        Color shell=instant?new Color(239,224,190):silver?new Color(185,190,193):new Color(46,49,54);
+        g.setColor(new Color(0,0,0,110));g.fillOval(62,287,271,26);
+        g.setColor(INK);g.fillRoundRect(81,145,51,20,4,4);g.fillRoundRect(247,145,46,22,4,4);
+        if(!instant && !silver) g.fillPolygon(new int[]{144,164,223,242},new int[]{165,130,130,165},4);
+        g.setColor(shell);g.fillRoundRect(67,157,257,139,instant?42:12,instant?42:12);
+        g.setColor(INK);g.fillRoundRect(69,192,253,instant?33:92,6,6);
+        g.fillRoundRect(256,166,48,19,3,3);
+        g.setColor(new Color(128,153,161));g.fillRect(261,170,20,10);
+        g.setColor(new Color(211,72,47));g.fillOval(89,204,21,21);
+        label(g,"MCOO",81,181,13,instant||silver?INK:WHITE);
+        int r=instant?43:kit.lens.max>=200?73:60;
+        for(int i=0;i<6;i++) {
+            int radius=r-i*4;
+            g.setColor(i==2?GOLD:i%2==0?new Color(54,57,61):Color.BLACK);
+            g.fillOval(197-radius,233-radius,radius*2,radius*2);
+        }
+        r-=21;
+        g.setPaint(new GradientPaint(190,233-r,new Color(72,147,149),199,233+r,new Color(44,24,74)));
+        g.fillOval(197-r,233-r,r*2,r*2);
+        g.setColor(new Color(12,16,27));g.fillOval(197-r/2,233-r/2,r,r);
+        g.setColor(new Color(255,255,255,108));g.fillOval(197-r/2,233-r*2/3,r/3,r/3);
+    }
+}
