@@ -10,7 +10,7 @@ import static org.lwjgl.opengl.GL33C.*;
 /** Shared lens model. The sensor path exits before display grading, film and the creative LUT. */
 final class PhotoPass {
     private int program, scatter, vao, fbo, copy, glow, lutTexture, width, height;
-    private int merge, sensor, linear, separate, farLayer;
+    private int merge, sensor, linear, separate, farLayer, nearLayer, nearRadius;
     private CubeLut uploaded;
     private boolean failed;
     private static final String VERTEX = """
@@ -40,15 +40,28 @@ final class PhotoPass {
             uniform bool sensorPath;
             uniform vec2 focus, projection;
             uniform float lens, aperture, maxAperture, manualFocus, bokeh, arc, stars, sensorWidth, softness;
+            uniform float catEye, longitudinal, spherical, nearStrength, distortion, breathing;
             uniform int blades, spikes;
             const float PI = 3.14159265;
             float distanceAt(vec2 p) {
                 float ndc = textureLod(depthMap, clamp(p, vec2(0.001), vec2(0.999)),0.0).r * 2.0 - 1.0;
                 return abs(projection.y) / max(abs(ndc + projection.x), 1e-6);
             }
-            float coc(float z) {
+            vec2 sourceUV(vec2 screen,float target) {
+                vec2 axis=screen*2.0-1.0;
+                vec2 dims=vec2(textureSize(scene,0));
+                float r2=dot(axis*dims,axis*dims)/dot(dims,dims);
+                float extension=breathing*clamp(lens*.001/max(target,.01),0.0,.15);
+                float radial=1.0-distortion*r2;
+                return .5+.5*axis*radial/((1.0+extension)*(1.0+max(-distortion,0.0)));
+            }
+            float focalPlane() {
+                if (manualFocus>0.0) return manualFocus;
+                float z=distanceAt(sourceUV(focus,1e6));
+                return breathing>0.0 ? distanceAt(sourceUV(focus,z)) : z;
+            }
+            float cocAt(float z,float target) {
                 if (aperture <= 0.0) return 0.0;
-                float target = manualFocus > 0.0 ? manualFocus : distanceAt(focus);
                 float width = float(textureSize(scene,0).x);
                 float scale = lens * lens * width / (2000.0 * sensorWidth * aperture * max(target - lens * 0.001, 0.01));
                 float disc = scale * abs(z - target) / max(z, 0.01);
@@ -56,6 +69,14 @@ final class PhotoPass {
                 float separation = smoothstep(.06,.40,abs(z-target)/max(z,target));
                 disc *= 1.0 + softness * separation * (1.1 + 1.25*softness);
                 return min(min(width * .063, 112.0),disc);
+            }
+            float squeeze(vec2 p) {
+                vec2 size=vec2(textureSize(scene,0));
+                float offAxis=length((p*2.0-1.0)*size)/length(size);
+                return catEye*smoothstep(.15,1.0,offAxis)*min(1.0,maxAperture/max(aperture,.1));
+            }
+            vec2 pupilOffset(vec2 unit,vec2 axis,float amount) {
+                return unit-axis*dot(unit,axis)*(.55*amount);
             }
             float pupil(float angle) {
                 if (blades < 3) return 1.0;
@@ -71,18 +92,27 @@ final class PhotoPass {
     // mip first and testing only its center depth leaks bright foreground silhouettes.
     private static final String SEPARATE = "#version 330 core\n" + OPTICAL + """
             in vec2 uv;
-            out vec4 result;
+            layout(location=0) out vec4 result;
+            layout(location=1) out vec4 foreground;
+            layout(location=2) out float weightedRadius;
             void main() {
-                float target = manualFocus > 0.0 ? manualFocus : distanceAt(focus);
-                float coverage = smoothstep(1.01, 1.08, distanceAt(uv) / target);
+                float target=focalPlane(), z=distanceAt(uv);
+                float coverage = smoothstep(1.01, 1.08, z / target);
                 vec3 rgb = texelFetch(scene, ivec2(gl_FragCoord.xy), 0).rgb;
                 result = vec4(rgb * coverage, coverage);
+                float radius=z<target ? cocAt(z,target) : 0.0;
+                float mask=smoothstep(1.0,3.0,radius);
+                foreground=vec4(rgb*mask,mask);
+                weightedRadius=radius*mask;
             }
             """;
     private static final String FRAGMENT = "#version 330 core\n" + OPTICAL + """
             in vec2 uv;
             out vec4 result;
             uniform sampler2D highlights, farColor;
+            uniform sampler2D nearColor, nearSize;
+            uniform float diffusion, halo;
+            uniform int diffuser;
             uniform sampler3D grade;
             uniform vec3 low, high;
             uniform float warmth, ev, mist, vignette, fringe, lutMix;
@@ -122,25 +152,50 @@ final class PhotoPass {
                 vec3 mapped = lutSize > 0 ? texture(grade,(p+.5)/n).rgb : vec3(curve(p.r).r,curve(p.g).g,curve(p.b).b);
                 return mix(c,mapped,lutMix);
             }
+            // A distant pixel can still receive light from a defocused silhouette.
+            // Estimate the local disk from the ratio of two filtered moments, then
+            // gather premultiplied color and coverage over the same pupil.
+            vec3 spill(vec3 base,vec2 p,vec2 size,vec2 dir,float strength) {
+                float search=log2(min(size.x*.063,112.0));
+                float occupancy=textureLod(nearColor,p,search).a;
+                if(occupancy<.001) return base;
+                float radius=textureLod(nearSize,p,search).r/occupancy;
+                if(radius<1.0) return base;
+                vec4 layer=vec4(0);
+                float lod=max(0.0,log2(radius/2.6));
+                for(int j=0;j<24;j++) {
+                    float a=float(j)*2.399963;
+                    vec2 d=pupilOffset(vec2(cos(a),sin(a)),dir,strength);
+                    vec2 tap=p+d*pupil(a)*sqrt((float(j)+.5)/24.0)*radius/size;
+                    layer+=textureLod(nearColor,tap,lod);
+                }
+                if(layer.a<.001) return base;
+                vec3 tint=decode(layer.rgb/layer.a);
+                return mix(base,tint,nearStrength*clamp(layer.a/24.0,0.0,1.0));
+            }
             void main() {
                 vec2 size = vec2(textureSize(scene, 0));
-                vec3 color = sampleColor(uv);
+                float target=aperture>0.0 ? focalPlane() : 1e6;
+                vec2 p0=sourceUV(uv,target);
+                vec2 dir=normalize((p0-.5)*size+vec2(.0001));
+                float squeezeAmount=squeeze(p0);
+                vec3 color = sampleColor(p0);
                 float radius = 0.0;
                 if (aperture > 0.0) {
-                    float z = distanceAt(uv);
-                    radius = coc(z);
+                    float z = distanceAt(p0);
+                    radius = cocAt(z,target);
                     if (radius > 0.5) {
                         vec3 sum=vec3(0);
                         float weight = 0.0;
                         float lod = max(0.0,log2(radius/(4.5-1.65*softness)));
                         int taps = radius > 5.0 ? 48 : 16;
-                        float target = manualFocus > 0.0 ? manualFocus : distanceAt(focus);
                         bool behind = z > 1.01 * target;
                         for (int i = 0; i < taps; i++) {
                             float angle = float(i) * 2.399963;
                             float radial = (float(i)+.5)/float(taps);
-                            vec2 p = uv + vec2(cos(angle), sin(angle)) * pupil(angle) * sqrt(radial) * radius / size;
-                            float w = 1.0-softness*.65*radial;
+                            vec2 d=pupilOffset(vec2(cos(angle),sin(angle)),dir,squeezeAmount);
+                            vec2 p = p0 + d * pupil(angle) * sqrt(radial) * radius / size;
+                            float w = (1.0-softness*.65*radial)*(1.0+spherical*(radial-.5)*1.5);
                             if (behind) {
                                 vec4 farSample = textureLod(farColor,p,lod);
                                 w *= farSample.a;
@@ -153,26 +208,37 @@ final class PhotoPass {
                         }
                         if(weight>.001) color=mix(color,sum/weight,smoothstep(.5,1.8,radius));
                     } else if (softness>0.0) {
-                        vec3 blur=decode(textureLod(scene,uv,1.0).rgb);
+                        vec3 blur=decode(textureLod(scene,p0,1.0).rgb);
                         vec3 detail=clamp(color-blur,-color*.18,color*.18);
                         color+=detail*.65*softness*(1.0-smoothstep(.0,.5,radius));
                     }
                 }
-                vec2 axis = uv*2.0-1.0;
+                vec2 axis = p0*2.0-1.0;
                 float r2 = dot(axis,axis);
                 if (fringe>0.0) {
                     vec2 shift = axis*r2*fringe*0.002;
                     float lod = max(0.0,log2(max(1.0,radius*.5)));
-                    vec3 base = textureLod(scene,uv,lod).rgb;
-                    vec2 delta = vec2(textureLod(scene,uv+shift,lod).r,textureLod(scene,uv-shift,lod).b)-base.rb;
+                    vec3 base = textureLod(scene,p0,lod).rgb;
+                    vec2 delta = vec2(textureLod(scene,p0+shift,lod).r,textureLod(scene,p0-shift,lod).b)-base.rb;
                     color.rb += sensorPath ? delta : delta*base.rb*1.6;
                 }
                 if (mist>0.0) {
-                    vec3 soft = textureLod(scene,uv,3.0).rgb*.65 + textureLod(scene,uv,5.0).rgb*.35;
+                    vec3 soft = textureLod(scene,p0,3.0).rgb*.65 + textureLod(scene,p0,5.0).rgb*.35;
                     vec3 haze = sensorPath ? soft : soft*soft;
                     color = mix(color,haze,mist*.28) + mist*haze*.42;
                 }
-                if (scatterOn) color += texture(highlights,uv).rgb;
+                if (aperture>0.0 && nearStrength>0.0) color=spill(color,p0,size,dir,squeezeAmount);
+                if (scatterOn) color += texture(highlights,p0).rgb;
+                if (diffuser!=0 || halo>0.0) {
+                    float lod=max(1.0,log2(size.y/110.0));
+                    vec3 closeGlow=decode(textureLod(scene,p0,lod).rgb);
+                    vec3 wideGlow=decode(textureLod(scene,p0,lod+2.0).rgb);
+                    vec3 soft=mix(closeGlow,wideGlow,.35);
+                    vec3 bright=max(soft-.09,vec3(0));
+                    if (diffuser==1) color=mix(color,soft,.09*diffusion)+bright*.5*diffusion;
+                    if (diffuser==2) color=mix(color,soft,.32*diffusion)+(.018+.24*wideGlow)*diffusion;
+                    color+=halo*bright*vec3(.75,.34,.15);
+                }
                 color *= exp(-vignette*r2*r2*.95);
                 color *= exp2(ev);
                 color *= exp2(vec3(warmth, 0.0, -warmth));
@@ -216,9 +282,13 @@ final class PhotoPass {
                     float v=peak(texelFetch(scene,clamp(p+ivec2(i,j),ivec2(0),size-1),0).rgb);
                     if(v>best || (v==best && (j<0 || (j==0 && i<0)))) return;
                 }
-                float contrast = best - peak(textureLod(scene,pos,3.5).rgb);
-                energy = (sensorPath ? source : source*source) * smoothstep(.58,.96,best) * smoothstep(.12,.58,contrast);
-                radius = coc(distanceAt(pos));
+                // A textured emissive surface has many local maxima. Compare relative
+                // contrast, not raw HDR units, and bound only the extra sprite energy.
+                // The scene itself keeps its unclamped radiance in the normal gather.
+                float contrast = (best - peak(textureLod(scene,pos,3.5).rgb)) / max(1.0,best);
+                vec3 tint = sensorPath ? source / max(1.0,best) : source*source;
+                energy = tint * smoothstep(.58,.96,best) * smoothstep(.12,.58,contrast);
+                radius = aperture>0.0 ? cocAt(distanceAt(pos),focalPlane()) : 0.0;
             }
             """;
     private static final String SPRITES = "#version 330 core\n" + OPTICAL + """
@@ -231,12 +301,14 @@ final class PhotoPass {
             flat out int kind;
             flat out vec2 direction;
             flat out float sourceZ;
+            flat out float clipping;
             void sprite(vec2 center, float r, vec3 c, int type) {
                 vec2 size=vec2(textureSize(scene,0));
                 for (int i=0;i<4;i++) {
                     coord=vec2(i%2,i/2)*2.0-1.0;
                     tint=c; kind=type;
                     direction=normalize(gl_in[0].gl_Position.xy*size+vec2(.001));
+                    clipping=type==0 ? squeeze(center*.5+.5) : 0.0;
                     sourceZ=distanceAt(gl_in[0].gl_Position.xy*.5+.5);
                     gl_Position=vec4(center+coord*2.0*r/size,0,1);
                     EmitVertex();
@@ -261,17 +333,25 @@ final class PhotoPass {
             flat in int kind;
             flat in vec2 direction;
             flat in float sourceZ;
+            flat in float clipping;
             out vec4 result;
             void main() {
                 float a=atan(coord.y,coord.x), r=length(coord);
                 vec3 c=tint;
                 if(kind==0 || kind==3) {
-                    float d=r/pupil(a);
+                    // Intersection of two offset circular stops produces a tangential cat-eye.
+                    vec2 shift=direction*clipping*.51;
+                    float d=max(length(coord+shift),length(coord-shift))/pupil(a);
                     float edge = clamp(fwidth(d)*1.25,.085,.35);
                     if(d>1.0) discard;
-                    float target = manualFocus > 0.0 ? manualFocus : distanceAt(focus);
+                    float target = focalPlane();
                     if(kind==0 && distanceAt(gl_FragCoord.xy/vec2(textureSize(scene,0)))<min(sourceZ*.85,target*1.12)) discard;
                     c*=(.69+.15*smoothstep(.55,.88,d))*(1.0-smoothstep(1.0-edge-.14*softness,1.0,d));
+                    if(kind==0) {
+                        float signZ=sourceZ<target ? 1.0 : -1.0;
+                        c*=max(.05,1.0+spherical*(2.0*d*d-1.0));
+                        c*=1.0+vec3(.58,-.6,.53)*longitudinal*signZ*smoothstep(.56,.93,d);
+                    }
                     if(kind==3) c*=vec3(.38,1.0,.71);
                 } else if(kind==1) {
                     float s=abs(cos(a*float(spikes)*.5));
@@ -340,6 +420,12 @@ final class PhotoPass {
         glUniform1f(glGetUniformLocation(id,"lens"),view.mm());
         glUniform1f(glGetUniformLocation(id,"maxAperture"),view.kit.body==CameraKit.Body.INSTANT?8f:view.kit.lens.open);
         glUniform1f(glGetUniformLocation(id,"softness"),view.kit.softness*.5f);
+        glUniform1f(glGetUniformLocation(id,"catEye"),lens.cat*.1f);
+        glUniform1f(glGetUniformLocation(id,"longitudinal"),lens.axial*.1f);
+        glUniform1f(glGetUniformLocation(id,"spherical"),lens.sphere*.1f);
+        glUniform1f(glGetUniformLocation(id,"nearStrength"),lens.near*.1f);
+        glUniform1f(glGetUniformLocation(id,"distortion"),lens.warp*.009f);
+        glUniform1f(glGetUniformLocation(id,"breathing"),lens.breath*.1f);
         glUniform1f(glGetUniformLocation(id,"sensorWidth"),view.sensorWidth());
         glUniform1f(glGetUniformLocation(id,"manualFocus"),lens.distance());
         glUniform1i(glGetUniformLocation(id,"blades"),lens.sides());
@@ -406,6 +492,10 @@ final class PhotoPass {
         int srcA=glGetInteger(GL_BLEND_SRC_ALPHA), dstA=glGetInteger(GL_BLEND_DST_ALPHA);
         int eq=glGetInteger(GL_BLEND_EQUATION_RGB), eqA=glGetInteger(GL_BLEND_EQUATION_ALPHA);
         boolean scissor = glIsEnabled(GL_SCISSOR_TEST), cull = glIsEnabled(GL_CULL_FACE);
+        glActiveTexture(GL_TEXTURE6);
+        int tex6=glGetInteger(GL_TEXTURE_BINDING_2D), sampler6=glGetInteger(GL_SAMPLER_BINDING);
+        glActiveTexture(GL_TEXTURE5);
+        int tex5=glGetInteger(GL_TEXTURE_BINDING_2D), sampler5=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE4);
         int tex4=glGetInteger(GL_TEXTURE_BINDING_2D), sampler4=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE3);
@@ -427,8 +517,7 @@ final class PhotoPass {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
             if (main.width != width || main.height != height) {
                 releaseSensor();
-                if (farLayer!=0) glDeleteTextures(farLayer);
-                farLayer=0;
+                releaseDepthLayers();
                 width = main.width;
                 height = main.height;
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
@@ -451,22 +540,30 @@ final class PhotoPass {
             glBindSampler(1, 0);
             glBindTexture(GL_TEXTURE_2D, depth);
             if (v.aperture()>0 && depth!=0 && projection!=null) {
-                glActiveTexture(GL_TEXTURE4);
-                glBindSampler(4,0);
-                if (farLayer==0) {
-                    farLayer=glGenTextures();
-                    glBindTexture(GL_TEXTURE_2D,farLayer);
-                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
-                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
-                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-                    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA16F,width,height,0,GL_RGBA,GL_FLOAT,0L);
-                } else glBindTexture(GL_TEXTURE_2D,farLayer);
-                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,farLayer,0);
-                opticalUniforms(separate,v,depth,projection,raw);
-                glDrawArrays(GL_TRIANGLES,0,3);
-                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,raw?sensor:color.glId(),0);
-                glGenerateMipmap(GL_TEXTURE_2D);
+                boolean near = v.optics.near>0;
+                farLayer=depthLayer(4,farLayer,GL_RGBA16F);
+                if(near) {
+                    nearLayer=depthLayer(5,nearLayer,GL_RGBA16F);
+                    nearRadius=depthLayer(6,nearRadius,GL_R16F);
+                    glDrawBuffers(new int[]{GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1,GL_COLOR_ATTACHMENT2});
+                }
+                try {
+                    if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
+                        throw new IllegalStateException("Depth layers incomplete");
+                    opticalUniforms(separate,v,depth,projection,raw);
+                    glDrawArrays(GL_TRIANGLES,0,3);
+                } finally {
+                    if(near) {
+                        glDrawBuffer(GL_COLOR_ATTACHMENT0);
+                        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_TEXTURE_2D,0,0);
+                        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT2,GL_TEXTURE_2D,0,0);
+                    }
+                    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,raw?sensor:color.glId(),0);
+                }
+                for(int i=4;i<=(near?6:4);i++) {
+                    glActiveTexture(GL_TEXTURE0+i);
+                    glGenerateMipmap(GL_TEXTURE_2D);
+                }
             }
             Optics o = v.optics;
             float stars = o.linked ? 0f : o.stars < 0 ? 0f : o.stars * .1f;
@@ -493,6 +590,11 @@ final class PhotoPass {
             opticalUniforms(program,v,depth,projection,raw);
             glUniform1i(uniform("highlights"),2);
             glUniform1i(uniform("farColor"),4);
+            glUniform1i(uniform("nearColor"),5);
+            glUniform1i(uniform("nearSize"),6);
+            glUniform1i(uniform("diffuser"),o.diffuser);
+            glUniform1f(uniform("diffusion"),o.diffusion*.1f);
+            glUniform1f(uniform("halo"),o.halo*.1f);
             glUniform1i(uniform("scatterOn"),lights?1:0);
             glUniform1i(uniform("grade"),3);
             glUniform1f(uniform("mist"),o.mist*.1f);
@@ -529,6 +631,12 @@ final class PhotoPass {
             if (z) glEnable(GL_DEPTH_TEST);
             if (scissor) glEnable(GL_SCISSOR_TEST);
             if (cull) glEnable(GL_CULL_FACE);
+            glActiveTexture(GL_TEXTURE6);
+            glBindTexture(GL_TEXTURE_2D,tex6);
+            glBindSampler(6,sampler6);
+            glActiveTexture(GL_TEXTURE5);
+            glBindTexture(GL_TEXTURE_2D,tex5);
+            glBindSampler(5,sampler5);
             glActiveTexture(GL_TEXTURE4);
             glBindTexture(GL_TEXTURE_2D,tex4);
             glBindSampler(4,sampler4);
@@ -548,19 +656,35 @@ final class PhotoPass {
         }
     }
 
-    private int sensorTexture() {
+    private int depthLayer(int unit,int id,int format) {
+        glActiveTexture(GL_TEXTURE0+unit);
+        glBindSampler(unit,0);
+        if(id==0) id=allocateTexture(format);
+        else glBindTexture(GL_TEXTURE_2D,id);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0+unit-4,GL_TEXTURE_2D,id,0);
+        return id;
+    }
+
+    private void releaseDepthLayers() {
+        if (farLayer!=0) glDeleteTextures(farLayer);
+        if (nearLayer!=0) glDeleteTextures(nearLayer);
+        if (nearRadius!=0) glDeleteTextures(nearRadius);
+        nearLayer=nearRadius=farLayer=0;
+    }
+
+    private int allocateTexture(int format) {
         int id=glGenTextures();
         glBindTexture(GL_TEXTURE_2D,id);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,width,height,0,GL_RGBA,GL_FLOAT,0L);
+        glTexImage2D(GL_TEXTURE_2D,0,format,width,height,0,format==GL_R16F?GL_RED:GL_RGBA,GL_FLOAT,0L);
         return id;
     }
 
     private void prepareSensor(Exposure exposure,int finalScene) {
-        if (sensor==0) { sensor=sensorTexture(); linear=sensorTexture(); }
+        if (sensor==0) { sensor=allocateTexture(GL_RGBA32F); linear=allocateTexture(GL_RGBA32F); }
         glBindTexture(GL_TEXTURE_2D,linear);
         transfer(exposure.rgb,true);
         if (exposure.before!=0) {
@@ -610,7 +734,7 @@ final class PhotoPass {
     void close() {
         releaseSensor();
         if (separate!=0) glDeleteProgram(separate);
-        if (farLayer!=0) glDeleteTextures(farLayer);
+        releaseDepthLayers();
         separate=farLayer=0;
         if (merge!=0) glDeleteProgram(merge);
         merge=0;

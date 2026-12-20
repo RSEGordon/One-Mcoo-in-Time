@@ -14,7 +14,7 @@ import static dev.mcoo.time.Viewfinder.Setting.*;
 
 /** Instrument graphics are cached independently of Minecraft's bitmap font and GUI scale. */
 final class FinderDisplay {
-    static final int FN = -2, DISP = -3, HELP = -4, LENS = -5, BAG = -6;
+    static final int FN = -2, DISP = -3, HELP = -4, LENS = -5, BAG = -6, GLASS = -7;
     private static final Identifier ID = Identifier.fromNamespaceAndPath("one_mcoo_in_time", "evf");
     private static final Color WHITE = new Color(249,250,251), AMBER = new Color(255,179,46),
             GREEN = new Color(94,255,143), RED = new Color(255,62,57), BLACK = new Color(10,12,15),
@@ -39,7 +39,7 @@ final class FinderDisplay {
         if (v.equipment.open) return v.equipment.hit(x-(w-740)/2,y-(h-470)/2);
         if (v.menu) {
             int col = x - (w-700)/2, row = y - (h-235);
-            if (row >= -43 && row < -6 && col>=0 && col<222) return col<105 ? FN : LENS;
+            if (row >= -43 && row < -6 && col>=0 && col<318) return col<106 ? FN : col<212 ? LENS : GLASS;
             return col >= 0 && col < 700 && row >= 0 && row < 160 ? row/80*5+col/140 : -1;
         }
         if (v.display > 1) return -1;
@@ -225,17 +225,18 @@ final class FinderDisplay {
     private void quick(Viewfinder v,int hover) {
         int x=(w-700)/2,y=h-235;
         box(x-6,y-43,712,38,PANEL);
-        box(x+(v.lensMenu?106:0),y-40,104,30,AMBER);
-        text("Fn  拍摄", x+52,y-25,15,v.lensMenu?WHITE:BLACK);
-        text("L  镜头", x+158,y-25,15,v.lensMenu?BLACK:WHITE);
-        text(v.lensMenu ? "滚轮调整    R 重置镜头    Tab 切页" : "滚轮调整    Tab 切页", x+520,y-25,14,DIM);
+        box(x+106*v.page,y-40,104,30,AMBER);
+        text("Fn  拍摄", x+52,y-25,15,v.page==0?BLACK:WHITE);
+        text("L  镜头", x+158,y-25,15,v.page==1?BLACK:WHITE);
+        text("O  光学", x+264,y-25,15,v.page==2?BLACK:WHITE);
+        text(v.page!=0 ? "滚轮调整    R 重置    Tab 切页" : "滚轮调整    Tab 切页", x+520,y-25,14,DIM);
         box(x-6,y-6,712,172,new Color(4,6,8,213));
         for (var s : values()) {
             int i=s.ordinal(), l=x+i%5*140, top=y+i/5*80;
             boolean active = (hover>=0 ? hover : v.selected)==i;
             box(l+1,top+1,138,78,active?AMBER:new Color(41,45,50,225));
-            String title = v.lensMenu ? Optics.Control.values()[i].title : s.title;
-            String value = v.lensMenu ? v.optics.value(i) : v.value(s);
+            String title = v.page==2 ? Optics.Glass.values()[i].title : v.page==1 ? Optics.Control.values()[i].title : s.title;
+            String value = v.page==2 ? v.optics.glassValue(i) : v.page==1 ? v.optics.value(i) : v.value(s);
             if (value.length()>13) value = value.substring(0,12)+"…";
             text(title,l+70,top+21,15,active?BLACK:DIM);
             text(value,l+70,top+53,value.length()>9?13:value.length()>5?17:22,active?BLACK:WHITE);
@@ -248,6 +249,6 @@ final class FinderDisplay {
         text("ONE MCOO IN TIME     /     操作指南",x,y-158,21,AMBER);
         String[] keys={"空格   拍摄      V   录像", "D   DISP      X   Fn 快捷设置", "滚轮   焦距      右拖   转动相机", "中键拖动   平移      按住滚动   前后", "左键   对焦      Q / E   横滚", "1 / 2   保存机位      P   回放", "M   曝光模式      I   感光度", "A   光圈      [ / ]   曝光补偿", "W   白平衡      C   风格", "T   自拍      F   格式", "G   网格      H   隐藏", "R   复位      Tab   HiOre 面板"};
         for(int i=0;i<keys.length;i++) text(keys[i],x+(i%2==0?-167:167),y-103+i/2*41,16,WHITE);
-        text("B   器材库      ·      L   镜头与滤镜      ·      按任意键返回",x,y+156,15,DIM);
+        text("B   器材库      ·      L   镜头与滤镜      ·      O   光学      ·      按任意键返回",x,y+156,15,DIM);
     }
 }

@@ -27,7 +27,8 @@ public final class Viewfinder extends Screen {
     private static final int[] TEMPS = {5600,6500,7500,3200,4000,4800};
     private static final String[] LOOKS = {"STD", "CHROME", "CINE", "MONO"};
     private int lens = 1, stop = 4, speed = 4, sensitivity, white;
-    boolean grid, manual, menu, help, lensMenu;
+    boolean grid, manual, menu, help;
+    int page;
     Optics optics = new Optics();
     final CameraKit kit = CameraKit.INSTANCE;
     final Equipment equipment = new Equipment();
@@ -83,6 +84,7 @@ public final class Viewfinder extends Screen {
         while (LENSES[lens]>kit.lens.max) lens--;
         if (stop!=0 && STOPS[stop]<kit.lens.open) while (STOPS[stop]<kit.lens.open) stop++;
         optics.blades=kit.lens.blades==0?0:kit.lens.blades-2;
+        optics.profile(kit.lens,kit.body==CameraKit.Body.INSTANT);
         focusX=focusY=.5f;
         overlay.invalidate();
     }
@@ -157,7 +159,12 @@ public final class Viewfinder extends Screen {
         };
     }
     private void adjust(Setting s, int delta) {
-        if (menu && lensMenu) {
+        if (menu && page==2) {
+            optics.adjustGlass(s.ordinal(),delta,kit);
+            overlay.invalidate();
+            return;
+        }
+        if (menu && page==1) {
             try {
                 optics.adjust(s.ordinal(),delta);
                 if (s.ordinal()==0 && stop==0) { stop=3; while (STOPS[stop]<kit.lens.open) stop++; }
@@ -192,9 +199,9 @@ public final class Viewfinder extends Screen {
         }
         overlay.invalidate();
     }
-    private void openMenu(boolean lensPage) {
-        menu = true; lensMenu = lensPage; selected = 0;
-        if (lensPage) try { optics.scan(); }
+    private void openMenu(int next) {
+        menu = true; page = next; selected = 0;
+        if (page==1) try { optics.scan(); }
         catch (java.io.IOException e) { notify("滤镜目录不可用"); }
         overlay.invalidate();
     }
@@ -234,8 +241,9 @@ public final class Viewfinder extends Screen {
             selected = hit;
             adjust(Setting.values()[selected], e.button() == GLFW_MOUSE_BUTTON_RIGHT ? -1 : 1);
         } else if (hit == FinderDisplay.BAG) bag();
-        else if (hit == FinderDisplay.LENS) openMenu(true);
-        else if (hit == FinderDisplay.FN) openMenu(false);
+        else if (hit == FinderDisplay.LENS) openMenu(1);
+        else if (hit == FinderDisplay.GLASS) openMenu(2);
+        else if (hit == FinderDisplay.FN) openMenu(0);
         else if (menu) menu = false;
         else if (hit == FinderDisplay.DISP) display = (display+1)%4;
         else if (hit == FinderDisplay.HELP) help = true;
@@ -282,9 +290,15 @@ public final class Viewfinder extends Screen {
                 case GLFW_KEY_ENTER, GLFW_KEY_RIGHT_BRACKET -> adjust(Setting.values()[selected], 1);
                 case GLFW_KEY_LEFT_BRACKET -> adjust(Setting.values()[selected], -1);
                 case GLFW_KEY_SPACE -> shutterButton();
-                case GLFW_KEY_TAB -> openMenu(!lensMenu);
-                case GLFW_KEY_L, GLFW_KEY_X -> { if (lensMenu == (event.key()==GLFW_KEY_L)) menu = false; else openMenu(!lensMenu); }
-                case GLFW_KEY_R -> { if (lensMenu) { optics = new Optics(); fitLens(); openMenu(true); } }
+                case GLFW_KEY_TAB -> openMenu((page+1)%3);
+                case GLFW_KEY_L, GLFW_KEY_X, GLFW_KEY_O -> {
+                    int next=event.key()==GLFW_KEY_L?1:event.key()==GLFW_KEY_O?2:0;
+                    if(page==next) menu=false; else openMenu(next);
+                }
+                case GLFW_KEY_R -> {
+                    if(page==1) { optics=new Optics(); fitLens(); openMenu(1); }
+                    if(page==2) { optics.automatic=true; optics.profile(kit.lens,kit.body==CameraKit.Body.INSTANT); overlay.invalidate(); }
+                }
                 case GLFW_KEY_ESCAPE -> menu = false;
             }
             return true;
@@ -294,8 +308,9 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_B -> bag();
             case GLFW_KEY_ENTER, GLFW_KEY_SPACE -> shutterButton();
             case GLFW_KEY_D -> display = (display+1)%4;
-            case GLFW_KEY_X -> openMenu(false);
-            case GLFW_KEY_L -> openMenu(true);
+            case GLFW_KEY_X -> openMenu(0);
+            case GLFW_KEY_L -> openMenu(1);
+            case GLFW_KEY_O -> openMenu(2);
             case GLFW_KEY_SLASH -> help = true;
             case GLFW_KEY_M -> adjust(Setting.MODE, 1);
             case GLFW_KEY_I -> adjust(Setting.ISO, 1);
