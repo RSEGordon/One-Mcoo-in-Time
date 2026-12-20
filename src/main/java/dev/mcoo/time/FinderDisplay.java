@@ -168,7 +168,7 @@ final class FinderDisplay {
         text(v.aperture()==0?"OFF":v.optics.focus==0?"AF-C":"MF",185,29,18,WHITE);
         g.drawRect(222,19,29,20); g.fillRect(232,25,9,8);
         if (w>850) text(v.value(WB),302,29,17,WHITE);
-        String file = rec==null?v.value(FORMAT):"422 HQ   30p";
+        String file = rec==null?v.value(FORMAT):(v.kit.log?"422 HQ   ":"H.264   ")+v.kit.fps+"p";
         box(w-180,15,160,29,PANEL); text(file,w-100,29,file.length()>12?14:17,WHITE);
         text(v.value(LOOK),w-235,29,16,WHITE);
         if (rec != null) { g.setColor(RED); g.setStroke(new BasicStroke(5)); g.drawRect(2,2,w-4,h-4); }

@@ -6,18 +6,20 @@ import static org.lwjgl.glfw.GLFW.*;
 
 /** Camera bag: the preview follows the selected kit; changes are saved on exit. */
 final class Equipment {
-    private static final String[] TABS={"机身","镜头","胶卷","测光"};
+    private static final String[] TABS={"机身","镜头","胶卷","测光","输出"};
     private static final String[] METERS={"平均测光","中央重点","点测光","光影原生"};
     private static final String[] DETAIL={"取整个画幅的亮度","提高画面中心权重","取对焦框附近的亮度","不做自动亮度补偿"};
     private static final Color INK=new Color(17,20,24), GOLD=new Color(255,187,65), WHITE=new Color(244,246,248), DIM=new Color(165,176,188);
     private final CameraKit kit=CameraKit.INSTANCE;
     boolean open;
     private int tab;
+    private int row;
     private int count() {
         return switch(tab) {
             case 0 -> Body.values().length;
             case 1 -> kit.body==Body.INSTANT?0:Lens.values().length;
             case 2 -> kit.stock()==null?0:kit.body==Body.FILM?4:2;
+            case 4 -> 5;
             default -> METERS.length;
         };
     }
@@ -26,11 +28,12 @@ final class Equipment {
             case 0 -> kit.body.ordinal();
             case 1 -> kit.lens.ordinal();
             case 2 -> kit.stock()==null?-1:kit.stock().ordinal()-(kit.body==Body.INSTANT?4:0);
+            case 4 -> row;
             default -> kit.meter;
         };
     }
     int hit(int x,int y) {
-        if(x>=16 && x<424 && y>=52 && y<91) return 10+(x-16)/102;
+        if(x>=16 && x<16+TABS.length*102 && y>=52 && y<91) return 10+(x-16)/102;
         if(x>=390 && x<720 && y>=105 && y<105+count()*49) return (y-105)/49;
         if(x>=523 && x<720 && y>=417 && y<459) return 20;
         if(tab==2 && kit.remaining()==0 && x>=390 && x<516 && y>=417 && y<459) return 21;
@@ -38,11 +41,13 @@ final class Equipment {
     }
     void key(Viewfinder v,int key) {
         switch(key) {
-            case GLFW_KEY_ESCAPE, GLFW_KEY_ENTER, GLFW_KEY_B -> choose(v,20);
-            case GLFW_KEY_LEFT -> choose(v,10+(tab+3)%4);
-            case GLFW_KEY_RIGHT, GLFW_KEY_TAB -> choose(v,10+(tab+1)%4);
+            case GLFW_KEY_ESCAPE, GLFW_KEY_B -> choose(v,20);
+            case GLFW_KEY_ENTER -> choose(v,tab==4?row:20);
+            case GLFW_KEY_LEFT -> choose(v,10+Math.floorMod(tab-1,TABS.length));
+            case GLFW_KEY_RIGHT, GLFW_KEY_TAB -> choose(v,10+(tab+1)%TABS.length);
             case GLFW_KEY_UP, GLFW_KEY_DOWN -> {
-                if (count()>0) choose(v,Math.floorMod(current()+(key==GLFW_KEY_UP?-1:1),count()));
+                if (tab==4) { row=Math.floorMod(row+(key==GLFW_KEY_UP?-1:1),count()); v.overlay.invalidate(); }
+                else if (count()>0) choose(v,Math.floorMod(current()+(key==GLFW_KEY_UP?-1:1),count()));
             }
             case GLFW_KEY_R -> choose(v,21);
         }
@@ -50,7 +55,7 @@ final class Equipment {
     void choose(Viewfinder v,int hit) {
         if(hit==20) { open=false; kit.save(); }
         if(hit==21 && tab==2 && kit.remaining()==0) kit.reload();
-        if(hit>=10 && hit<=13) tab=hit-10;
+        if(hit>=10 && hit<10+TABS.length) tab=hit-10;
         if(hit>=0 && hit<count()) {
             switch(tab) {
                 case 0 -> { kit.body=Body.values()[hit]; v.fitLens(); }
@@ -60,6 +65,19 @@ final class Equipment {
                     else kit.instant=Stock.values()[hit+4];
                 }
                 case 3 -> kit.meter=hit;
+                case 4 -> {
+                    row=hit;
+                    switch(hit) {
+                        case 0 -> kit.cycleFormat(1);
+                        case 1 -> { if (kit.stock()==null) kit.log=!kit.log; }
+                        case 2 -> {
+                            int i=java.util.Arrays.binarySearch(RATES,kit.fps);
+                            kit.fps=RATES[(i+1)%RATES.length];
+                        }
+                        case 3 -> kit.softness=(kit.softness+1)%3;
+                        case 4 -> { kit.defaultOutput(); kit.softness=1; }
+                    }
+                }
             }
         }
         v.overlay.invalidate();
@@ -71,7 +89,7 @@ final class Equipment {
         g.setColor(new Color(13,16,20,248));g.fillRoundRect(0,0,740,470,16,16);
         label(g,"ONE MCOO   /   器材库",22,33,19,WHITE);
         label(g,"CAMERA BAG",601,32,15,DIM);
-        for(int i=0;i<4;i++) {
+        for(int i=0;i<TABS.length;i++) {
             g.setColor(i==tab?GOLD:hover==10+i?Color.GRAY:INK);
             g.fillRoundRect(16+i*102,52,98,38,5,5);
             label(g,TABS[i],46+i*102,78,17,i==tab?INK:WHITE);
@@ -96,6 +114,21 @@ final class Equipment {
                 var l=Lens.values()[i];title=l.name+"   "+l.label();sub=l.blades==0?"自定义光圈":l.blades+" 片光圈叶片";
             } else if(tab==2) {
                 var s=Stock.values()[i+(kit.body==Body.FILM?0:4)];title=s.name;sub="ISO "+s.iso+"    "+kit.left(s)+" / "+s.capacity+" EXP";
+            } else if(tab==4) {
+                title=switch(i) {
+                    case 0 -> "照片    "+kit.selected().label;
+                    case 1 -> "录像    "+(kit.stock()!=null?"仅数码机身":kit.log?"S-Log3 · MOV":"标准 · MP4");
+                    case 2 -> "帧率    "+kit.fps+" fps";
+                    case 3 -> "焦外质感    "+kit.softnessName();
+                    default -> "恢复输出默认值";
+                };
+                sub=switch(i) {
+                    case 0 -> kit.stock()!=null?"胶卷固定 PNG":Capture.supportsHdr()?"点击切换直出、原片或组合":"当前光影仅支持 PNG / JPEG";
+                    case 1 -> kit.log?"ProRes 422 HQ · S-Gamut3.Cine":"H.264 · 保留机内风格";
+                    case 2 -> "24 / 25 / 30 / 50 / 60";
+                    case 3 -> "自然 / 柔化 / 奶油";
+                    default -> "PNG · MP4 · 30 fps · 柔化";
+                };
             } else {title=METERS[i];sub=DETAIL[i];}
             label(g,title,405,y+19,16,active?INK:WHITE);label(g,sub,405,y+37,12,active?INK:DIM);
             if(active) label(g,"✓",687,y+29,18,INK);

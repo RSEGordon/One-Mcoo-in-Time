@@ -39,7 +39,7 @@ final class PhotoPass {
             uniform sampler2D scene, depthMap;
             uniform bool sensorPath;
             uniform vec2 focus, projection;
-            uniform float lens, aperture, manualFocus, bokeh, arc, stars, sensorWidth;
+            uniform float lens, aperture, maxAperture, manualFocus, bokeh, arc, stars, sensorWidth, softness;
             uniform int blades, spikes;
             const float PI = 3.14159265;
             float distanceAt(vec2 p) {
@@ -51,13 +51,20 @@ final class PhotoPass {
                 float target = manualFocus > 0.0 ? manualFocus : distanceAt(focus);
                 float width = float(textureSize(scene,0).x);
                 float scale = lens * lens * width / (2000.0 * sensorWidth * aperture * max(target - lens * 0.001, 0.01));
-                return min(min(width * .043, 64.0), scale * abs(z - target) / max(z, 0.01));
+                float disc = scale * abs(z - target) / max(z, 0.01);
+                // Keep the focal plane fixed. The creative settings act only outside it.
+                float separation = smoothstep(.06,.40,abs(z-target)/max(z,target));
+                disc *= 1.0 + softness * separation * (1.1 + 1.25*softness);
+                return min(min(width * .063, 112.0),disc);
             }
             float pupil(float angle) {
                 if (blades < 3) return 1.0;
                 float halfSide = PI / float(blades);
                 float polygon = cos(halfSide) / cos(mod(angle + halfSide, 2.0*halfSide) - halfSide);
-                return mix(polygon, 1.0, 0.32 * (1.0-smoothstep(1.2,5.6,aperture)));
+                // Wide open, the lens barrel defines the pupil. Only stopped-down
+                // blades shape the opening; curved blades soften the polygon corners.
+                float stops = 2.0 * log2(max(aperture / maxAperture, 1.0));
+                return mix(1.0, polygon, 0.86 * smoothstep(0.0, 3.5, stops));
             }
             """;
     private static final String FRAGMENT = "#version 330 core\n" + OPTICAL + """
@@ -111,18 +118,26 @@ final class PhotoPass {
                     float z = distanceAt(uv);
                     radius = coc(z);
                     if (radius > 0.5) {
-                        float weight = 1.0;
-                        float lod = max(0.0,log2(radius/4.5));
-                        int taps = radius > 5.0 ? 40 : 16;
+                        vec3 sum=vec3(0);
+                        float weight = 0.0;
+                        float lod = max(0.0,log2(radius/(4.5-1.65*softness)));
+                        int taps = radius > 5.0 ? 48 : 16;
+                        float target = manualFocus > 0.0 ? manualFocus : distanceAt(focus);
                         for (int i = 0; i < taps; i++) {
                             float angle = float(i) * 2.399963;
-                            vec2 p = uv + vec2(cos(angle), sin(angle)) * pupil(angle) * sqrt((float(i)+0.5)/float(taps)) * radius / size;
+                            float radial = (float(i)+.5)/float(taps);
+                            vec2 p = uv + vec2(cos(angle), sin(angle)) * pupil(angle) * sqrt(radial) * radius / size;
                             float tap = distanceAt(p);
-                            float w = smoothstep(z * 0.85, z * 0.99, tap);
-                            color += decode(textureLod(scene,p,lod).rgb) * w;
+                            float limit = min(z,target*1.35);
+                            float w = smoothstep(limit*.85,limit*.99,tap)*(1.0-softness*.65*radial);
+                            sum += decode(textureLod(scene,p,lod).rgb) * w;
                             weight += w;
                         }
-                        color /= weight;
+                        if(weight>.001) color=mix(color,sum/weight,smoothstep(.5,1.8,radius));
+                    } else if (softness>0.0) {
+                        vec3 blur=decode(textureLod(scene,uv,1.0).rgb);
+                        vec3 detail=clamp(color-blur,-color*.18,color*.18);
+                        color+=detail*.65*softness*(1.0-smoothstep(.0,.5,radius));
                     }
                 }
                 vec2 axis = uv*2.0-1.0;
@@ -214,7 +229,7 @@ final class PhotoPass {
                 if (dot(energy[0],vec3(1))<.002) return;
                 vec2 p=gl_in[0].gl_Position.xy;
                 float r=radius[0], unit=float(textureSize(scene,0).y)/540.0;
-                if (r>2.0 && bokeh>0.0) sprite(p,r,energy[0]*bokeh*min(.56,6.0*unit/r),0);
+                if (r>2.0 && bokeh>0.0) sprite(p,r,energy[0]*bokeh*min(.56,(6.0+3.0*softness)*unit/r),0);
                 if (r<=2.0 && stars>0.0) sprite(p,56.0*unit,energy[0]*stars,1);
                 if (arc>0.0 && length(p)>.08) {
                     sprite(-p*.68,32.0*unit,energy[0]*arc*.17,2);
@@ -234,9 +249,11 @@ final class PhotoPass {
                 vec3 c=tint;
                 if(kind==0 || kind==3) {
                     float d=r/pupil(a);
+                    float edge = clamp(fwidth(d)*1.25,.085,.35);
                     if(d>1.0) discard;
-                    if(kind==0 && distanceAt(gl_FragCoord.xy/vec2(textureSize(scene,0)))<sourceZ*.85) discard;
-                    c*=(.52+.5*smoothstep(.65,.96,d))*(1.0-smoothstep(.91,1.0,d));
+                    float target = manualFocus > 0.0 ? manualFocus : distanceAt(focus);
+                    if(kind==0 && distanceAt(gl_FragCoord.xy/vec2(textureSize(scene,0)))<min(sourceZ*.85,target*1.12)) discard;
+                    c*=(.69+.15*smoothstep(.55,.88,d))*(1.0-smoothstep(1.0-edge-.14*softness,1.0,d));
                     if(kind==3) c*=vec3(.38,1.0,.71);
                 } else if(kind==1) {
                     float s=abs(cos(a*float(spikes)*.5));
@@ -298,6 +315,8 @@ final class PhotoPass {
         glUniform1i(glGetUniformLocation(id,"scene"),0);
         glUniform1i(glGetUniformLocation(id,"depthMap"),1);
         glUniform1f(glGetUniformLocation(id,"lens"),view.mm());
+        glUniform1f(glGetUniformLocation(id,"maxAperture"),view.kit.body==CameraKit.Body.INSTANT?8f:view.kit.lens.open);
+        glUniform1f(glGetUniformLocation(id,"softness"),view.kit.softness*.5f);
         glUniform1f(glGetUniformLocation(id,"sensorWidth"),view.sensorWidth());
         glUniform1f(glGetUniformLocation(id,"manualFocus"),lens.distance());
         glUniform1i(glGetUniformLocation(id,"blades"),lens.sides());

@@ -33,6 +33,7 @@ final class CameraKit {
         final int iso, capacity, curve;
         Stock(String name,int iso,int capacity,int curve) { this.name=name; this.iso=iso; this.capacity=capacity; this.curve=curve; }
     }
+    static final int[] RATES={24,25,30,50,60};
     static final CameraKit INSTANCE = new CameraKit();
     private final Path path = FabricLoader.getInstance().getConfigDir().resolve("one_mcoo_in_time/camera.properties");
     private final int[] used = new int[Stock.values().length];
@@ -40,6 +41,21 @@ final class CameraKit {
     Lens lens = Lens.FREE;
     Stock film = Stock.NEG, instant = Stock.COLOR;
     int meter = 3;
+    Capture.Format photo=Capture.Format.PNG;
+    boolean log;
+    int fps=30;
+    int softness=1;
+    String softnessName() { return switch(softness) { case 0 -> "自然"; case 2 -> "奶油"; default -> "柔化"; }; }
+    Capture.Format selected() {
+        return stock()!=null || (photo.hdr && !Capture.supportsHdr()) ? Capture.Format.PNG : photo;
+    }
+    void cycleFormat(int d) {
+        if (stock()!=null) return;
+        var choices=Capture.Format.values();
+        do { photo=choices[Math.floorMod(photo.ordinal()+d,choices.length)]; }
+        while(d!=0 && photo.hdr && !Capture.supportsHdr());
+    }
+    void defaultOutput() { photo=Capture.Format.PNG; log=false; fps=30; }
     String meterName() { return new String[]{"平均测光","中央重点","点测光","光影原生"}[meter]; }
     Stock stock() { return body==Body.DIGITAL ? null : body==Body.FILM ? film : instant; }
     int remaining() { return left(stock()); }
@@ -60,6 +76,11 @@ final class CameraKit {
             if (b.capacity==8) instant=b;
             meter=Math.clamp(Integer.parseInt(p.getProperty("meter","3")),0,3);
             for(Stock s:Stock.values()) used[s.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty(s.name(),"0")),0,s.capacity);
+            photo=Capture.Format.valueOf(p.getProperty("photo","PNG"));
+            softness=Math.clamp(Integer.parseInt(p.getProperty("softness","1")),0,2);
+            log=Boolean.parseBoolean(p.getProperty("log","false"));
+            int rate=Integer.parseInt(p.getProperty("fps","30"));
+            for (int value:RATES) if(rate==value) fps=rate;
         } catch (IOException | IllegalArgumentException e) { LoggerFactory.getLogger("OneMcooInTime").warn("Camera settings",e); }
     }
     synchronized void save() {
@@ -67,6 +88,10 @@ final class CameraKit {
         p.setProperty("body",body.name()); p.setProperty("lens",lens.name());
         p.setProperty("film",film.name()); p.setProperty("instant",instant.name());
         p.setProperty("meter",Integer.toString(meter));
+        p.setProperty("photo",photo.name());
+        p.setProperty("softness",Integer.toString(softness));
+        p.setProperty("log",Boolean.toString(log));
+        p.setProperty("fps",Integer.toString(fps));
         for(Stock s:Stock.values()) p.setProperty(s.name(),Integer.toString(used[s.ordinal()]));
         try {
             Files.createDirectories(path.getParent());

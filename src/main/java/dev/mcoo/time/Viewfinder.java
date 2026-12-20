@@ -26,8 +26,7 @@ public final class Viewfinder extends Screen {
     private static final int[] SPEEDS = {15,30,60,125,250,500,1000,2000,4000,8000};
     private static final int[] TEMPS = {5600,6500,7500,3200,4000,4800};
     private static final String[] LOOKS = {"STD", "CHROME", "CINE", "MONO"};
-    private static final String[] FORMATS = {"PNG", "EXR+PNG", "DNG+PNG", "DNG+EXR+PNG"};
-    private int lens = 1, stop = 4, format, speed = 4, sensitivity, white;
+    private int lens = 1, stop = 4, speed = 4, sensitivity, white;
     boolean grid, manual, menu, help, lensMenu;
     Optics optics = new Optics();
     final CameraKit kit = CameraKit.INSTANCE;
@@ -49,7 +48,6 @@ public final class Viewfinder extends Screen {
 
     public Viewfinder() {
         super(Component.literal("One Mcoo in Time"));
-        if (Capture.supportsHdr()) format = Capture.Format.DNG.ordinal();
         fitLens();
     }
     public static Viewfinder active() {
@@ -67,7 +65,7 @@ public final class Viewfinder extends Screen {
         String status = Capture.status;
         if (!status.equals(previousStatus)) {
             previousStatus = status;
-            if (!status.startsWith("M-Log /") && !status.startsWith("正在")) notify(status.startsWith("已保存") ? "已保存" : status);
+            if (!status.startsWith("S-Log3 /") && !status.startsWith("MP4 /") && !status.startsWith("正在")) notify(status.startsWith("已保存") ? "已保存" : status);
         }
         if (countdown != 0 && System.nanoTime() >= countdown) shoot();
         if (minecraft.player == null) onClose();
@@ -154,7 +152,7 @@ public final class Viewfinder extends Screen {
             case WB -> kelvin() + "K";
             case LOOK -> LOOKS[look];
             case DRIVE -> drive == 0 ? "S" : drive == 1 ? "2s" : "10s";
-            case FORMAT -> kit.stock()==null?FORMATS[format]:kit.stock().name+"  "+kit.remaining();
+            case FORMAT -> kit.stock()==null?kit.selected().label:kit.stock().name+"  "+kit.remaining();
             case GRID -> grid ? "3 × 3" : "OFF";
         };
     }
@@ -189,7 +187,7 @@ public final class Viewfinder extends Screen {
             case WB -> white = Math.floorMod(white+delta, TEMPS.length);
             case LOOK -> look = Math.floorMod(look+delta, LOOKS.length);
             case DRIVE -> drive = Math.floorMod(drive+delta, 3);
-            case FORMAT -> { if (kit.stock()==null) format = Capture.supportsHdr() ? Math.floorMod(format+delta, FORMATS.length) : 0; else notify("按 B 更换胶卷"); }
+            case FORMAT -> { if (kit.stock()==null) { kit.cycleFormat(delta); kit.save(); } else notify("按 B 更换胶卷"); }
             case GRID -> grid = !grid;
         }
         overlay.invalidate();
@@ -202,7 +200,7 @@ public final class Viewfinder extends Screen {
     }
     private void shoot() {
         countdown = 0;
-        if (Capture.request(kit.stock()==null?Capture.Format.values()[format]:Capture.Format.PNG)) flashUntil = System.nanoTime()+100_000_000L;
+        if (Capture.request(kit.selected())) flashUntil = System.nanoTime()+100_000_000L;
         else notify(Capture.status);
     }
     private void shutterButton() {
