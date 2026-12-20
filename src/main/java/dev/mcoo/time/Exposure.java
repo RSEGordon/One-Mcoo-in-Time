@@ -18,6 +18,10 @@ final class Exposure {
     boolean automatic() { return mode==Mode.AUTO || autoIso; }
     void lock(float meter) { lockedMeter=meter; locked=!locked; }
     record Reading(int stop,int speed,int iso) {}
+    private record Inputs(float[] stops,double[] speeds,int first,int stop,int speed,int mm,int fixedIso,float target,
+                          Mode mode,boolean autoIso,int minIso,int maxIso,int minSpeed) {}
+    private Inputs previous;
+    private Reading result;
 
     static int nearest(double[] dial,double value,int first) {
         for(int i=first+1;i<dial.length;i++) if(value*value<dial[i-1]*dial[i]) return i-1;
@@ -32,6 +36,12 @@ final class Exposure {
         return ISOS[maxIso];
     }
     Reading solve(float[] stops,double[] speeds,int first,int stop,int speed,int mm,int fixedIso,float target) {
+        var last=previous;
+        if(last!=null && last.stops==stops && last.speeds==speeds && last.first==first && last.stop==stop
+                && last.speed==speed && last.mm==mm && last.fixedIso==fixedIso && last.target==target
+                && last.mode==mode && last.autoIso==autoIso && last.minIso==minIso && last.maxIso==maxIso
+                && last.minSpeed==minSpeed)return result;
+        var input=new Inputs(stops,speeds,first,stop,speed,mm,fixedIso,target,mode,autoIso,minIso,maxIso,minSpeed);
         double light=4000/Math.pow(2,target);
         int iso=automatic()?ISOS[minIso]:fixedIso;
         double floor=MINIMUM[minSpeed]==0?Math.max(30,mm):MINIMUM[minSpeed];
@@ -47,6 +57,7 @@ final class Exposure {
             iso=nearestIso(100*wanted/base);
         }
         if(!fixedTime()) speed=nearest(speeds,base*iso/100,java.util.Arrays.binarySearch(speeds,1.0));
-        return new Reading(stop,speed,iso);
+        previous=input;
+        return result=new Reading(stop,speed,iso);
     }
 }

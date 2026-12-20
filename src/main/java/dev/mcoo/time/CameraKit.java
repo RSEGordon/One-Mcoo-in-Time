@@ -42,6 +42,7 @@ final class CameraKit {
     static final CameraKit INSTANCE = new CameraKit();
     private final Path path = FabricLoader.getInstance().getConfigDir().resolve("one_mcoo_in_time/camera.properties");
     private final int[] used = new int[Stock.values().length];
+    final Properties memory=new Properties();
     Body body = Body.DIGITAL;
     Layout layout=Layout.SONY;
     boolean digital() {return body==Body.DIGITAL;}
@@ -91,6 +92,7 @@ final class CameraKit {
         Properties p = new Properties();
         try (var in = Files.newInputStream(path)) {
             p.load(in);
+            for(String key:p.stringPropertyNames()) if(key.startsWith("memory.")) memory.setProperty(key,p.getProperty(key));
             body=Body.valueOf(p.getProperty("body","DIGITAL"));
             lens=Lens.valueOf(p.getProperty("lens","FREE"));
             Stock a=Stock.valueOf(p.getProperty("film","NEG")), b=Stock.valueOf(p.getProperty("instant","COLOR"));
@@ -113,6 +115,7 @@ final class CameraKit {
     synchronized void save() {
         remember();
         Properties p = new Properties();
+        p.putAll(memory);
         p.setProperty("digitalLens",digitalLens.name());p.setProperty("filmLens",filmLens.name());
         for(Body b:Body.values()) p.setProperty("meter."+b.name(),Integer.toString(meters[b.ordinal()]));
         p.setProperty("body",body.name()); p.setProperty("lens",lens.name());

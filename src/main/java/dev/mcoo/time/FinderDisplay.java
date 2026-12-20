@@ -102,10 +102,9 @@ final class FinderDisplay {
         }
         int hover = hit(v,mx,my);
         Focus af=v.af;
-        int hash = Objects.hash(v.kit.layout,v.settings.open,v.dial,v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),Math.round(af.x*w),Math.round(af.y*h),af.mode,af.state,af.area,af.target,af.kind,af.zoom,af.peaking,af.distance(),v.optics.blades,
+        int hash = v.album.open?System.identityHashCode(v.album.state()):Objects.hash(v.kit.layout,v.settings.open,v.dial,v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),Math.round(af.x*w),Math.round(af.y*h),af.mode,af.state,af.area,af.target,af.kind,af.zoom,af.peaking,af.distance(),v.optics.blades,
                 Math.round(af.frameW*w),Math.round(af.frameH*h),af.holdingPoint(),
                 Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture(),v.iso(),v.ae.mode,v.ae.locked,v.ae.zebra,v.timing.aspect);
-        if(v.album.open) hash=System.identityHashCode(v.album.state());
         if (dirty || hash != state) {
             g = surface.createGraphics();
             g.setComposite(AlphaComposite.Clear);
@@ -135,7 +134,7 @@ final class FinderDisplay {
             if(progress!=null) {
                 box(w/2-157,52,314,31,PANEL);
                 text(progress,w/2,67,16,AMBER);
-                if(v.display!=3) text(job.duration<0?"松开快门结束曝光    Esc 取消":job.video()?"V 停止":"空格停止",w/2,94,13,WHITE);
+                if(v.display!=3) text(job.mode==TimedDrive.Mode.BURST?"松开快门结束连拍":job.duration<0?"松开快门结束曝光    Esc 取消":job.video()?"V 停止":"空格停止",w/2,94,13,WHITE);
             }
             if (v.playing != 0 && progress==null) text("A   →   B",w/2,70,16,AMBER);
             if (timer > 0) text(Integer.toString(timer),w/2,h/2-75,48,WHITE);

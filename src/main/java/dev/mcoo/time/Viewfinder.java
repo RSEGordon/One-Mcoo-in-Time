@@ -67,16 +67,70 @@ public final class Viewfinder extends Screen {
 
     public Viewfinder() {
         super(Component.literal("One Mcoo in Time"));
+        if(kit.digital()) restore(dial.name());
         fitLens();
+    }
+    private void store(String slot) {
+        var m=new CameraMemory(kit.memory,slot);
+        m.put("mode",ae.mode);m.put("stop",stop);m.put("speed",speed);m.put("iso",sensitivity);
+        m.put("auto",ae.autoIso);m.put("low",ae.minIso);m.put("high",ae.maxIso);m.put("floor",ae.minSpeed);
+        m.put("ev",thirds);m.put("wb",white);m.put("look",look);m.put("zebra",ae.zebra);m.put("signal",ae.signal);
+        m.put("meter",kit.meter);m.put("grid",grid);m.put("focus",af.mode);m.put("area",af.area);
+        m.put("target",af.target);m.put("peak",af.peaking);m.put("steady",timing.stabilization);m.put("timer",drive);
+        m.put("still",dial==CameraMenu.Dial.PHOTO);
+        if(dial==CameraMenu.Dial.PHOTO) {
+            m.put("aspect",timing.aspect);m.put("size",timing.size);m.put("noise",timing.noise);m.put("burst",timing.burst);
+        }
+    }
+    private boolean restore(String slot) {
+        var m=new CameraMemory(kit.memory,slot);
+        if(!m.has("mode"))return false;
+        ae=new Exposure();ae.mode=m.option("mode",Exposure.Mode.A);
+        stop=m.get("stop",4,1,STOPS.length-1);
+        speed=m.get("speed",DEFAULT_SPEED,0,SPEEDS.length-1);
+        sensitivity=m.get("iso",0,0,Exposure.ISOS.length-1);
+        ae.autoIso=m.flag("auto");ae.minIso=m.get("low",0,0,Exposure.ISOS.length-1);
+        ae.maxIso=m.get("high",Math.max(ae.minIso,18),ae.minIso,Exposure.ISOS.length-1);
+        ae.minSpeed=m.get("floor",0,0,Exposure.MINIMUM.length-1);
+        thirds=m.get("ev",0,-12,12);white=m.get("wb",0,0,TEMPS.length-1);
+        look=m.get("look",0,0,LOOKS.length-1);ae.zebra=m.get("zebra",0,0,Exposure.ZEBRA.length-1);
+        ae.signal=m.get("signal",0,0,2);kit.meter=m.get("meter",3,0,3);grid=m.flag("grid");
+        af.area=m.option("area",Focus.Area.WIDE);af.target=m.option("target",Focus.Target.AUTO);
+        af.select(m.option("focus",Focus.Mode.CONTINUOUS));af.peaking=m.flag("peak");
+        timing.stabilization=m.get("steady",0,0,2);drive=m.get("timer",0,0,2);
+        if(dial==CameraMenu.Dial.PHOTO && m.flag("still")) {
+            timing.aspect=m.get("aspect",0,0,TimedDrive.RATIOS.length-1);timing.size=m.get("size",0,0,TimedDrive.EDGES.length-1);
+            timing.noise=m.get("noise",0,0,TimedDrive.SAMPLES.length-1);timing.burst=m.get("burst",0,0,2);
+            if(timing.burst!=0 || drive!=0)timing.intervalPhotos=false;
+        }
+        while(STOPS[stop]<maxAperture())stop++;
+        histogram.correction=0;
+        return true;
+    }
+    void setDial(CameraMenu.Dial next) {
+        if(next==dial || !kit.digital()) return;
+        store(dial.name());dial=next;
+        if(!restore(dial.name())) {drive=0;ae.locked=false;}
+        overlay.invalidate();
+    }
+    void memory(int index,boolean write) {
+        if(!kit.digital() || Capture.recordingLabel()!=null)return;
+        String key="C"+index;
+        if(write) {store(key);kit.save();notify(key+"  已注册拍摄设置");}
+        else if(restore(key)) notify(key+"  已调用拍摄设置");
+        else notify(key+"  尚未注册");
+        overlay.invalidate();
     }
     void changeBody(CameraKit.Body next) {
         if(next==kit.body) return;
+        if(kit.digital())store(dial.name());
         bodies.put(kit.body,new BodyState(lens,stop,speed,white,look,thirds,drive,ae,dial,optics,af,timing));
         kit.switchBody(next);
         var state=bodies.get(next);
         if(state==null) {
             lens=next==CameraKit.Body.FILM?5:1;stop=4;speed=DEFAULT_SPEED;white=look=thirds=drive=0;
             ae=new Exposure();dial=CameraMenu.Dial.PHOTO;optics=new Optics();af=new Focus();timing=new TimedDrive();fitLens();
+            if(kit.digital())restore(dial.name());
         } else {
             lens=state.lens;stop=state.stop;speed=state.speed;white=state.white;look=state.look;thirds=state.thirds;drive=state.drive;
             ae=state.exposure;dial=state.dial;optics=state.optics;af=state.focus;timing=state.timing;
@@ -108,6 +162,7 @@ public final class Viewfinder extends Screen {
         if (minecraft.player == null) onClose();
     }
     @Override public void removed() {
+        if(kit.digital()) {store(dial.name());kit.save();}
         album.close();
         layers.close();
         Capture.closeCamera();
@@ -149,7 +204,7 @@ public final class Viewfinder extends Screen {
         pass.focusPending=true;
     }
     public void assist(net.irisshaders.iris.targets.RenderTargets targets) {
-        if(minecraft.gui.screen()==this && !settings.open && !menu && !equipment.open && !help && display!=3 && (af.peaking || af.zoom!=0 || ae.zebra!=0))
+        if(minecraft.gui.screen()==this && !album.open && !settings.open && !menu && !equipment.open && !help && display!=3 && (af.peaking || af.zoom!=0 || ae.zebra!=0))
             pass.assist(this,targets);
     }
     public void beginOptics() {
@@ -346,8 +401,10 @@ public final class Viewfinder extends Screen {
     int driveIndex() {return timing.burst!=0 && dial==CameraMenu.Dial.PHOTO?timing.burst+2:drive;}
     void setDrive(int index) {
         drive=index<3?index:0;
-        timing.burst=Math.max(0,index-2);
-        if(dial==CameraMenu.Dial.PHOTO) timing.intervalPhotos=false;
+        if(dial==CameraMenu.Dial.PHOTO) {
+            timing.burst=Math.max(0,index-2);
+            timing.intervalPhotos=false;
+        }
     }
     private void shoot() {
         countdown = 0;
@@ -465,10 +522,15 @@ public final class Viewfinder extends Screen {
         overlay.invalidate();
     }
     void hiore() { minecraft.setScreenAndShow(new CameraScreen(this)); }
+    void playback() {
+        if(!kit.digital() || Capture.recordingLabel()!=null)return;
+        touching=middle=false;djiEdge=0;
+        album.show(minecraft.gameDirectory.toPath().resolve("screenshots/OneMcooInTime"));
+    }
     private void cycleDial(int d) {
         if(Capture.recordingLabel()!=null) return;
         if(kit.stock()!=null) {notify("当前机身仅支持静止影像");return;}
-        dial=CameraMenu.Dial.values()[Math.floorMod(dial.ordinal()+d,3)];
+        setDial(CameraMenu.Dial.values()[Math.floorMod(dial.ordinal()+d,3)]);
         notify(dial==CameraMenu.Dial.SQ?(timing.slowQuick?"S&Q · 慢和快动作":"S&Q · 缩时摄影"):dial.title);
         overlay.invalidate();
     }
@@ -546,9 +608,8 @@ public final class Viewfinder extends Screen {
         switch (event.key()) {
             case GLFW_KEY_ESCAPE -> { if (countdown != 0) countdown = 0; else onClose(); }
             case GLFW_KEY_B -> bag();
-            case GLFW_KEY_BACKSPACE -> {
-                if(kit.digital() && Capture.recordingLabel()==null)album.show(minecraft.gameDirectory.toPath().resolve("screenshots/OneMcooInTime"));
-            }
+            case GLFW_KEY_3,GLFW_KEY_4,GLFW_KEY_5 -> memory(event.key()-GLFW_KEY_3+1,(event.modifiers()&GLFW_MOD_CONTROL)!=0);
+            case GLFW_KEY_BACKSPACE -> playback();
             case GLFW_KEY_Y -> cycleDial(1);
             case GLFW_KEY_J -> openMenu(3);
             case GLFW_KEY_N -> af.cycle(1);
