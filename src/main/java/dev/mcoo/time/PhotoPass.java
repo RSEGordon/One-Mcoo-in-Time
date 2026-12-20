@@ -195,6 +195,8 @@ final class PhotoPass {
             uniform vec3 low, high;
             uniform float warmth, ev, vignette, fringe, lutMix;
             uniform float isoGain;
+            uniform vec4 recipe;
+            uniform float tintShift;
             uniform int fusion;
             uniform float bracketGain;
             uniform bool sweep;
@@ -411,6 +413,11 @@ final class PhotoPass {
                 if (look == 2) color = mix(vec3(l), color, 0.88) * vec3(1.05, 0.97, 0.88)
                         + vec3(0.002, 0.012, 0.023) * (1.0 - smoothstep(0.0, 0.5, l));
                 if (look == 3) color = vec3(l);
+                float y=clamp(dot(color,vec3(.2126,.7152,.0722)),0.,1.);
+                float bend=4.*y*(1.-y)*.02*mix(recipe.z,recipe.w,y);
+                float k=1.+recipe.x*.05;
+                color=((color-y)*k*(1.+recipe.y*.1)+(y-.18)*k+.18+bend)*vec3(1.+tintShift,1.,1.-tintShift);
+                if(recipe.y<=-10. && tintShift==0.)color=vec3(color.g);
                 if (stock!=0) color=develop(color);
                 result = vec4(filtered(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2))), texture(scene, uv).a);
             }
@@ -866,7 +873,10 @@ final class PhotoPass {
                 glUniform3fv(uniform("low"),o.lut.min());
                 glUniform3fv(uniform("high"),o.lut.max());
             }
-            glUniform1f(uniform("ev"), v.exposure());
+            glUniform1f(uniform("ev"), v.exposure()+(linearInput?v.calibration()/3f:0));
+            Recipe recipe=v.kit.digital()?v.recipe:Recipe.PRESETS[0];
+            glUniform4f(uniform("recipe"),recipe.contrast(),recipe.saturation(),recipe.shadows(),recipe.highlights());
+            glUniform1f(uniform("tintShift"),recipe.tint()*.025f);
             glUniform1f(uniform("isoGain"),v.kit.digital() && Capture.stillSample()?v.iso()/100f:0f);
             glUniform1ui(uniform("sampleSeed"),v.sampleSeed);
             glUniform1f(uniform("warmth"), raw && !exposure.movie ? 0 : (v.kelvin() - 5600) / 3200f);

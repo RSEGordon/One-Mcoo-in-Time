@@ -82,23 +82,23 @@ final class Negative {
             return b.getInt(0)==0x002a4949?caption(b,b.getInt(4)):"";
         } catch(IndexOutOfBoundsException malformed) {return "";}
     }
-    BufferedImage develop(int thirds,int kelvin,boolean full) {
+    BufferedImage develop(int thirds,int kelvin,boolean full,Recipe recipe) {
         int step=full?1:Math.max(1,Math.max(width,height)/1280);
         int w=Math.max(1,width/step),h=Math.max(1,height/step);
         var image=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
         int[] pixels=((DataBufferInt)image.getRaster().getDataBuffer()).getData();
         double[] gains=new double[3];
         for(int i=0;i<3;i++)gains[i]=Math.pow(2,thirds/3.+(1-i)*(kelvin-5600)/3200.);
+        double[] color=new double[3];
         for(int y=0;y<h;y++) {
             int row=offset+y*step*(unit==0?8+12*width:6*width);
             for(int x=0;x<w;x++) {
-                int pixel=0;
                 for(int c=0;c<3;c++) {
                     double v=unit==0?file.getFloat(row+8+4*((2-c)*width+x*step)):(file.getShort(row+6*x*step+2*c)&65535)*unit;
                     v=Math.max(0,v*gains[c]);
-                    pixel=pixel<<8 | (int)Math.round(255*Math.pow(v/(1+v),1/2.2));
+                    color[c]=v/(1+v);
                 }
-                pixels[y*w+x]=pixel;
+                pixels[y*w+x]=recipe.pixel(color[0],color[1],color[2]);
             }
         }
         return image;

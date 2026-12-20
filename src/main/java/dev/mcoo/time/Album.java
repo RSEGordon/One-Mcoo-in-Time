@@ -23,7 +23,11 @@ final class Album {
     private Path root;
     Object state() {return page;}
     void close() {open=false;revision++;page=null;photos=List.of();}
-    void show(Path folder) {
+    private Recipe custom;
+    private int style;
+    private Recipe recipe(){return style==Recipe.PRESETS.length?custom:Recipe.PRESETS[style];}
+    void show(Path folder,Recipe current) {
+        custom=current;
         root=folder;open=true;index=0;reset();
         int ticket=++revision;
         page=new Page(null,"","正在读取照片…");
@@ -46,7 +50,7 @@ final class Album {
             } catch(Exception e) {if(ticket==revision)page=new Page(null,"","无法打开相册");}
         });
     }
-    private void reset() {ev=0;kelvin=5600;zoom=1;develop=false;}
+    private void reset() {ev=style=0;kelvin=5600;zoom=1;develop=false;}
     private static Path find(Path base,String... extensions) {
         for(String ext:extensions) {
             Path p=Path.of(base+"."+ext);
@@ -57,6 +61,7 @@ final class Album {
     private void load() {
         int ticket=++revision,stops=ev,temp=kelvin;
         Path base=photos.get(index);boolean raw=develop;
+        var grade=recipe();
         page=new Page(null,"","读取中…");
         reader.execute(()->{
             if(ticket!=revision)return;
@@ -67,7 +72,7 @@ final class Album {
                 else {
                     Path file=find(base,"exr","dng");
                     var negative=new Negative(file);
-                    next=new Page(negative.develop(stops,temp,false),negative.caption,"");
+                    next=new Page(negative.develop(stops,temp,false,grade),negative.caption,"");
                 }
             } catch(Exception e) {next=new Page(null,"","照片读取失败");}
             if(ticket==revision)page=next;
@@ -76,10 +81,11 @@ final class Album {
     private void export() {
         Path base=photos.get(index);int stops=ev,temp=kelvin,ticket=revision;
         Page before=page;saving=true;
+        var grade=recipe();
         reader.execute(()->{
             String status;
             try {
-                var image=new Negative(find(base,"exr","dng")).develop(stops,temp,true);
+                var image=new Negative(find(base,"exr","dng")).develop(stops,temp,true,grade);
                 Path dest=base.resolveSibling(base.getFileName()+"_EDIT_"+System.currentTimeMillis()+".png");
                 try(var out=Files.newOutputStream(dest,StandardOpenOption.CREATE_NEW)) {ImageIO.write(image,"png",out);}
                 status="已另存  "+dest.getFileName();
@@ -96,6 +102,7 @@ final class Album {
         switch(k) {
             case GLFW_KEY_LEFT,GLFW_KEY_RIGHT -> {index=Math.floorMod(index+(k==GLFW_KEY_LEFT?-1:1),photos.size());reset();load();}
             case GLFW_KEY_Z -> zoom=zoom==4?1:zoom*2;
+            case GLFW_KEY_C -> {if(develop){style=(style+1)%(Recipe.PRESETS.length+1);load();}}
             case GLFW_KEY_D -> {
                 if(find(photos.get(index),"dng","exr")==null) {page=new Page(page.image,page.caption,"这张照片没有 RAW");return;}
                 develop=!develop;load();
@@ -119,6 +126,6 @@ final class Album {
         g.drawString(p.caption,20,h-56);
         g.setColor(new Color(255,190,75));
         g.drawString(saving?"正在显影…":p.status,20,h/2);
-        g.drawString(develop?String.format(Locale.ROOT,"RAW   ↑↓ %+.1f EV    [ ] %d K    Enter 另存 PNG    Esc 返回",ev/3.,kelvin):"← → 翻页      Z 放大      D RAW 显影      Esc 返回取景",20,h-20);
+        g.drawString(develop?String.format(Locale.ROOT,"RAW  ↑↓ %+.1f EV   [ ] %d K   C %s   Enter 另存 PNG   Esc 返回",ev/3.,kelvin,recipe().name()):"← → 翻页      Z 放大      D RAW 显影      Esc 返回取景",20,h-20);
     }
 }

@@ -40,6 +40,28 @@ public final class Viewfinder extends Screen {
     private final java.util.EnumMap<CameraKit.Body,BodyState> bodies=new java.util.EnumMap<>(CameraKit.Body.class);
     boolean grid, menu, help;
     Exposure ae=new Exposure();
+    Recipe recipe=Recipe.PRESETS[0];
+    private String lastProfile="";
+    private int offset;
+    int calibration(){
+        if(!kit.digital())return 0;
+        String profile=Capture.profileId();
+        if(!profile.equals(lastProfile)) {
+            lastProfile=profile;offset=new CameraMemory(kit.memory,"profile").get(profile,0,-12,12);
+        }
+        return offset;
+    }
+    void calibrate(int value){
+        calibration();if(lastProfile.isEmpty())return;
+        new CameraMemory(kit.memory,"profile").put(lastProfile,value);offset=value;
+        histogram.correction=0;
+    }
+    void recipeFile(boolean export){
+        try {
+            if(export)recipe.exportFile();else recipe=Recipe.importFile();
+            notify(export?"配方已导出 · recipe.properties":"配方已载入");
+        } catch(java.io.IOException|IllegalArgumentException e){notify("无法读写配方 · recipe.properties");}
+    }
     int page;
     Optics optics = new Optics();
     final CameraKit kit = CameraKit.INSTANCE;
@@ -73,6 +95,7 @@ public final class Viewfinder extends Screen {
     private void store(String slot) {
         var m=new CameraMemory(kit.memory,slot);
         m.put("isoScale",2);
+        recipe.store(kit.memory,"memory."+slot+".recipe.");
         m.put("mode",ae.mode);m.put("stop",stop);m.put("speed",speed);m.put("iso",sensitivity);
         m.put("lensCorrections",(optics.correctWarp?1:0)|(optics.correctShade?2:0)|(optics.correctColor?4:0)|(optics.correctBreath?8:0));
         m.put("auto",ae.autoIso);m.put("low",ae.minIso);m.put("high",ae.maxIso);m.put("floor",ae.minSpeed);
@@ -88,6 +111,7 @@ public final class Viewfinder extends Screen {
     private boolean restore(String slot) {
         var m=new CameraMemory(kit.memory,slot);
         if(!m.has("mode"))return false;
+        try {recipe=Recipe.read(kit.memory,"memory."+slot+".recipe.");}catch(NumberFormatException e){recipe=Recipe.PRESETS[0];}
         int corrections=m.get("lensCorrections",7,0,15);
         optics.correctWarp=(corrections&1)!=0;optics.correctShade=(corrections&2)!=0;
         optics.correctColor=(corrections&4)!=0;optics.correctBreath=(corrections&8)!=0;
@@ -555,7 +579,7 @@ public final class Viewfinder extends Screen {
     void playback() {
         if(!kit.digital() || Capture.recordingLabel()!=null)return;
         touching=middle=false;djiEdge=0;
-        album.show(minecraft.gameDirectory.toPath().resolve("screenshots/OneMcooInTime"));
+        album.show(minecraft.gameDirectory.toPath().resolve("screenshots/OneMcooInTime"),recipe);
     }
     private void cycleDial(int d) {
         if(Capture.recordingLabel()!=null) return;
@@ -677,7 +701,7 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_V -> videoButton();
             case GLFW_KEY_G -> grid = !grid;
             case GLFW_KEY_H -> { display = display == 3 ? 0 : 3; af.zoom=0; }
-            case GLFW_KEY_R -> { rig = ZERO; optics = new Optics(); af=new Focus(); timing=new TimedDrive(); thirds = look = white = drive = 0; sensitivity=Exposure.BASE;stop=4; speed=DEFAULT_SPEED; lens = 1; ae=new Exposure(); fitLens(); countdown = playing = 0; }
+            case GLFW_KEY_R -> { rig = ZERO; optics = new Optics(); af=new Focus(); timing=new TimedDrive(); if(kit.digital())recipe=Recipe.PRESETS[0];thirds = look = white = drive = 0; sensitivity=Exposure.BASE;stop=4; speed=DEFAULT_SPEED; lens = 1; ae=new Exposure(); fitLens(); countdown = playing = 0; }
             case GLFW_KEY_TAB -> {if(Capture.recordingLabel()==null) settings.show(this);}
             default -> { return super.keyPressed(event); }
         }

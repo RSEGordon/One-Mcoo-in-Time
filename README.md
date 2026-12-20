@@ -76,6 +76,12 @@ Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录
 - W 可选 AWB。用调色前的显示信号估计近中性区域红蓝偏色并平滑修正；中性样本不足则保持上次估计。静态 RAW 不烘焙白平衡。
 - 反引号键切换 95% 斑马纹，菜单可设 70–100%。按调色后的显示亮度标记，仅用于取景，不代表 RAW 通道溢出。
 
+### 摄影配方和光影校准
+
+索尼「曝光/颜色 → 颜色/色调 → 摄影配方」或其他布局的「光学与色彩 → 摄影配方」提供中性、暖阳、暮色、冷调金属、柔和人像和黑白纪实。可单独调节对比度、饱和度、阴影、高光和冷暖偏移，随拍摄记忆保存。通过「配方文件」导入或导出 `config/one_mcoo_in_time/recipe.properties`，五项数值范围 −10 至 +10。配方应用于取景和直出，不烘焙进静态 RAW 或 S-Log3。RAW 显影时按 C 循环内置配方及当前拍摄配方。
+
+「测光 → 光影线性校准」为已适配光影分别保存 ±4 EV 线性输入修正，步长 1/3 EV。以相同光照、机位和手动曝光拍中性参照物，按 `log2(目标亮度 / 当前线性亮度)` 调整。修正应用于浮点输入和线性测光，不替代相机曝光补偿。
+
 ### 机内回放与 RAW 显影
 
 数码取景时按 **Backspace** 进入回放，按修改时间倒序浏览 `screenshots/OneMcooInTime` 和下一级序列目录。同次快门的多个格式合并为一项。左右键、滚轮或点击画面两侧翻页，Z 切换 1× / 2× / 4× 中心放大，Esc 或右键返回。
@@ -201,7 +207,7 @@ Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录
 | 输出 | 采集位置 | 适用范围 |
 | --- | --- | --- |
 | PNG / JPEG / MP4 | Iris 世界渲染结束，HUD 和面板绘制之前 | 已启用的 Iris 光影 |
-| EXR | `composite5` 还原 Bloom Fog、完成启用的 DoBloom 后，在创意调色与色调映射之前取底图，再合成镜头效果 | `ComplementaryUnbound_r5.10.1 + EuphoriaPatches_1.11.6` 目录或 `ComplementaryUnbound_r5.10.1.zip` 原版 |
+| EXR | `composite5` 还原 Bloom Fog、完成启用的 DoBloom 后，在创意调色与色调映射之前取底图，再合成镜头效果 | `ComplementaryUnbound_r5.10.1 + EuphoriaPatches_1.11.6` 目录或原版 `ComplementaryUnbound_r5.10.1.zip`、`ComplementaryUnbound_r5.10.zip`、`ComplementaryUnbound_r5.9.3.zip` |
 | Linear DNG | 与 EXR 共用浮点底图，16 位 RGB，带缩略图 | 同 EXR |
 | S-Log3 | 与 EXR 相同的场景来源，独立于取景器风格 | 同 EXR，另需 FFmpeg |
 

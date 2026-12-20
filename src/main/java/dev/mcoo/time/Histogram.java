@@ -95,6 +95,7 @@ final class Histogram {
                     double high=peaks[(int)((count-1)*.995)];
                     target=(float)Math.min(target,Math.clamp(Math.log(.95/Math.max(.0001,high))/Math.log(2),-4,4));
                 }
+                if(linear)target=Math.clamp(target-v.calibration()/3f,-4,4);
                 var job=Capture.drive();
                 float response=job!=null && job.autoMeter ? switch(v.timing.ae) {case 1 -> .08f; case 3 -> .75f; default -> .35f;} : .35f;
                 correction+=response*(target-correction);

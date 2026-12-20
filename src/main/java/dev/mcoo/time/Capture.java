@@ -14,10 +14,11 @@ import static org.lwjgl.opengl.GL33C.*;
 
 public final class Capture {
     private static final String PACK = "ComplementaryUnbound_r5.10.1 + EuphoriaPatches_1.11.6";
-    private static boolean compatiblePack() {
-        String name=Iris.getCurrentPackName();
-        return PACK.equals(name) || "ComplementaryUnbound_r5.10.1.zip".equals(name);
-    }
+    private static final java.util.Map<String,String> PROFILES=java.util.Map.of(
+            PACK,"EUPHORIA 1.11.6","ComplementaryUnbound_r5.10.1.zip","UNBOUND 5.10.1",
+            "ComplementaryUnbound_r5.10.zip","UNBOUND 5.10","ComplementaryUnbound_r5.9.3.zip","UNBOUND 5.9.3");
+    static String profileId(){return PROFILES.getOrDefault(String.valueOf(Iris.getCurrentPackName()),"");}
+    private static boolean compatiblePack() {return !profileId().isEmpty();}
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger("OneMcooInTime");
     static volatile String status = "照片保存至 screenshots/OneMcooInTime";
     private static final java.util.concurrent.atomic.AtomicInteger queued=new java.util.concurrent.atomic.AtomicInteger();
@@ -121,7 +122,7 @@ public final class Capture {
     static String profile() {
         if (!IrisApi.getInstance().isShaderPackInUse()) return "请先开启 Iris 光影";
         if (!compatiblePack()) return "IRIS  /  PNG ONLY";
-        return (PACK.equals(Iris.getCurrentPackName())?"IRIS  /  EUPHORIA 1.11.6":"IRIS  /  UNBOUND 5.10.1") + (disconnect == null ? "  /  PRE-TONEMAP" : layered ? "  +  CLAIR HDR v2" : "  +  CLAIR HDR v1");
+        return "IRIS  /  "+profileId() + (disconnect == null ? "  /  PRE-TONEMAP" : layered ? "  +  CLAIR HDR v2" : "  +  CLAIR HDR v1");
     }
 
     static boolean supportsHdr() {

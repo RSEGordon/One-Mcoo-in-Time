@@ -115,11 +115,21 @@ final class CameraMenu {
                     i->rates[i]+" fps",i->t.captureRate=rates[i]));
             Item bulb=group("BULB定时器设置",toggle("BULB定时器",t.bulbTimer,i->t.bulbTimer=i==1),
                     choice("曝光时间",t.bulbSeconds,2,900,i->i+"秒",i->t.bulbSeconds=i));
+            var recipe=v.recipe;
+            Item[] params=new Item[7];
+            params[0]=choices("套用配方",Math.max(0,Arrays.asList(Recipe.PRESETS).indexOf(recipe)),Recipe.NAMES,i->v.recipe=Recipe.PRESETS[i]);
+            for(int j=0;j<5;j++) {
+                int n=j;
+                params[j+1]=choice(Recipe.LABELS[j],recipe.values()[j],-10,10,i->String.format(java.util.Locale.ROOT,"%+d",i),i->v.recipe=v.recipe.with(n,i));
+            }
+            params[6]=choices("配方文件",0,new String[]{"—","导入","导出"},i->{if(i>0){close();v.recipeFile(i==2);}});
+            Item grade=group("摄影配方",params);
+            Item calibration=Capture.supportsHdr()?choice("光影线性校准",v.calibration(),-12,12,i->String.format(java.util.Locale.ROOT,"%+.1f EV",i/3.),v::calibrate):action("光影线性校准","无 HDR",null);
             var colorGroups=List.of(still?group("曝光",bulb,iso,auto):group("曝光",iso,auto),
                     group("曝光补偿",choice("曝光补偿",v.thirds,-12,12,i->String.format(java.util.Locale.ROOT,"%+.1f EV",i/3f),i->v.thirds=i)),
-                    group("测光",choices("测光模式",k.meter,new String[]{"平均","中央重点","点测光","光影原生"},i->k.meter=i),signal),
+                    group("测光",choices("测光模式",k.meter,new String[]{"平均","中央重点","点测光","光影原生"},i->k.meter=i),signal,calibration),
                     group("白平衡",choice("白平衡",v.white,0,Viewfinder.TEMPS.length-1,i->Viewfinder.TEMPS[i]==0?"自动 AWB":Viewfinder.TEMPS[i]+"K",i->v.white=i)),
-                    group("颜色/色调",choices("创意外观",v.look,Viewfinder.LOOKS,i->v.look=i)),group("斑马线显示",zebra));
+                    group("颜色/色调",choices("创意外观",v.look,Viewfinder.LOOKS,i->v.look=i),grade),group("斑马线显示",zebra));
             var af=v.af;
             var focusGroups=List.of(group("AF/MF",choice("对焦模式",af.mode.ordinal(),0,Focus.Mode.values().length-1,
                     i->Focus.Mode.values()[i].label,i->af.select(Focus.Mode.values()[i])),
@@ -136,7 +146,7 @@ final class CameraMenu {
             Item corrections=group("镜头补偿",toggle("周边光量",o.correctShade,i->o.correctShade=i!=0),
                     toggle("横向色差",o.correctColor,i->o.correctColor=i!=0),toggle("畸变补偿",o.correctWarp,i->o.correctWarp=i!=0),
                     toggle("呼吸补偿",o.correctBreath,i->o.correctBreath=i!=0),action("最近对焦",o.minimum()+" m",null));
-            Item optics=group("光学",glass,corrections);
+            Item optics=group("光学与色彩",glass,corrections,grade);
             Item playback=action("照片回放","Backspace",()->{close();v.playback();});
             Item user=alternate()?group("回放与记忆",playback,memory(1,false),memory(2,false),memory(3,false),
                     memory(1,true),memory(2,true),memory(3,true),hiore):group("回放与记忆",playback,
