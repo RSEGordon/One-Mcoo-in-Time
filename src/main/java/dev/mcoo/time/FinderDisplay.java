@@ -1,0 +1,229 @@
+package dev.mcoo.time;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import java.util.Arrays;
+import java.util.Objects;
+import static dev.mcoo.time.Viewfinder.Setting.*;
+
+/** Instrument graphics are cached independently of Minecraft's bitmap font and GUI scale. */
+final class FinderDisplay {
+    static final int FN = -2, DISP = -3, HELP = -4;
+    private static final Identifier ID = Identifier.fromNamespaceAndPath("one_mcoo_in_time", "evf");
+    private static final Color WHITE = new Color(249,250,251), AMBER = new Color(255,179,46),
+            GREEN = new Color(94,255,143), RED = new Color(255,62,57), BLACK = new Color(10,12,15),
+            DIM = new Color(180,190,200), PANEL = new Color(6,8,10,186);
+    private DynamicTexture texture;
+    private BufferedImage surface;
+    private Graphics2D g;
+    private int w = 960, h = 540, state;
+    private boolean dirty = true;
+    private double scale;
+
+    void invalidate() { dirty = true; }
+    void close() {
+        if (texture != null) Minecraft.getInstance().getTextureManager().release(ID);
+        texture = null;
+        surface = null;
+        invalidate();
+    }
+
+    int hit(Viewfinder v, double mx, double my) {
+        int x = (int)(mx*w/v.width), y = (int)(my*h/v.height);
+        if (v.menu) {
+            int col = x - (w-700)/2, row = y - (h-235);
+            return col >= 0 && col < 700 && row >= 0 && row < 160 ? row/80*5+col/140 : -1;
+        }
+        if (v.display > 1) return -1;
+        if (x >= w-78 && x < w-10) {
+            if (Math.abs(y-h/2+44) < 19) return FN;
+            if (Math.abs(y-h/2) < 19) return DISP;
+            if (Math.abs(y-h/2-44) < 19) return HELP;
+        }
+        if (y < 54 && x < 65) return MODE.ordinal();
+        if (y > h-56) {
+            if (x < w*.18) return SHUTTER.ordinal();
+            if (x < w*.33) return APERTURE.ordinal();
+            if (x < w*.70) return EV.ordinal();
+            if (x < w*.85) return ISO.ordinal();
+        }
+        return -1;
+    }
+
+    void draw(Viewfinder v, GuiGraphicsExtractor gui, int mx, int my) {
+        long now = System.nanoTime();
+        String rec = Capture.recordingLabel();
+        String note = now < v.noticeUntil ? v.notice : null;
+        int timer = (int)Math.ceil((v.countdown-now)/1e9);
+        if (v.display == 3 && !v.menu && !v.help && rec == null && timer <= 0 && note == null) return;
+        var win = Minecraft.getInstance().getWindow();
+        double ratio = Math.min(1, Math.min(1920.0/Math.max(1,win.getWidth()),1080.0/Math.max(1,win.getHeight())));
+        int width = Math.max(1,(int)(win.getWidth()*ratio)), height = Math.max(1,(int)(win.getHeight()*ratio));
+        if (texture == null || surface.getWidth()!=width || surface.getHeight()!=height) {
+            close();
+            texture = new DynamicTexture("One Mcoo EVF",width,height,true);
+            Minecraft.getInstance().getTextureManager().register(ID,texture);
+            surface = new BufferedImage(width,height,BufferedImage.TYPE_INT_ARGB);
+            scale = Math.min(width/760.0,height/540.0);
+            w = (int)Math.round(width/scale); h = (int)Math.round(height/scale);
+        }
+        int hover = hit(v,mx,my);
+        int hash = Objects.hash(v.display,v.menu,v.help,v.selected,hover,v.mm(),v.focusX,v.focusY,now<v.focusUntil,
+                Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,note,Math.max(0,timer),v.grid,v.look,v.aperture());
+        if (dirty || hash != state) {
+            g = surface.createGraphics();
+            g.setComposite(AlphaComposite.Clear);
+            g.fillRect(0,0,width,height);
+            g.setComposite(AlphaComposite.SrcOver);
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.scale(scale,scale);
+            g.setStroke(new BasicStroke(1.5f));
+            if (v.display != 3) {
+                frame(v,now);
+                if (v.display < 2) instruments(v,rec,hover);
+                if (v.display == 1 && !v.menu) metering(v);
+            }
+            if (rec != null) {
+                int x = w/2;
+                box(x-96,12,192,34,PANEL); g.setColor(RED); g.fillOval(x-86,22,13,13);
+                text(rec,x+10,29,16,WHITE);
+            }
+            if (v.playing != 0) text("A   →   B",w/2,70,16,AMBER);
+            if (timer > 0) text(Integer.toString(timer),w/2,h/2-75,48,WHITE);
+            if (note != null) text(note,w/2,h-88,17,WHITE);
+            if (v.menu) quick(v,hover);
+            if (v.help) help();
+            g.dispose();
+            int[] pixels = ((DataBufferInt)surface.getRaster().getDataBuffer()).getData();
+            var dest = texture.getPixels().getPixelBytes().order(java.nio.ByteOrder.nativeOrder()).asIntBuffer();
+            for (int pixel : pixels) dest.put((pixel & 0xff00ff00) | (pixel & 255)<<16 | (pixel>>16 & 255));
+            texture.upload();
+            state = hash; dirty = false;
+        }
+        gui.blit(RenderPipelines.GUI_TEXTURED,ID,0,0,0f,0f,v.width,v.height,v.width,v.height);
+        if (v.flashUntil > now) gui.fill(0,0,v.width,v.height,0x99000000);
+    }
+
+    private void box(int x,int y,int width,int height,Color color) {
+        g.setColor(color); g.fillRoundRect(x,y,width,height,5,5);
+    }
+    private void text(String s,int x,int y,int size,Color color) {
+        g.setFont(new Font("SansSerif",Font.BOLD,size));
+        var fm = g.getFontMetrics();
+        int left = x-fm.stringWidth(s)/2, baseline = y+(fm.getAscent()-fm.getDescent())/2;
+        if (color != BLACK) { g.setColor(new Color(0,0,0,190)); g.drawString(s,left+1,baseline+1); }
+        g.setColor(color); g.drawString(s,left,baseline);
+    }
+    private void frame(Viewfinder v,long now) {
+        if (v.grid) {
+            g.setColor(new Color(255,255,255,83));
+            g.setStroke(new BasicStroke(1));
+            for (int i=1;i<=2;i++) {
+                g.drawLine(w*i/3,0,w*i/3,h); g.drawLine(0,h*i/3,w,h*i/3);
+            }
+        }
+        int x = Math.round(v.focusX*w), y = Math.round((1-v.focusY)*h);
+        for (int layer=0;layer<2;layer++) {
+            g.setStroke(new BasicStroke(layer==0 ? 4 : 2));
+            g.setColor(layer==0 ? PANEL : now<v.focusUntil ? GREEN : WHITE);
+            for (int sx : new int[]{-1,1}) for (int sy : new int[]{-1,1}) {
+                g.drawLine(x+sx*30,y+sy*20,x+sx*17,y+sy*20);
+                g.drawLine(x+sx*30,y+sy*20,x+sx*30,y+sy*9);
+            }
+        }
+        g.fillOval(x-2,y-2,4,4);
+    }
+
+    private void instruments(Viewfinder v,String rec,int hover) {
+        g.setPaint(new GradientPaint(0,0,new Color(0,0,0,175),0,88,new Color(0,0,0,0)));
+        g.fillRect(0,0,w,88);
+        box(18,12,40,34,hover==MODE.ordinal()?AMBER:WHITE);
+        text(v.value(MODE),38,29,25,BLACK);
+        g.setStroke(new BasicStroke(2));
+        g.setColor(WHITE); g.drawRoundRect(73,21,29,18,4,4); g.fillRect(79,16,13,6); g.drawOval(82,24,10,10);
+        text(v.value(DRIVE),123,29,17,WHITE);
+        g.drawLine(145,18,145,40);
+        text(v.aperture()==0?"OFF":"AF-C",185,29,18,WHITE);
+        g.drawRect(222,19,29,20); g.fillRect(232,25,9,8);
+        if (w>850) text(v.value(WB),302,29,17,WHITE);
+        String file = rec==null?v.value(FORMAT):"422 HQ   30p";
+        box(w-180,15,160,29,PANEL); text(file,w-100,29,17,WHITE);
+        text(v.value(LOOK),w-235,29,16,WHITE);
+        if (rec != null) { g.setColor(RED); g.setStroke(new BasicStroke(5)); g.drawRect(2,2,w-4,h-4); }
+        if (!v.menu) {
+            String[] buttons = {"Fn","DISP","?"};
+            for (int i=0;i<3;i++) {
+                int cy=h/2-44+44*i;
+                boolean over = hover==FN-i;
+                box(w-74,cy-17,57,34,over?AMBER:PANEL);
+                text(buttons[i],w-46,cy,i==1?14:18,over?BLACK:WHITE);
+            }
+        }
+        g.setPaint(new GradientPaint(0,h-78,new Color(0,0,0,0),0,h,new Color(0,0,0,218)));
+        g.fillRect(0,h-78,w,78);
+        int y=h-29;
+        text(v.value(SHUTTER),w/10,y,27,hover==1?AMBER:WHITE);
+        text(v.value(APERTURE),w/4,y,27,!v.manual||hover==2?AMBER:WHITE);
+        int pitch=Math.min(13,w/90), center=w/2;
+        for(int i=-9;i<=9;i++) {
+            int x=center+i*pitch;
+            g.setColor(WHITE);g.setStroke(new BasicStroke(i==0?2:1));
+            g.drawLine(x,y,x,y+(i%3==0?9:5));
+            if(i%3==0) text(i>0?"+"+i/3:Integer.toString(i/3),x,y-12,13,WHITE);
+        }
+        int cursor=center+Math.clamp(Math.round(v.exposure()*3),-9,9)*pitch;
+        g.setColor(AMBER);g.fillPolygon(new int[]{cursor-6,cursor+6,cursor},new int[]{y+18,y+18,y+9},3);
+        text("ISO",w*3/4-26,y,14,WHITE);
+        text(v.value(ISO),w*3/4+29,y,24,hover==3?AMBER:WHITE);
+        text(v.mm()+"mm",w*92/100,y,20,WHITE);
+    }
+
+    private void metering(Viewfinder v) {
+        int x=24,y=h-148;
+        box(x,y,204,78,PANEL);
+        g.setStroke(new BasicStroke(1));
+        g.setColor(new Color(255,255,255,68));
+        for (int i=0;i<5;i++) g.drawLine(x+6+i*48,y+6,x+6+i*48,y+71);
+        int[] bins = v.histogram.bins;
+        double peak = Math.sqrt(Math.max(1,Arrays.stream(bins).max().orElse(1)));
+        for (int i=0;i<64;i++) {
+            int bar=(int)(Math.sqrt(bins[i])*64/peak);
+            g.setColor(i==63?RED:WHITE); g.fillRect(x+6+3*i,y+71-bar,3,bar);
+        }
+        g.setColor(WHITE);g.drawLine(w/2-143,h/2,w/2-65,h/2);g.drawLine(w/2+65,h/2,w/2+143,h/2);
+        var old=g.getTransform();
+        g.rotate(Math.toRadians(v.bank),w/2,h/2);
+        g.setStroke(new BasicStroke(3));g.setColor(Math.abs(v.bank)<1?GREEN:AMBER);
+        g.drawLine(w/2-119,h/2,w/2-45,h/2);g.drawLine(w/2+45,h/2,w/2+119,h/2);
+        g.setTransform(old);
+        text(Math.round(v.bank)+"°",w/2,h/2+50,17,WHITE);
+    }
+
+    private void quick(Viewfinder v,int hover) {
+        int x=(w-700)/2,y=h-235;
+        box(x-6,y-6,712,172,new Color(4,6,8,213));
+        for (var s : values()) {
+            int i=s.ordinal(), l=x+i%5*140, top=y+i/5*80;
+            boolean active = (hover>=0 ? hover : v.selected)==i;
+            box(l+1,top+1,138,78,active?AMBER:new Color(41,45,50,225));
+            text(s.title,l+70,top+21,15,active?BLACK:DIM);
+            text(v.value(s),l+70,top+53,s==FORMAT?16:24,active?BLACK:WHITE);
+        }
+    }
+
+    private void help() {
+        int x=w/2, y=h/2;
+        box(x-350,y-195,700,390,new Color(8,12,17,239));
+        text("ONE MCOO IN TIME     /     操作指南",x,y-158,21,AMBER);
+        String[] keys={"空格   拍摄      V   录像", "D   DISP      X   Fn 快捷设置", "滚轮   焦距      右拖   转动相机", "中键拖动   平移      按住滚动   前后", "左键   对焦      Q / E   横滚", "1 / 2   保存机位      P   回放", "M   曝光模式      I   感光度", "A   光圈      [ / ]   曝光补偿", "W   白平衡      C   风格", "T   自拍      F   格式", "G   网格      H   隐藏", "R   复位      Tab   HiOre 面板"};
+        for(int i=0;i<keys.length;i++) text(keys[i],x+(i%2==0?-167:167),y-103+i/2*41,16,WHITE);
+        text("点击或滚动参数调整   ·   按任意键返回",x,y+156,15,DIM);
+    }
+}

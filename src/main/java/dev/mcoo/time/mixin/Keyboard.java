@@ -16,7 +16,7 @@ abstract class Keyboard {
         var mc = Minecraft.getInstance();
         if (action == GLFW.GLFW_PRESS && window == mc.getWindow().handle() && mc.player != null
                 && mc.gui.screen() == null && CameraScreen.OPEN.matches(key)) {
-            mc.setScreenAndShow(new CameraScreen());
+            mc.setScreenAndShow(new dev.mcoo.time.Viewfinder());
             ci.cancel();
         }
     }

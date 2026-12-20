@@ -86,15 +86,16 @@ public final class Capture {
         }
     }
 
-    static void request(Format requested) {
-        if (recorder != null || LogRecorder.finishing) { status = "请先完成录制"; return; }
-        if (pending || writing) return;
-        if (!IrisApi.getInstance().isShaderPackInUse()) { status = "请先开启 Iris 光影"; return; }
-        if (requested != Format.PNG && !PACK.equals(Iris.getCurrentPackName())) { status = "此光影暂无 HDR 配置，请选择 PNG"; return; }
+    static boolean request(Format requested) {
+        if (recorder != null || LogRecorder.finishing) { status = "请先完成录制"; return false; }
+        if (pending || writing) return false;
+        if (!IrisApi.getInstance().isShaderPackInUse()) { status = "请先开启 Iris 光影"; return false; }
+        if (requested != Format.PNG && !PACK.equals(Iris.getCurrentPackName())) { status = "此光影暂无 HDR 配置，请选择 PNG"; return false; }
         format = requested;
         pending = true;
         deadline = System.nanoTime() + 5_000_000_000L;
         status = "正在采集…";
+        return true;
     }
 
     private static void cancelPending() {

@@ -25,7 +25,7 @@ final class PhotoPass {
             out vec4 result;
             uniform sampler2D scene, depthMap;
             uniform vec2 focus, projection;
-            uniform float lens, aperture, ev;
+            uniform float lens, aperture, ev, warmth;
             uniform int look;
             float distanceAt(vec2 p) {
                 float ndc = texture(depthMap, clamp(p, vec2(0.001), vec2(0.999))).r * 2.0 - 1.0;
@@ -54,6 +54,7 @@ final class PhotoPass {
                     }
                 }
                 color *= exp2(ev);
+                color *= exp2(vec3(warmth, 0.0, -warmth));
                 float l = dot(color, vec3(0.2126, 0.7152, 0.0722));
                 if (look == 1) color = (mix(vec3(l), color, 1.22) - 0.18) * 1.12 + 0.18;
                 if (look == 2) color = mix(vec3(l), color, 0.88) * vec3(1.05, 0.97, 0.88)
@@ -136,7 +137,8 @@ final class PhotoPass {
             glUniform1i(uniform("scene"), 0);
             glUniform1i(uniform("depthMap"), 1);
             glUniform1f(uniform("lens"), v.mm());
-            glUniform1f(uniform("ev"), v.thirds / 3f);
+            glUniform1f(uniform("ev"), v.exposure());
+            glUniform1f(uniform("warmth"), (v.kelvin() - 5600) / 3200f);
             glUniform1i(uniform("look"), v.look);
             glUniform2f(uniform("focus"), v.focusX, v.focusY);
             glUniform1f(uniform("aperture"), depth == 0 || projection == null ? 0 : v.aperture());

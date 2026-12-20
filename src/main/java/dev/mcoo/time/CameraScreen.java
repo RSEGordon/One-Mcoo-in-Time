@@ -21,7 +21,11 @@ public final class CameraScreen extends Screen {
     private OreLabel status;
     private String previous;
 
-    public CameraScreen() { super(Component.literal("One Mcoo in Time")); }
+    final Viewfinder finder;
+    CameraScreen(Viewfinder finder) {
+        super(Component.literal("One Mcoo in Time"));
+        this.finder = finder;
+    }
 
     @Override protected void init() {
         Capture.connectClair();
@@ -36,7 +40,7 @@ public final class CameraScreen extends Screen {
         root.addChild(label(ctx, "ONE MCOO IN TIME", TypeRole.TITLE));
         root.addChild(label(ctx, Capture.profile(), TypeRole.CAPTION));
         root.addChild(button(ctx, "进入取景器  /  LIVE VIEW", ButtonVariant.PRIMARY,
-                () -> minecraft.setScreenAndShow(new Viewfinder())));
+                () -> minecraft.setScreenAndShow(finder)));
         root.addChild(button(ctx, "拍摄 PNG", ButtonVariant.SECONDARY, () -> Capture.request(Capture.Format.PNG)));
         root.addChild(button(ctx, "Linear DNG + PNG", ButtonVariant.SECONDARY, () -> Capture.request(Capture.Format.DNG)));
         root.addChild(button(ctx, "EXR + PNG", ButtonVariant.SECONDARY, () -> Capture.request(Capture.Format.EXR)));
@@ -71,6 +75,8 @@ public final class CameraScreen extends Screen {
     }
 
     @Override public void removed() {
+        finder.histogram.close();
+        finder.pass.close();
         Capture.closeCamera();
         super.removed();
     }

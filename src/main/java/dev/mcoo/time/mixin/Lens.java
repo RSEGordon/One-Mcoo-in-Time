@@ -3,6 +3,10 @@ package dev.mcoo.time.mixin;
 import dev.mcoo.time.Viewfinder;
 import net.minecraft.client.Camera;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -14,10 +18,22 @@ abstract class Lens {
         if (view != null) result.setReturnValue(view.verticalFov());
     }
 
-    @ModifyArg(method = "setRotation", index = 2, at = @At(value = "INVOKE",
-            target = "Lorg/joml/Quaternionf;rotationYXZ(FFF)Lorg/joml/Quaternionf;"))
-    private float time$roll(float original) {
+    @Shadow @Final private Vector3f forwards, up, left;
+    @Shadow private int matrixPropertiesDirty;
+    @Shadow protected abstract void setPosition(double x, double y, double z);
+
+    // Apply local adjustments after Fly/Jagger alignment, before the culling matrix is built.
+    @Inject(method = "update", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
+            target = "Lnet/minecraft/client/Camera;alignWithEntity(F)V"))
+    private void time$rig(CallbackInfo ci) {
         Viewfinder view = Viewfinder.active();
-        return view == null ? original : view.rollRadians();
+        if (view == null) return;
+        Camera cam = (Camera) (Object) this;
+        var position = view.applyRig(cam);
+        setPosition(position.x, position.y, position.z);
+        cam.rotation().transform(forwards.set(0, 0, -1));
+        cam.rotation().transform(up.set(0, 1, 0));
+        cam.rotation().transform(left.set(-1, 0, 0));
+        matrixPropertiesDirty = -1;
     }
 }
