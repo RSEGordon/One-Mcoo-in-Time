@@ -13,7 +13,7 @@ final class PhotoPass {
     private int merge, sensor, linear, separate, farLayer, nearLayer, nearRadius;
     private CubeLut uploaded;
     private boolean failed;
-    private static final String VERTEX = """
+    static final String VERTEX = """
             #version 330 core
             out vec2 uv;
             void main() {
@@ -37,6 +37,8 @@ final class PhotoPass {
             """;
     private static final String OPTICAL = """
             uniform sampler2D scene, depthMap;
+            uniform sampler2D emitterDepth;
+            uniform bool hasEmitters;
             uniform bool sensorPath;
             uniform vec2 focus, projection;
             uniform float lens, aperture, maxAperture, manualFocus, bokeh, arc, stars, sensorWidth, softness;
@@ -46,6 +48,14 @@ final class PhotoPass {
             float distanceAt(vec2 p) {
                 float ndc = textureLod(depthMap, clamp(p, vec2(0.001), vec2(0.999)),0.0).r * 2.0 - 1.0;
                 return abs(projection.y) / max(abs(ndc + projection.x), 1e-6);
+            }
+            float lightDepth(vec2 p) {
+                float z=distanceAt(p);
+                if(hasEmitters) {
+                    float inv=textureLod(emitterDepth,p,0.0).r;
+                    if(inv>0.0) return min(z,1.0/inv);
+                }
+                return z;
             }
             vec2 sourceUV(vec2 screen,float target) {
                 vec2 axis=screen*2.0-1.0;
@@ -57,8 +67,8 @@ final class PhotoPass {
             }
             float focalPlane() {
                 if (manualFocus>0.0) return manualFocus;
-                float z=distanceAt(sourceUV(focus,1e6));
-                return breathing>0.0 ? distanceAt(sourceUV(focus,z)) : z;
+                float z=lightDepth(sourceUV(focus,1e6));
+                return breathing>0.0 ? lightDepth(sourceUV(focus,z)) : z;
             }
             float cocAt(float z,float target) {
                 if (aperture <= 0.0) return 0.0;
@@ -115,7 +125,8 @@ final class PhotoPass {
             uniform int diffuser;
             uniform sampler3D grade;
             uniform vec3 low, high;
-            uniform float warmth, ev, mist, vignette, fringe, lutMix;
+            uniform float warmth, ev, vignette, fringe, lutMix;
+            uniform bool rawOutput;
             uniform int look, lutSize, stock, frameNo;
             uniform bool scatterOn;
             vec3 decode(vec3 c) { return sensorPath ? c : pow(max(c,vec3(0)),vec3(2.2)); }
@@ -222,11 +233,6 @@ final class PhotoPass {
                     vec2 delta = vec2(textureLod(scene,p0+shift,lod).r,textureLod(scene,p0-shift,lod).b)-base.rb;
                     color.rb += sensorPath ? delta : delta*base.rb*1.6;
                 }
-                if (mist>0.0) {
-                    vec3 soft = textureLod(scene,p0,3.0).rgb*.65 + textureLod(scene,p0,5.0).rgb*.35;
-                    vec3 haze = sensorPath ? soft : soft*soft;
-                    color = mix(color,haze,mist*.28) + mist*haze*.42;
-                }
                 if (aperture>0.0 && nearStrength>0.0) color=spill(color,p0,size,dir,squeezeAmount);
                 if (scatterOn) color += texture(highlights,p0).rgb;
                 if (diffuser!=0 || halo>0.0) {
@@ -242,7 +248,11 @@ final class PhotoPass {
                 color *= exp(-vignette*r2*r2*.95);
                 color *= exp2(ev);
                 color *= exp2(vec3(warmth, 0.0, -warmth));
-                if (sensorPath) { result = vec4(max(color,vec3(0)),1); return; }
+                if (rawOutput) { result = vec4(max(color,vec3(0)),1); return; }
+                if (sensorPath) {
+                    color=max(color,vec3(0));
+                    color=color/(1.0+color);
+                }
                 float l = dot(color, vec3(0.2126, 0.7152, 0.0722));
                 if (look == 1) color = (mix(vec3(l), color, 1.22) - 0.18) * 1.12 + 0.18;
                 if (look == 2) color = mix(vec3(l), color, 0.88) * vec3(1.05, 0.97, 0.88)
@@ -288,7 +298,7 @@ final class PhotoPass {
                 float contrast = (best - peak(textureLod(scene,pos,3.5).rgb)) / max(1.0,best);
                 vec3 tint = sensorPath ? source / max(1.0,best) : source*source;
                 energy = tint * smoothstep(.58,.96,best) * smoothstep(.12,.58,contrast);
-                radius = aperture>0.0 ? cocAt(distanceAt(pos),focalPlane()) : 0.0;
+                radius = aperture>0.0 ? cocAt(lightDepth(pos),focalPlane()) : 0.0;
             }
             """;
     private static final String SPRITES = "#version 330 core\n" + OPTICAL + """
@@ -309,7 +319,7 @@ final class PhotoPass {
                     tint=c; kind=type;
                     direction=normalize(gl_in[0].gl_Position.xy*size+vec2(.001));
                     clipping=type==0 ? squeeze(center*.5+.5) : 0.0;
-                    sourceZ=distanceAt(gl_in[0].gl_Position.xy*.5+.5);
+                    sourceZ=lightDepth(gl_in[0].gl_Position.xy*.5+.5);
                     gl_Position=vec4(center+coord*2.0*r/size,0,1);
                     EmitVertex();
                 }
@@ -365,7 +375,7 @@ final class PhotoPass {
             }
             """;
 
-    private void attach(int program, int type, String source) {
+    static void attach(int program, int type, String source) {
         int shader = glCreateShader(type);
         try {
             glShaderSource(shader, source);
@@ -417,8 +427,10 @@ final class PhotoPass {
         glUniform1i(glGetUniformLocation(id,"sensorPath"),raw?1:0);
         glUniform1i(glGetUniformLocation(id,"scene"),0);
         glUniform1i(glGetUniformLocation(id,"depthMap"),1);
+        glUniform1i(glGetUniformLocation(id,"emitterDepth"),7);
+        glUniform1i(glGetUniformLocation(id,"hasEmitters"),view.layers.depth!=0?1:0);
         glUniform1f(glGetUniformLocation(id,"lens"),view.mm());
-        glUniform1f(glGetUniformLocation(id,"maxAperture"),view.kit.body==CameraKit.Body.INSTANT?8f:view.kit.lens.open);
+        glUniform1f(glGetUniformLocation(id,"maxAperture"),view.maxAperture());
         glUniform1f(glGetUniformLocation(id,"softness"),view.kit.softness*.5f);
         glUniform1f(glGetUniformLocation(id,"catEye"),lens.cat*.1f);
         glUniform1f(glGetUniformLocation(id,"longitudinal"),lens.axial*.1f);
@@ -428,7 +440,7 @@ final class PhotoPass {
         glUniform1f(glGetUniformLocation(id,"breathing"),lens.breath*.1f);
         glUniform1f(glGetUniformLocation(id,"sensorWidth"),view.sensorWidth());
         glUniform1f(glGetUniformLocation(id,"manualFocus"),lens.distance());
-        glUniform1i(glGetUniformLocation(id,"blades"),lens.sides());
+        glUniform1i(glGetUniformLocation(id,"blades"),lens.blades);
         glUniform2f(glGetUniformLocation(id,"focus"),view.focusX,view.focusY);
         glUniform1f(glGetUniformLocation(id,"aperture"),depth==0 || projection==null ? 0 : view.aperture());
         if (projection != null) glUniform2f(glGetUniformLocation(id,"projection"),projection.m22(),projection.m32());
@@ -480,6 +492,8 @@ final class PhotoPass {
         }
         var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
         if (!(main.getColorTexture() instanceof GlTexture color)) throw new IllegalStateException("OpenGL required");
+        int nativeInput=v.layers.combined!=0?v.layers.combined:raw?Capture.base(main.width,main.height):0;
+        boolean linearInput=raw || nativeInput!=0;
         var projection = CapturedRenderingState.INSTANCE.getGbufferProjection();
         int depth = targets.getDepthTextureNoTranslucents() instanceof GlTexture tex ? tex.glId() : 0;
         int active = glGetInteger(GL_ACTIVE_TEXTURE), previous = glGetInteger(GL_CURRENT_PROGRAM);
@@ -492,6 +506,8 @@ final class PhotoPass {
         int srcA=glGetInteger(GL_BLEND_SRC_ALPHA), dstA=glGetInteger(GL_BLEND_DST_ALPHA);
         int eq=glGetInteger(GL_BLEND_EQUATION_RGB), eqA=glGetInteger(GL_BLEND_EQUATION_ALPHA);
         boolean scissor = glIsEnabled(GL_SCISSOR_TEST), cull = glIsEnabled(GL_CULL_FACE);
+        glActiveTexture(GL_TEXTURE7);
+        int tex7=glGetInteger(GL_TEXTURE_BINDING_2D), sampler7=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE6);
         int tex6=glGetInteger(GL_TEXTURE_BINDING_2D), sampler6=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE5);
@@ -533,9 +549,21 @@ final class PhotoPass {
             glDisable(GL_SCISSOR_TEST);
             glDisable(GL_CULL_FACE);
             glBindVertexArray(vao);
-            if (raw) prepareSensor(exposure,color.glId());
+            if(nativeInput!=0) {
+                if(raw) {
+                    if(sensor==0) sensor=allocateTexture(GL_RGBA32F);
+                    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,sensor,0);
+                }
+                glBindTexture(GL_TEXTURE_2D,nativeInput);
+            } else if (raw) prepareSensor(exposure,color.glId());
             else glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
-            glGenerateMipmap(GL_TEXTURE_2D);
+            if(nativeInput==0 || raw || !v.layers.mipsReady) {
+                glGenerateMipmap(GL_TEXTURE_2D);
+                if(nativeInput!=0) v.layers.mipsReady=true;
+            }
+            glActiveTexture(GL_TEXTURE7);
+            glBindSampler(7,0);
+            glBindTexture(GL_TEXTURE_2D,v.layers.depth);
             glActiveTexture(GL_TEXTURE1);
             glBindSampler(1, 0);
             glBindTexture(GL_TEXTURE_2D, depth);
@@ -550,7 +578,7 @@ final class PhotoPass {
                 try {
                     if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
                         throw new IllegalStateException("Depth layers incomplete");
-                    opticalUniforms(separate,v,depth,projection,raw);
+                    opticalUniforms(separate,v,depth,projection,linearInput);
                     glDrawArrays(GL_TRIANGLES,0,3);
                 } finally {
                     if(near) {
@@ -566,12 +594,12 @@ final class PhotoPass {
                 }
             }
             Optics o = v.optics;
-            float stars = o.linked ? 0f : o.stars < 0 ? 0f : o.stars * .1f;
+            float stars = Capture.hasClair() ? 0f : v.diffraction();
             boolean lights = o.arc>0 || stars>0 || (o.bokeh>0 && v.aperture()>0);
             if (lights) {
                 glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,glow,0);
                 glClearBufferfv(GL_COLOR,0,new float[4]);
-                opticalUniforms(scatter,v,depth,projection,raw);
+                opticalUniforms(scatter,v,depth,projection,linearInput);
                 glUniform1f(glGetUniformLocation(scatter,"bokeh"),o.bokeh*.1f);
                 glUniform1f(glGetUniformLocation(scatter,"arc"),o.arc*.1f);
                 glUniform1f(glGetUniformLocation(scatter,"stars"),stars);
@@ -587,17 +615,17 @@ final class PhotoPass {
             glBindSampler(2,0);
             glBindTexture(GL_TEXTURE_2D,glow);
             bindLut(raw?null:o.lut);
-            opticalUniforms(program,v,depth,projection,raw);
+            opticalUniforms(program,v,depth,projection,linearInput);
+            glUniform1i(uniform("rawOutput"),raw?1:0);
             glUniform1i(uniform("highlights"),2);
             glUniform1i(uniform("farColor"),4);
             glUniform1i(uniform("nearColor"),5);
             glUniform1i(uniform("nearSize"),6);
             glUniform1i(uniform("diffuser"),o.diffuser);
-            glUniform1f(uniform("diffusion"),o.diffusion*.1f);
-            glUniform1f(uniform("halo"),o.halo*.1f);
+            glUniform1f(uniform("diffusion"),o.diffusion());
+            glUniform1f(uniform("halo"),o.halo());
             glUniform1i(uniform("scatterOn"),lights?1:0);
             glUniform1i(uniform("grade"),3);
-            glUniform1f(uniform("mist"),o.mist*.1f);
             glUniform1f(uniform("vignette"),o.vignette*.1f);
             glUniform1f(uniform("fringe"),o.fringe*.1f);
             glUniform1f(uniform("lutMix"),o.mix*.1f);
@@ -631,6 +659,9 @@ final class PhotoPass {
             if (z) glEnable(GL_DEPTH_TEST);
             if (scissor) glEnable(GL_SCISSOR_TEST);
             if (cull) glEnable(GL_CULL_FACE);
+            glActiveTexture(GL_TEXTURE7);
+            glBindTexture(GL_TEXTURE_2D,tex7);
+            glBindSampler(7,sampler7);
             glActiveTexture(GL_TEXTURE6);
             glBindTexture(GL_TEXTURE_2D,tex6);
             glBindSampler(6,sampler6);
@@ -684,7 +715,8 @@ final class PhotoPass {
     }
 
     private void prepareSensor(Exposure exposure,int finalScene) {
-        if (sensor==0) { sensor=allocateTexture(GL_RGBA32F); linear=allocateTexture(GL_RGBA32F); }
+        if (sensor==0) sensor=allocateTexture(GL_RGBA32F);
+        if (linear==0) linear=allocateTexture(GL_RGBA32F);
         glBindTexture(GL_TEXTURE_2D,linear);
         transfer(exposure.rgb,true);
         if (exposure.before!=0) {

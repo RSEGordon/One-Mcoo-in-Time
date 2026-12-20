@@ -78,7 +78,7 @@ final class FinderDisplay {
             w = (int)Math.round(width/scale); h = (int)Math.round(height/scale);
         }
         int hover = hit(v,mx,my);
-        int hash = Objects.hash(v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),v.focusX,v.focusY,now<v.focusUntil,v.optics.focus,v.optics.linked,v.optics.nativeBlades,
+        int hash = Objects.hash(v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),v.focusX,v.focusY,now<v.focusUntil,v.optics.focus,v.optics.blades,
                 Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,note,Math.max(0,timer),v.grid,v.look,v.aperture());
         if (dirty || hash != state) {
             g = surface.createGraphics();
@@ -229,14 +229,14 @@ final class FinderDisplay {
         text("Fn  拍摄", x+52,y-25,15,v.page==0?BLACK:WHITE);
         text("L  镜头", x+158,y-25,15,v.page==1?BLACK:WHITE);
         text("O  光学", x+264,y-25,15,v.page==2?BLACK:WHITE);
-        text(v.page!=0 ? "滚轮调整    R 重置    Tab 切页" : "滚轮调整    Tab 切页", x+520,y-25,14,DIM);
+        text(v.page!=0 ? v.optics.spikes()+" 道衍射芒    R 重置    Tab 切页" : "滚轮调整    Tab 切页", x+520,y-25,14,DIM);
         box(x-6,y-6,712,172,new Color(4,6,8,213));
         for (var s : values()) {
             int i=s.ordinal(), l=x+i%5*140, top=y+i/5*80;
             boolean active = (hover>=0 ? hover : v.selected)==i;
             box(l+1,top+1,138,78,active?AMBER:new Color(41,45,50,225));
             String title = v.page==2 ? Optics.Glass.values()[i].title : v.page==1 ? Optics.Control.values()[i].title : s.title;
-            String value = v.page==2 ? v.optics.glassValue(i) : v.page==1 ? v.optics.value(i) : v.value(s);
+            String value = v.page==2 ? v.optics.glassValue(i) : v.page==1 ? v.optics.value(i,v.aperture()) : v.value(s);
             if (value.length()>13) value = value.substring(0,12)+"…";
             text(title,l+70,top+21,15,active?BLACK:DIM);
             text(value,l+70,top+53,value.length()>9?13:value.length()>5?17:22,active?BLACK:WHITE);

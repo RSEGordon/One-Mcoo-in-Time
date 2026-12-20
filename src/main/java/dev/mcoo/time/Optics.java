@@ -8,28 +8,28 @@ import java.util.Locale;
 
 final class Optics {
     enum Control {
-        FOCUS("对焦距离"), BLADES("光圈叶片"), BOKEH("焦外光斑"), STARS("星芒"), ARC("镜内焦散"),
-        MIST("柔光"), VIGNETTE("暗角"), FRINGE("色散"), FILTER("滤镜 LUT"), MIX("滤镜强度");
+        FOCUS("对焦距离"), BLADES("光圈叶片"), BOKEH("焦外光斑"), APERTURE("光圈"), ARC("镜内焦散"),
+        DIFFUSER("镜前滤镜"), VIGNETTE("暗角"), FRINGE("色散"), FILTER("调色 LUT"), MIX("LUT 强度");
         final String title;
         Control(String title) { this.title = title; }
     }
     enum Glass {
         NEAR("前景扩散"), CAT("猫眼散景"), AXIAL("轴向色差"), SPHERE("球面像差"), BREATH("呼吸效应"),
-        WARP("畸变"), DIFFUSER("柔焦滤镜"), STRENGTH("柔焦强度"), HALO("高光辉光"), PROFILE("镜头特性");
+        WARP("畸变"), DIFFUSER("镜前滤镜"), STRENGTH("滤镜规格"), COATING("镜头镀膜"), PROFILE("镜头特性");
         final String title;
         Glass(String title) { this.title = title; }
     }
     // Percentage controls, signed tenths for spherical aberration and distortion.
-    int near=8, cat=3, axial=0, sphere=0, breath=0, warp=0, diffuser=0, diffusion=3, halo=0;
+    int near=8, cat=3, axial, sphere, breath, warp, diffuser, grade=1, coating;
     boolean automatic=true;
     void profile(CameraKit.Lens lens, boolean instant) {
         if(!automatic) return;
-        near=8; cat=3; axial=sphere=breath=warp=diffuser=halo=0; diffusion=3;
-        if(instant) { warp=-3; sphere=-3; diffuser=2; diffusion=2; halo=2; return; }
+        near=8; cat=3; axial=sphere=breath=warp=coating=0;
+        if(instant) { warp=-3; sphere=-3; coating=2; return; }
         switch(lens) {
             case WIDE -> { warp=-5; cat=5; axial=1; breath=2; }
             case STANDARD -> { cat=4; breath=2; }
-            case PRIME -> { cat=7; axial=2; sphere=-4; breath=4; halo=1; }
+            case PRIME -> { cat=7; axial=2; sphere=-4; breath=4; coating=1; }
             case TELE -> { warp=2; cat=4; sphere=-2; breath=5; }
             case SUPER -> { warp=3; cat=2; axial=1; breath=6; }
             case FREE -> { }
@@ -43,14 +43,16 @@ final class Optics {
             case SPHERE -> sphere==0?"中性":(sphere<0?"柔心 ":"亮边 ")+Math.abs(sphere);
             case BREATH -> breath*10+"%";
             case WARP -> warp==0?"OFF":(warp<0?"桶形 ":"枕形 ")+Math.abs(warp);
-            case DIFFUSER -> switch(diffuser) {case 1 -> "黑柔"; case 2 -> "白柔"; default -> "OFF";};
-            case STRENGTH -> diffusion*10+"%";
-            case HALO -> halo*10+"%";
+            case DIFFUSER -> filterName();
+            case STRENGTH -> filterSpec();
+            case COATING -> switch(coating) { case 1 -> "单层"; case 2 -> "复古"; default -> "多层"; };
             case PROFILE -> automatic?"随镜头":"自定义";
         };
     }
     void adjustGlass(int i,int d,CameraKit kit) {
         Glass control=Glass.values()[i];
+        if(control==Glass.DIFFUSER) { diffuser=Math.floorMod(diffuser+d,4); return; }
+        if(control==Glass.STRENGTH) { if(diffuser!=0) grade=Math.floorMod(grade+d,diffuser==3?3:4); return; }
         if(control==Glass.PROFILE) {
             automatic=!automatic;
             profile(kit.lens,kit.body==CameraKit.Body.INSTANT);
@@ -64,9 +66,7 @@ final class Optics {
             case SPHERE -> sphere=Math.clamp(sphere+d,-10,10);
             case BREATH -> breath=Math.clamp(breath+d,0,10);
             case WARP -> warp=Math.clamp(warp+d,-10,10);
-            case DIFFUSER -> diffuser=Math.floorMod(diffuser+d,3);
-            case STRENGTH -> diffusion=Math.clamp(diffusion+d,0,10);
-            case HALO -> halo=Math.clamp(halo+d,0,10);
+            case COATING -> coating=Math.floorMod(coating+d,3);
             default -> throw new AssertionError(control);
         }
     }
@@ -75,9 +75,28 @@ final class Optics {
     private List<Path> files = List.of();
     private Path file;
     CubeLut lut;
-    int focus, blades, bokeh = 5, stars = -1, arc, mist, vignette, fringe, mix = 10;
-    boolean linked;
-    int nativeBlades = 6;
+    int focus, blades=6, bokeh = 5, arc, vignette, fringe, mix = 10;
+    private String filterName() {
+        return switch(diffuser) { case 1 -> "黑柔"; case 2 -> "白柔"; case 3 -> "星光镜"; default -> "无"; };
+    }
+    private String filterSpec() {
+        if(diffuser==0) return "—";
+        if(diffuser==3) return diffractionBlades()+" 线";
+        return switch(grade) {case 0 -> "1/8"; case 1 -> "1/4"; case 2 -> "1/2"; default -> "1";};
+    }
+    float diffusion() { return diffuser==1 || diffuser==2 ? (1<<grade)/8f : 0; }
+    float halo() { return .035f + coating*.09f + diffusion()*(diffuser==2?.48f:.31f); }
+    float bloomGain() { return 1f + coating*.08f + diffusion()*.32f; }
+    int diffractionBlades() { return diffuser==3 ? 4+2*(grade%3) : blades; }
+    // Relative response, not a calibrated diffraction simulation. A cross screen
+    // diffracts even wide open; a bare lens develops spikes as the iris stops down.
+    float diffraction(float aperture,float open) {
+        float stops=(float)(2*Math.log(Math.max(1,aperture/open))/Math.log(2));
+        float t=Math.clamp(stops/6f,0f,1f);
+        float iris=t*t*(3f-2f*t);
+        if (diffuser==3) return 1.45f+.25f*iris;
+        return (.045f+1.35f*iris)*(1-.52f*diffusion())*(1-.09f*coating);
+    }
 
     void scan() throws IOException {
         Files.createDirectories(directory);
@@ -87,17 +106,15 @@ final class Optics {
         }
     }
     float distance() { return DISTANCES[focus]; }
-    int sides() { return blades == 0 ? nativeBlades : blades == 1 ? 0 : blades + 2; }
-    int spikes() { int n = sides()==0 ? nativeBlades : sides(); return n%2 == 0 ? n : 2*n; }
-    boolean active() { return arc+mist+vignette+fringe+halo > 0 || lut != null || stars>0 || warp!=0 || diffuser!=0; }
-    String value(int index) {
+    int spikes() { int n=diffractionBlades(); return n%2==0?n:2*n; }
+    String value(int index,float aperture) {
         return switch (Control.values()[index]) {
             case FOCUS -> focus == 0 ? "AF-C" : distance() > 1000 ? "∞" : distance()+" m";
-            case BLADES -> blades == 0 ? (linked ? "Clair " : "Auto ")+nativeBlades : blades == 1 ? "圆形" : sides()+" 片";
-            case STARS -> stars < 0 ? (linked ? "Clair" : "自动") : stars == 0 ? "OFF" : spikes()+" 芒 · "+stars*10+"%";
+            case BLADES -> blades+" 片";
+            case APERTURE -> "F"+aperture;
             case BOKEH -> bokeh*10+"%";
             case ARC -> arc*10+"%";
-            case MIST -> mist*10+"%";
+            case DIFFUSER -> filterName();
             case VIGNETTE -> vignette*10+"%";
             case FRINGE -> fringe*10+"%";
             case FILTER -> file == null ? "OFF" : file.getFileName().toString().replaceFirst("(?i)\\.cube$", "");
@@ -107,11 +124,10 @@ final class Optics {
     void adjust(int index, int delta) throws IOException {
         switch (Control.values()[index]) {
             case FOCUS -> focus = Math.floorMod(focus+delta,DISTANCES.length);
-            case BLADES -> blades = Math.floorMod(blades+delta,8);
-            case STARS -> stars = Math.floorMod(stars+1+delta,12)-1;
+            case BLADES -> blades=4+Math.floorMod(blades-4+delta,6);
             case BOKEH -> bokeh = Math.floorMod(bokeh+delta,11);
             case ARC -> arc = Math.floorMod(arc+delta,11);
-            case MIST -> mist = Math.floorMod(mist+delta,11);
+            case DIFFUSER -> diffuser=Math.floorMod(diffuser+delta,4);
             case VIGNETTE -> vignette = Math.floorMod(vignette+delta,11);
             case FRINGE -> fringe = Math.floorMod(fringe+delta,11);
             case MIX -> mix = Math.floorMod(mix+delta,11);

@@ -1,0 +1,56 @@
+package dev.mcoo.time;
+
+import dev.mcoo.irisaddon.ClairHdrApiV2;
+import static dev.mcoo.irisaddon.ClairHdrApiV2.*;
+
+/** This class is loaded only when Clair 3.3+ is available. No borrowed texture escapes onFrame. */
+final class ClairBridgeV2 implements Listener {
+    private final boolean sources = (ClairHdrApiV2.capabilities() & SOURCES)!=0;
+    private Request requested;
+    private Viewfinder owner;
+
+    static Runnable connect() {
+        int required=SCENE|BLOOM|STARS;
+        if (ClairHdrApiV2.version()!=2 || (ClairHdrApiV2.capabilities()&required)!=required) return null;
+        var bridge=new ClairBridgeV2();
+        if (!ClairHdrApiV2.register(bridge)) return null;
+        return () -> ClairHdrApiV2.unregister(bridge);
+    }
+
+    @Override public Request request(int width,int height) {
+        owner=Viewfinder.active();
+        requested=null;
+        if(owner==null || !Capture.layered()) return null;
+        var o=owner.optics;
+        int mask=sources && owner.aperture()>0 ? SOURCES : 0;
+        Lens lens=null;
+        if (Capture.base(width,height)!=0) {
+            mask|=SCENE|BLOOM|STARS;
+            float intensity=owner.diffraction();
+            lens=new Lens(o.diffractionBlades(),intensity,.55f+.55f*intensity);
+        }
+        if (mask!=0) requested=new Request(mask,lens);
+        return requested;
+    }
+
+    @Override public void onFrame(Frame frame) {
+        var req=requested;
+        requested=null;
+        if(req==null || owner!=Viewfinder.active() || !Capture.layered()) return;
+        int w=frame.width(), h=frame.height();
+        var layers=owner.layers;
+        int base=Capture.base(w,h);
+        boolean complete=(!req.wants(SCENE) || frame.scene()!=0) && (!req.wants(BLOOM) || frame.bloom()!=0)
+                && (!req.wants(STARS) || frame.stars()!=0);
+        boolean compose=base!=0 && complete && (req.layers() & (SCENE|BLOOM|STARS))!=0;
+        int count=frame.visibility()==0 ? 0 : frame.sources().size();
+        if (!compose && count==0) return;
+        float[] points=layers.points(count);
+        for (int i=0;i<count;i++) {
+            var s=frame.sources().get(i);
+            points[i*4]=s.u(); points[i*4+1]=s.v();
+            points[i*4+2]=s.depthBlocks(); points[i*4+3]=s.radiusPixels();
+        }
+        layers.consume(w,h,compose?base:0,frame.scene(),frame.bloom(),frame.stars(),frame.visibility(),count,owner.optics);
+    }
+}

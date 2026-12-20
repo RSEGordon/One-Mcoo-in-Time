@@ -75,7 +75,7 @@ public final class CameraScreen extends Screen {
     }
 
     @Override public void removed() {
-        finder.endOptics();
+        finder.layers.close();
         finder.histogram.close();
         finder.pass.close();
         Capture.closeCamera();

@@ -21,11 +21,10 @@ abstract class FinalFrame {
     @Inject(method = "finalizeLevelRendering", at = @At("RETURN"))
     private void time$finish(CallbackInfo ci) {
         var view = Viewfinder.active();
-        Capture.expose(view,renderTargets);
-        if (view != null) {
-            view.endOptics();
-            view.preview(renderTargets);
-        }
-        Capture.finish();
+        try {
+            Capture.expose(view,renderTargets);
+            if (view!=null) view.preview(renderTargets);
+            Capture.finish();
+        } finally { Capture.releaseBase(); }
     }
 }

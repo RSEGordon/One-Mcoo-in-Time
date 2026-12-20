@@ -32,6 +32,8 @@ public final class Capture {
     private static float[] hdr;
     private static int w, h;
     private static Runnable disconnect;
+    private static boolean layered;
+    private static int baseTexture, replayTexture, replayFbo, replayWidth, replayHeight;
     private static boolean lightAdded;
     private static int afterBeams;
     private static LogRecorder recorder;
@@ -41,6 +43,19 @@ public final class Capture {
 
     static void connectClair() {
         if (disconnect != null) return;
+        try {
+            Class.forName("dev.mcoo.irisaddon.ClairHdrApiV2");
+            disconnect = ClairBridgeV2.connect();
+            if (disconnect!=null) {
+                layered=true;
+                LOG.info("Clair HDR v2: native light layers");
+                return;
+            }
+        } catch (ClassNotFoundException absent) {
+            // Try the 3.2 interface below. Never register both consumers.
+        } catch (LinkageError | RuntimeException e) {
+            LOG.warn("Clair v2 unavailable; checking v1",e);
+        }
         try {
             Class.forName("dev.mcoo.irisaddon.ClairHdrApi");
             disconnect = ClairBridge.connect();
@@ -56,6 +71,11 @@ public final class Capture {
         cancelPending();
         if (disconnect != null) disconnect.run();
         disconnect = null;
+        layered=false;
+        releaseBase();
+        if(replayTexture!=0) glDeleteTextures(replayTexture);
+        if(replayFbo!=0) glDeleteFramebuffers(replayFbo);
+        replayTexture=replayFbo=replayWidth=replayHeight=0;
     }
 
     static boolean wantsLight(int width, int height) {
@@ -92,7 +112,7 @@ public final class Capture {
     static String profile() {
         if (!IrisApi.getInstance().isShaderPackInUse()) return "请先开启 Iris 光影";
         if (!PACK.equals(Iris.getCurrentPackName())) return "IRIS  /  PNG ONLY";
-        return "IRIS  /  EUPHORIA 1.11.6" + (disconnect == null ? "  /  PRE-TONEMAP" : "  +  CLAIR HDR");
+        return "IRIS  /  EUPHORIA 1.11.6" + (disconnect == null ? "  /  PRE-TONEMAP" : layered ? "  +  CLAIR HDR v2" : "  +  CLAIR HDR v1");
     }
 
     static boolean supportsHdr() {
@@ -100,6 +120,10 @@ public final class Capture {
     }
 
     static boolean hasClair() { return disconnect != null; }
+    static boolean layered() { return layered; }
+    static int base(int width,int height) { return w==width && h==height ? baseTexture : 0; }
+    // Only our own replay allocation is reused. Its contents are valid for a single frame.
+    public static void releaseBase() { baseTexture=0; }
 
     static String recordingLabel() { return recorder == null ? null : recorder.label(); }
 
@@ -182,16 +206,21 @@ public final class Capture {
             format = Format.EXR;
             deadline = System.nanoTime() + 5_000_000_000L;
         }
-        if (!pending || !format.hdr || !PACK.equals(Iris.getCurrentPackName())) return;
+        boolean shutter=pending && format.hdr;
+        if (!shutter && (!layered || Viewfinder.active()==null)) return;
+        if (!PACK.equals(Iris.getCurrentPackName())) return;
         try {
             int program = glGetInteger(GL_CURRENT_PROGRAM);
             int capture = glGetUniformLocation(program, "mcooCapture");
-            if (capture < 0) throw new IllegalStateException("Missing capture branch");
+            if (capture < 0) {
+                if (shutter) throw new IllegalStateException("Missing capture branch");
+                return;
+            }
             replay(capture, mode, count, type, offset);
         } catch (RuntimeException e) { fail(e); }
     }
 
-    // Replay only the shutter frame into a private float target. Restore the sampler
+    // Replay for a shutter or layered viewfinder into a private float target. Restore the sampler
     // binding before drawing, then restore the normal branch before Iris draws.
     private static void replay(int capture, int mode, int count, int type, long offset) {
         int[] viewport = new int[4];
@@ -201,33 +230,51 @@ public final class Capture {
             throw new IllegalStateException("Unsupported composite viewport");
         int target = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
         int bound = glGetInteger(GL_TEXTURE_BINDING_2D);
-        int fbo = glGenFramebuffers();
-        int tex = glGenTextures();
+        int unpack = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
+        if (replayFbo==0) replayFbo=glGenFramebuffers();
+        if (replayTexture==0) replayTexture=glGenTextures();
         try {
-            glBindTexture(GL_TEXTURE_2D, tex);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, 0L);
-            glBindTexture(GL_TEXTURE_2D, bound);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
-            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
-            if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-                throw new IllegalStateException("Incomplete capture framebuffer");
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, replayFbo);
+            if(width!=replayWidth || height!=replayHeight) {
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+                glBindTexture(GL_TEXTURE_2D, replayTexture);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, 0L);
+                glBindTexture(GL_TEXTURE_2D, bound);
+                glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, replayTexture, 0);
+                if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                    throw new IllegalStateException("Incomplete capture framebuffer");
+                replayWidth=width;
+                replayHeight=height;
+            }
             glUniform1i(capture, 1);
             glDrawElements(mode, count, type, offset);
-            glBindTexture(GL_TEXTURE_2D, tex);
-            read(Layer.BASE);
+            if (layered) {
+                baseTexture=replayTexture;
+                w=width; h=height;
+                lightAdded=false;
+            } else {
+                glBindTexture(GL_TEXTURE_2D, replayTexture);
+                read(Layer.BASE);
+            }
         } finally {
             glUniform1i(capture, 0);
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER,unpack);
             glBindTexture(GL_TEXTURE_2D, bound);
-            glDeleteFramebuffers(fbo);
-            glDeleteTextures(tex);
         }
     }
 
     public static void expose(Viewfinder view, RenderTargets targets) {
-        if (!pending || hdr == null) return;
+        if (!pending || !format.hdr || (hdr==null && baseTexture==0)) return;
         try {
             if (view == null) throw new IllegalStateException("Camera removed before exposure");
+            if (layered) {
+                hdr=new float[w*h*3];
+                lightAdded=view.layers.combined!=0;
+            }
             view.pass.expose(view,targets,hdr,w,h,afterBeams,movieFrame);
         } catch (RuntimeException e) { fail(e); }
     }

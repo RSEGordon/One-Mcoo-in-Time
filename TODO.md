@@ -5,7 +5,7 @@
 ## 摄影优先
 
 - [x] [固定机位摄影测试世界](docs/optics-lab.md) 与光学特性页。
-- [ ] 对接 [Clair HDR API v2](https://github.com/RSEGordon/Clair-de-Mcoo/issues/2)，用分层浮点光照及光源深度取代显示差分近似。
+- [x] 对接 [Clair HDR API v2](https://github.com/RSEGordon/Clair-de-Mcoo/issues/2)，用分层浮点光照及光源深度取代显示差分近似。
 - [ ] 取景：单次锁焦、手动对焦距离、放大检查、峰值对焦和过曝斑马纹。
 - [ ] 曝光：区分显示与场景测光，标定不同光影的预曝光和色彩空间，验证 Lightroom Classic 导入。
 - [ ] 成片：长曝光、多帧降噪、高分辨率静帧及画幅裁切。

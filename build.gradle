@@ -3,15 +3,15 @@ plugins {
 }
 
 group = 'dev.mcoo'
-version = '0.1.0-alpha.10+mc26.2'
+version = '0.1.0-alpha.11+mc26.2'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 def mods = file(findProperty('modsDir') ?: 'libs')
 dependencies {
     minecraft 'com.mojang:minecraft:26.2'
     implementation 'net.fabricmc:fabric-loader:0.19.3'
-    def clair = file(findProperty('clairJar') ?: new File(mods, 'clair-de-mcoo-3.2.0+mc26.2.jar'))
-    if (!clair.isFile()) throw new GradleException('Set -PclairJar=<Clair 3.2.0 runtime JAR> to compile the optional HDR bridge')
+    def clair = file(findProperty('clairJar') ?: new File(mods, 'clair-de-mcoo-3.3.0+mc26.2.jar'))
+    if (!clair.isFile()) throw new GradleException('Set -PclairJar=<Clair 3.3.0 runtime JAR> to compile the optional HDR bridge')
     compileOnly files(clair)
     ['hiore-*.jar', '*iris-fabric-1.11.2+mc26.2.jar'].each { pattern ->
         def jars = fileTree(mods) { include pattern }

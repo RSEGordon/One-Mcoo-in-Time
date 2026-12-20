@@ -32,8 +32,7 @@ public final class Viewfinder extends Screen {
     Optics optics = new Optics();
     final CameraKit kit = CameraKit.INSTANCE;
     final Equipment equipment = new Equipment();
-    private Runnable restoreStars;
-    private boolean noStars;
+    final LightLayers layers=new LightLayers();
     private boolean middle;
     int thirds, look, display, selected, drive;
     float focusX = .5f, focusY = .5f, bank;
@@ -72,7 +71,7 @@ public final class Viewfinder extends Screen {
         if (minecraft.player == null) onClose();
     }
     @Override public void removed() {
-        endOptics();
+        layers.close();
         Capture.closeCamera();
         countdown = playing = 0;
         middle = false;
@@ -83,7 +82,7 @@ public final class Viewfinder extends Screen {
         while (LENSES[lens]<kit.lens.min) lens++;
         while (LENSES[lens]>kit.lens.max) lens--;
         if (stop!=0 && STOPS[stop]<kit.lens.open) while (STOPS[stop]<kit.lens.open) stop++;
-        optics.blades=kit.lens.blades==0?0:kit.lens.blades-2;
+        optics.blades=kit.body==CameraKit.Body.INSTANT?6:kit.lens.blades==0?6:kit.lens.blades;
         optics.profile(kit.lens,kit.body==CameraKit.Body.INSTANT);
         focusX=focusY=.5f;
         overlay.invalidate();
@@ -96,14 +95,11 @@ public final class Viewfinder extends Screen {
     }
     double cropRatio() { return switch (kit.body) { case INSTANT -> 1; case FILM -> 1.5; default -> (double)width/height; }; }
     public void beginOptics() {
-        endOptics();
-        if (noStars || !Capture.hasClair()) return;
-        try { restoreStars = ClairBridge.starburst(optics, aperture()); }
-        catch (LinkageError incompatible) { noStars = true; optics.linked = false; }
+        Capture.releaseBase();
+        layers.reset();
     }
-    public void endOptics() {
-        if (restoreStars != null) { restoreStars.run(); restoreStars = null; }
-    }
+    float maxAperture() { return kit.body==CameraKit.Body.INSTANT?8f:kit.lens.open; }
+    float diffraction() { return optics.diffraction(aperture(),maxAperture()); }
     float aperture() { return kit.body==CameraKit.Body.INSTANT?8:STOPS[stop]; }
     int iso() { return kit.stock()==null?100 << sensitivity:kit.stock().iso; }
     int kelvin() { return TEMPS[white]; }
@@ -113,7 +109,7 @@ public final class Viewfinder extends Screen {
     float exposure() { return thirds / 3f + (float) (Math.log(250.0 / shutter() * apertureFactor() * iso() / 100) / Math.log(2)); }
     public void preview(net.irisshaders.iris.targets.RenderTargets targets) {
         if (kit.meter!=3 || display==1) histogram.sample(this);
-        if (look != 0 || exposure() != 0 || white != 0 || aperture() != 0 || optics.active() || kit.stock()!=null) pass.render(this, targets);
+        pass.render(this, targets);
     }
     public float verticalFov() {
         var window = minecraft.getWindow();
@@ -148,7 +144,7 @@ public final class Viewfinder extends Screen {
         return switch (s) {
             case MODE -> manual ? "M" : "A";
             case SHUTTER -> "1/" + shutter();
-            case APERTURE -> aperture() == 0 ? "OFF" : String.format(Locale.ROOT, "F%.1f", aperture());
+            case APERTURE -> String.format(Locale.ROOT, "F%.1f", aperture());
             case ISO -> Integer.toString(iso());
             case EV -> String.format(Locale.ROOT, "%+.1f", thirds / 3f);
             case WB -> kelvin() + "K";
@@ -166,8 +162,11 @@ public final class Viewfinder extends Screen {
         }
         if (menu && page==1) {
             try {
-                optics.adjust(s.ordinal(),delta);
-                if (s.ordinal()==0 && stop==0) { stop=3; while (STOPS[stop]<kit.lens.open) stop++; }
+                var control=Optics.Control.values()[s.ordinal()];
+                if (control==Optics.Control.APERTURE) adjustStop(delta);
+                else if (control==Optics.Control.BLADES && (kit.lens!=CameraKit.Lens.FREE || kit.body==CameraKit.Body.INSTANT))
+                    notify("叶片由镜头决定，切换自由变焦可自定义");
+                else optics.adjust(s.ordinal(),delta);
             } catch (java.io.IOException e) { notify(e.getMessage()); }
             overlay.invalidate();
             return;
@@ -185,10 +184,7 @@ public final class Viewfinder extends Screen {
                 if (!manual) adjust(Setting.MODE, 1);
                 speed = Math.clamp(speed + delta, 0, SPEEDS.length-1);
             }
-            case APERTURE -> {
-                if (kit.body==CameraKit.Body.INSTANT) { notify("固定光圈 F8"); return; }
-                do { stop=Math.floorMod(stop+delta,STOPS.length); } while(stop!=0 && STOPS[stop]<kit.lens.open && delta!=0);
-            }
+            case APERTURE -> adjustStop(delta);
             case ISO -> { if (kit.stock()==null) sensitivity = Math.floorMod(sensitivity+delta, 8); else notify("ISO 由胶卷决定"); }
             case EV -> thirds = Math.clamp(thirds+delta, -12, 12);
             case WB -> white = Math.floorMod(white+delta, TEMPS.length);
@@ -198,6 +194,10 @@ public final class Viewfinder extends Screen {
             case GRID -> grid = !grid;
         }
         overlay.invalidate();
+    }
+    private void adjustStop(int delta) {
+        if (kit.body==CameraKit.Body.INSTANT) { notify("固定光圈 F8"); return; }
+        do { stop=Math.floorMod(stop+delta,STOPS.length); } while(STOPS[stop]<kit.lens.open && delta!=0);
     }
     private void openMenu(int next) {
         menu = true; page = next; selected = 0;
