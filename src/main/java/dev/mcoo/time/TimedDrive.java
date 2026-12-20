@@ -54,6 +54,8 @@ final class TimedDrive {
         final Capture.Format output;
         int completed, samples, width, height;
         long next, opened, previous, lastFrame, initialStep;
+        float shutterFraction;
+        final MotionSample motion=new MotionSample();
         float lockedPlane, lockedEv;
         boolean endBulb, ready, released;
         volatile boolean writeFailed;
@@ -112,6 +114,7 @@ final class TimedDrive {
             ready=endBulb || (duration>0 && now-opened>=duration);
             long elapsed=Math.max(1,until-opened);
             long step=Math.max(1,until-previous);
+            shutterFraction=Math.clamp((float)step/Math.max(1,now-previous),0f,1f);
             previous=until;
             if(samples==2) initialStep=step;
             return (float)step/(elapsed+initialStep);

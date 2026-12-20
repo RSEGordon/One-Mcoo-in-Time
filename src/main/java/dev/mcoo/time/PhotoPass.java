@@ -13,7 +13,7 @@ final class PhotoPass {
     private int merge, sensor, linear, separate, farLayer, nearLayer, nearRadius, underLayer;
     private CubeLut uploaded;
     private boolean failed;
-    private int accumulation;
+    private int accumulation,instant;
     boolean stackDrawn;
     boolean focusPending;
     private int probe, focusTexture, magnifier;
@@ -197,6 +197,33 @@ final class PhotoPass {
             uniform float isoGain;
             uniform int fusion;
             uniform float bracketGain;
+            uniform bool sweep;
+            uniform float covered;
+            uniform vec4 rotationDelta;
+            uniform vec3 eyeDelta,subjectDelta;
+            uniform vec2 filmSpan,subjectDepth,subjectSize;
+            float motionDepth(vec2 p) {return lightDepth(sourceUV(p,max(.35,manualFocus)));}
+            vec3 integrateMotion(vec2 p) {
+                float z=motionDepth(p);
+                vec3 ray=vec3((p-.5)*filmSpan,-1.)*z;
+                vec3 r=rotationDelta.xyz;
+                vec3 prior=ray+2.*cross(r,cross(r,ray)+rotationDelta.w*ray)+eyeDelta;
+                vec2 box=abs(p-focus)/max(subjectSize,vec2(.01));
+                if(max(box.x,box.y)<.65 && abs(z-subjectDepth.x)<subjectDepth.y)prior-=subjectDelta;
+                vec2 delta=.5+prior.xy/(max(.01,-prior.z)*filmSpan)-p;
+                vec2 dims=vec2(textureSize(scene,0));
+                float distancePx=length(delta*dims);
+                if(distancePx<.25 || distancePx>240.)return textureLod(scene,p,0.).rgb;
+                int taps=int(clamp(ceil(distancePx*covered*1.35),2.,48.));
+                vec3 sum=vec3(0);float total=0.;
+                for(int i=0;i<taps;i++) {
+                    vec2 s=p-delta*(1.-covered*(float(i)+.5)/float(taps));
+                    float d=motionDepth(s);
+                    float w=1.-smoothstep(.08,.22,abs(d-z)/max(z,.1));
+                    sum+=textureLod(scene,s,0.).rgb*w;total+=w;
+                }
+                return total>.01?sum/total:textureLod(scene,p,0.).rgb;
+            }
             uniform uint sampleSeed;
             // Full well 65536 e-, read noise 2.828 e- at base ISO: 14.5 stops.
             uvec3 scramble(uvec3 x) {
@@ -351,6 +378,7 @@ final class PhotoPass {
                 return color;
             }
             void main() {
+                if(sweep){result=vec4(integrateMotion(uv),1.);return;}
                 vec3 color;
                 if(resolveStack) {
                     vec4 sum=texelFetch(scene,ivec2(gl_FragCoord.xy),0);
@@ -815,6 +843,7 @@ final class PhotoPass {
             bindLut(raw&&!stacking?null:o.lut);
             opticalUniforms(program,v,depth,projection,linearInput);
             glUniform1i(uniform("resolveStack"),0);
+            glUniform1i(uniform("sweep"),0);
             var fusion=stacking?Capture.drive().stack:TimedDrive.Stack.OFF;
             glUniform1i(uniform("fusion"),fusion==TimedDrive.Stack.HDR?1:fusion==TimedDrive.Stack.DEPTH?2:0);
             glUniform1f(uniform("bracketGain"),fusion==TimedDrive.Stack.HDR?Math.scalb(1f,Capture.drive().offsetEV()):1);
@@ -845,7 +874,7 @@ final class PhotoPass {
             glUniform1i(uniform("stock"), v.kit.stock()==null ? 0 : v.kit.stock().curve);
             glUniform1i(uniform("frameNo"),v.kit.remaining());
             if(stacking) {
-                integrate(v,color.glId(),raw,exposure!=null && exposure.movie);
+                integrate(v,color.glId(),raw,exposure!=null && exposure.movie,depth!=0 && projection!=null);
                 stackDrawn=true;
             } else {
                 glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -903,7 +932,7 @@ final class PhotoPass {
 
     // Integrate after optics but before white balance, display mapping, stock and LUT.
     // The first frame overwrites the target; subsequent frames use a running mean or max.
-    private void integrate(Viewfinder view,int display,boolean raw,boolean log) {
+    private void integrate(Viewfinder view,int display,boolean raw,boolean log,boolean hasDepth) {
         var job=Capture.drive();
         boolean fusion=job.stack==TimedDrive.Stack.HDR || job.stack==TimedDrive.Stack.DEPTH;
         float weight=job.sampleWeight(System.nanoTime());
@@ -920,6 +949,24 @@ final class PhotoPass {
         glUniform1i(uniform("rawOutput"),1);
         float warmth=(view.kelvin()-5600)/3200f;
         glUniform1f(uniform("warmth"),log?warmth:0);
+        boolean sweep=hasDepth && job.duration!=0 && !job.trails && view.kit.digital()
+                && job.motion.upload(program,view,job.samples==1);
+        if(sweep) {
+            glActiveTexture(GL_TEXTURE0);
+            int input=glGetInteger(GL_TEXTURE_BINDING_2D);
+            if(instant==0) {
+                instant=allocateTexture(GL_RGBA16F);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+                glBindTexture(GL_TEXTURE_2D,input);
+            }
+            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,instant,0);
+            glDrawArrays(GL_TRIANGLES,0,3);
+            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,accumulation,0);
+            glBindTexture(GL_TEXTURE_2D,instant);
+            glUniform1i(uniform("sweep"),1);
+            glUniform1f(uniform("covered"),job.shutterFraction);
+            weight*=1f+job.initialStep/(float)Math.max(1,job.previous-job.opened);
+        }
         float[] blendColor=new float[4];
         glGetFloatv(GL_BLEND_COLOR,blendColor);
         try {
@@ -935,6 +982,7 @@ final class PhotoPass {
             glDisablei(GL_BLEND,0);
             glBlendColor(blendColor[0],blendColor[1],blendColor[2],blendColor[3]);
         }
+        glUniform1i(uniform("sweep"),0);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D,accumulation);
         glUniform1i(uniform("resolveStack"),1);
@@ -1031,6 +1079,8 @@ final class PhotoPass {
     }
 
     private void releaseSensor() {
+        if(instant!=0)glDeleteTextures(instant);
+        instant=0;
         if(accumulation!=0) glDeleteTextures(accumulation);
         accumulation=0;
         if (sensor!=0) glDeleteTextures(sensor);

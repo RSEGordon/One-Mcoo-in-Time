@@ -36,6 +36,14 @@ final class Focus {
     enum State { SEEK, MOVING, LOCK, LOST, MANUAL }
     private static final float FAR=10000;
     private static final Predicate<Entity> FLY=flyProxy();
+    private FlyBounds bounds;
+    private boolean attempted;
+    private FlyBounds.Box box(Entity e,float partial) {
+        if(!FLY.test(e))return null;
+        if(!attempted){attempted=true;bounds=FlyBounds.connect();}
+        if(bounds!=null)try{return bounds.read(e,partial);}catch(ReflectiveOperationException|LinkageError incompatible){bounds=null;}
+        return null;
+    }
     private static Predicate<Entity> flyProxy() {
         try {
             var hooks=Class.forName("dev.flymetothemcoo.adapter262.proxy.ProxyClientHooks",false,Focus.class.getClassLoader());
@@ -66,6 +74,7 @@ final class Focus {
 
     int magnification() { return zoom==0?1:zoom==1?5:10; }
     boolean tracking() { return subject!=null && mode==Mode.CONTINUOUS && state!=State.LOST; }
+    Entity movingSubject() {return tracking() && subject.isAlive()?subject:null;}
     boolean manual() { return mode==Mode.MANUAL || fine; }
     boolean holdingPoint() { return touched && subject==null && !picking && area==Area.WIDE; }
     String distance() { return plane<=0?"—":plane>=FAR?"∞":String.format(Locale.ROOT,plane<10?"%.2f m":"%.1f m",plane); }
@@ -125,7 +134,7 @@ final class Focus {
     }
     float screen(float point) { return (point-origin(point))*magnification(); }
 
-    private record Candidate(Entity entity,Target type,Vec3 aim,float u,float v,float z,float w,float h,float extent,double score) {}
+    private record Candidate(Entity entity,Target type,String label,Vec3 aim,float u,float v,float z,float w,float h,float extent,double score) {}
     private Candidate project(Viewfinder view,Entity e,boolean hitTest) {
         var mc=Minecraft.getInstance();
         var camera=mc.gameRenderer.mainCamera();
@@ -136,6 +145,8 @@ final class Focus {
         var box=e.getBoundingBox();
         float partial=camera.getCameraEntityPartialTicks(mc.getDeltaTracker());
         Vec3 center=box.getCenter().add(e.getPosition(partial).subtract(e.position()));
+        var model=fly?box(e,partial):null;
+        if(model!=null)center=model.center();
         Vec3 aim=type==Target.PERSON ? e.getEyePosition(partial) : type==Target.MOB ? center.add(0,box.getYsize()*.18,0) : center;
         Vec3 rel=aim.subtract(camera.position());
         if(rel.lengthSqr()>512*512) return null;
@@ -153,8 +164,9 @@ final class Focus {
         float u=.5f+dx*factor,v=.5f+dy*factor;
         if(!view.inFrame(u,v)) return null;
         float radius=(float)Math.max(box.getXsize(),box.getZsize());
-        float w=Math.clamp(k*radius*factor/aspect,.025f,.65f);
-        float h=Math.clamp(k*(float)box.getYsize()*factor,.035f,.8f);
+        var extent=model==null?null:model.extent(camera.rotation());
+        float w=Math.clamp(k*(extent==null?radius:2*extent.x)*factor/aspect,.025f,.94f);
+        float h=Math.clamp(k*(extent==null?(float)box.getYsize():2*extent.y)*factor,.035f,.9f);
         if(type==Target.PERSON) h=Math.min(h,w*aspect);
         float du=u-anchorX,dv=v-anchorY;
         if(area!=Area.WIDE && !(area==Area.TRACK && e==subject)) {
@@ -163,7 +175,8 @@ final class Focus {
         }
         if(hitTest && area==Area.WIDE && (Math.abs(du)>w*.55f+.012f || dv < -h*.55f-.015f || dv>h*(type==Target.PERSON?2.7f:.8f)+.015f)) return null;
         double score=(du*du*aspect*aspect+dv*dv)/(hitTest || area==Area.EXPAND ? .01 : 1)+.0004*z-(hitTest?0:Math.min(.25,w*h));
-        return new Candidate(e,type,aim,u,v,z,w,h,Math.max(.5f,radius*.85f),score);
+        String label=model==null?type.label:model.aircraft()?"飞机":"载具";
+        return new Candidate(e,type,label,aim,u,v,z,w,h,Math.max(.5f,extent==null?radius*.85f:extent.z+.2f),score);
     }
     private boolean visible(Candidate c) {
         var mc=Minecraft.getInstance();
@@ -204,7 +217,7 @@ final class Focus {
                 }
                 if(c!=null) {
                     if(subject!=c.entity) { nextProbe=0; state=State.SEEK; }
-                    subject=c.entity; kind=c.type.label; x=c.u;y=c.v; frameW=c.w;frameH=c.h;
+                    subject=c.entity; kind=c.label; x=c.u;y=c.v; frameW=c.w;frameH=c.h;
                     expected=c.z; tolerance=c.extent;
                 }
             }
