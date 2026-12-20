@@ -50,18 +50,66 @@ public final class Capture {
         }
     }
 
-    public static void beforeToneMap() {
+    public static String prepare(String source) {
+        if (!PACK.equals(Iris.getCurrentPackName())) return source;
+        var main = java.util.regex.Pattern.compile("void\\s+main\\s*\\(\\s*\\)\\s*\\{").matcher(source);
+        // Iris has already preprocessed the pack. With Bloom Fog disabled the initial
+        // colortex0 sample needs no inverse gain; never guess if the fog code changes.
+        String marker = source.contains("GetBloomFog")
+                ? "color\\s*/=\\s*GetBloomFog\\s*\\(\\s*lViewPos\\s*\\)\\s*;"
+                : "vec3\\s+color\\s*=\\s*texture2D\\s*\\(\\s*colortex0\\s*,\\s*texCoord\\s*\\)\\s*\\.rgb\\s*;";
+        var point = java.util.regex.Pattern.compile(marker).matcher(source);
+        if (!main.find() || !point.find(main.end())) {
+            LOG.warn("Unrecognized composite5: EXR capture unavailable");
+            return source;
+        }
+        return source.substring(0, main.start()) + "uniform bool mcooCapture;\n"
+                + source.substring(main.start(), point.end())
+                + "\nif (mcooCapture) { gl_FragData[0] = vec4(color, 1.0); return; }\n"
+                + source.substring(point.end());
+    }
+
+    public static void beforeToneMap(int mode, int count, int type, long offset) {
         if (!pending || !pair || !PACK.equals(Iris.getCurrentPackName())) return;
         try {
             int program = glGetInteger(GL_CURRENT_PROGRAM);
-            int loc = glGetUniformLocation(program, "colortex0");
-            if (loc < 0) throw new IllegalStateException("Missing colortex0");
-            int active = glGetInteger(GL_ACTIVE_TEXTURE);
-            try {
-                glActiveTexture(GL_TEXTURE0 + glGetUniformi(program, loc));
-                read(true);
-            } finally { glActiveTexture(active); }
+            int capture = glGetUniformLocation(program, "mcooCapture");
+            if (capture < 0) throw new IllegalStateException("Missing capture branch");
+            replay(capture, mode, count, type, offset);
         } catch (RuntimeException e) { fail(e); }
+    }
+
+    // Replay only the shutter frame into a private float target. Restore the sampler
+    // binding before drawing, then restore the normal branch before Iris draws.
+    private static void replay(int capture, int mode, int count, int type, long offset) {
+        int[] viewport = new int[4];
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        int width = viewport[2], height = viewport[3];
+        if (viewport[0] != 0 || viewport[1] != 0 || width <= 0 || height <= 0 || (long) width * height > 34_000_000L)
+            throw new IllegalStateException("Unsupported composite viewport");
+        int target = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+        int bound = glGetInteger(GL_TEXTURE_BINDING_2D);
+        int fbo = glGenFramebuffers();
+        int tex = glGenTextures();
+        try {
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, width, height, 0, GL_RGBA, GL_FLOAT, 0L);
+            glBindTexture(GL_TEXTURE_2D, bound);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+            if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                throw new IllegalStateException("Incomplete capture framebuffer");
+            glUniform1i(capture, 1);
+            glDrawElements(mode, count, type, offset);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            read(true);
+        } finally {
+            glUniform1i(capture, 0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
+            glBindTexture(GL_TEXTURE_2D, bound);
+            glDeleteFramebuffers(fbo);
+            glDeleteTextures(tex);
+        }
     }
 
     public static void finish() {

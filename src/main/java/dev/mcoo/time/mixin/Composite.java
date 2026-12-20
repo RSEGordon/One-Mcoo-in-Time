@@ -4,7 +4,7 @@ import dev.mcoo.time.Capture;
 import net.irisshaders.iris.pipeline.CompositeRenderer;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.*;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 @Mixin(value = CompositeRenderer.class, remap = false)
 abstract class Composite {
@@ -18,9 +18,16 @@ abstract class Composite {
         return name;
     }
 
-    @Inject(method = "renderAll", at = @At(value = "INVOKE", shift = At.Shift.AFTER,
-            target = "Lnet/irisshaders/iris/gl/program/Program;use()V"))
-    private void time$sample(CallbackInfo ci) {
-        if (time$beforeToneMap) Capture.beforeToneMap();
+    @ModifyArgs(method = "createProgram", at = @At(value = "INVOKE",
+            target = "Lnet/irisshaders/iris/pipeline/transform/TransformPatcher;patchComposite(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lnet/irisshaders/iris/shaderpack/texture/TextureStage;Lit/unimi/dsi/fastutil/objects/Object2ObjectMap;)Ljava/util/Map;"))
+    private void time$prepare(Args args) {
+        if ("composite5".equals(args.get(0))) args.set(3, Capture.prepare(args.get(3)));
+    }
+
+    @ModifyArg(method = "renderAll", index = 2, at = @At(value = "INVOKE",
+            target = "Lcom/mojang/blaze3d/opengl/GlStateManager;_drawElements(IIIJ)V"))
+    private int time$sample(int mode, int count, int type, long offset) {
+        if (time$beforeToneMap) Capture.beforeToneMap(mode, count, type, offset);
+        return type;
     }
 }

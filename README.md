@@ -11,7 +11,9 @@ Minecraft 26.2 客户端摄影模组。使用 HiOre 控制拍摄，从 Iris 渲�
 | 输出 | 采集位置 | 适用范围 |
 | --- | --- | --- |
 | PNG | Iris 世界渲染结束，HUD 和面板绘制之前 | 已启用的 Iris 光影 |
-| EXR | `composite5` 绑定后的 `colortex0`，Bloom 合成、调色和色调映射之前 | 仅 `ComplementaryUnbound_r5.10.1 + EuphoriaPatches_1.11.6`（按目录名匹配） |
+| EXR | `composite5` 还原 Bloom Fog 深度增益之后、Bloom 合成与色调映射之前 | 仅 `ComplementaryUnbound_r5.10.1 + EuphoriaPatches_1.11.6`（按目录名匹配） |
+
+模组在 Iris 编译 `composite5` 时向内存中的片元着色器加入采集分支，不改写光影文件。拍摄 EXR 时额外绘制一次到独立的浮点缓冲区。直接读取原始 `colortex0` 会保留 Bloom Fog 的临时增益，使玻璃前后的明暗关系失真。
 
 EXR 使用无压缩 32 位浮点 RGB，保留输入数值。该光影的上游处理和色彩空间尚未标定，不能把它视作相机 RAW。Clair 在 Final Pass 后叠加的灯光不会出现在这个 EXR 中。其他光影暂时只开放 PNG。高分辨率拍摄同步回读显存，可能短暂停顿；编码与写盘在后台完成。
 
