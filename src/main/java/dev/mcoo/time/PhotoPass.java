@@ -10,7 +10,7 @@ import static org.lwjgl.opengl.GL33C.*;
 /** Shared lens model. The sensor path exits before display grading, film and the creative LUT. */
 final class PhotoPass {
     private int program, scatter, vao, fbo, copy, glow, lutTexture, width, height;
-    private int merge, sensor, linear;
+    private int merge, sensor, linear, separate, farLayer;
     private CubeLut uploaded;
     private boolean failed;
     private static final String VERTEX = """
@@ -67,10 +67,22 @@ final class PhotoPass {
                 return mix(1.0, polygon, 0.86 * smoothstep(0.0, 3.5, stops));
             }
             """;
+    // Filter coverage and premultiplied background together. Sampling a normal color
+    // mip first and testing only its center depth leaks bright foreground silhouettes.
+    private static final String SEPARATE = "#version 330 core\n" + OPTICAL + """
+            in vec2 uv;
+            out vec4 result;
+            void main() {
+                float target = manualFocus > 0.0 ? manualFocus : distanceAt(focus);
+                float coverage = smoothstep(1.01, 1.08, distanceAt(uv) / target);
+                vec3 rgb = texelFetch(scene, ivec2(gl_FragCoord.xy), 0).rgb;
+                result = vec4(rgb * coverage, coverage);
+            }
+            """;
     private static final String FRAGMENT = "#version 330 core\n" + OPTICAL + """
             in vec2 uv;
             out vec4 result;
-            uniform sampler2D highlights;
+            uniform sampler2D highlights, farColor;
             uniform sampler3D grade;
             uniform vec3 low, high;
             uniform float warmth, ev, mist, vignette, fringe, lutMix;
@@ -123,14 +135,20 @@ final class PhotoPass {
                         float lod = max(0.0,log2(radius/(4.5-1.65*softness)));
                         int taps = radius > 5.0 ? 48 : 16;
                         float target = manualFocus > 0.0 ? manualFocus : distanceAt(focus);
+                        bool behind = z > 1.01 * target;
                         for (int i = 0; i < taps; i++) {
                             float angle = float(i) * 2.399963;
                             float radial = (float(i)+.5)/float(taps);
                             vec2 p = uv + vec2(cos(angle), sin(angle)) * pupil(angle) * sqrt(radial) * radius / size;
-                            float tap = distanceAt(p);
-                            float limit = min(z,target*1.35);
-                            float w = smoothstep(limit*.85,limit*.99,tap)*(1.0-softness*.65*radial);
-                            sum += decode(textureLod(scene,p,lod).rgb) * w;
+                            float w = 1.0-softness*.65*radial;
+                            if (behind) {
+                                vec4 farSample = textureLod(farColor,p,lod);
+                                w *= farSample.a;
+                                sum += decode(farSample.rgb / max(farSample.a, 1e-5)) * w;
+                            } else {
+                                w *= smoothstep(z*.85,z*.99,distanceAt(p));
+                                sum += decode(textureLod(scene,p,lod).rgb) * w;
+                            }
                             weight += w;
                         }
                         if(weight>.001) color=mix(color,sum/weight,smoothstep(.5,1.8,radius));
@@ -278,6 +296,11 @@ final class PhotoPass {
     }
 
     private void init() {
+        separate = glCreateProgram();
+        attach(separate,GL_VERTEX_SHADER,VERTEX);
+        attach(separate,GL_FRAGMENT_SHADER,SEPARATE);
+        glLinkProgram(separate);
+        if (glGetProgrami(separate,GL_LINK_STATUS)==0) throw new IllegalStateException(glGetProgramInfoLog(separate));
         merge = glCreateProgram();
         attach(merge,GL_VERTEX_SHADER,VERTEX);
         attach(merge,GL_FRAGMENT_SHADER,MERGE);
@@ -383,6 +406,8 @@ final class PhotoPass {
         int srcA=glGetInteger(GL_BLEND_SRC_ALPHA), dstA=glGetInteger(GL_BLEND_DST_ALPHA);
         int eq=glGetInteger(GL_BLEND_EQUATION_RGB), eqA=glGetInteger(GL_BLEND_EQUATION_ALPHA);
         boolean scissor = glIsEnabled(GL_SCISSOR_TEST), cull = glIsEnabled(GL_CULL_FACE);
+        glActiveTexture(GL_TEXTURE4);
+        int tex4=glGetInteger(GL_TEXTURE_BINDING_2D), sampler4=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE3);
         int tex3=glGetInteger(GL_TEXTURE_BINDING_3D), sampler3=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE2);
@@ -402,6 +427,8 @@ final class PhotoPass {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
             if (main.width != width || main.height != height) {
                 releaseSensor();
+                if (farLayer!=0) glDeleteTextures(farLayer);
+                farLayer=0;
                 width = main.width;
                 height = main.height;
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
@@ -423,6 +450,24 @@ final class PhotoPass {
             glActiveTexture(GL_TEXTURE1);
             glBindSampler(1, 0);
             glBindTexture(GL_TEXTURE_2D, depth);
+            if (v.aperture()>0 && depth!=0 && projection!=null) {
+                glActiveTexture(GL_TEXTURE4);
+                glBindSampler(4,0);
+                if (farLayer==0) {
+                    farLayer=glGenTextures();
+                    glBindTexture(GL_TEXTURE_2D,farLayer);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+                    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA16F,width,height,0,GL_RGBA,GL_FLOAT,0L);
+                } else glBindTexture(GL_TEXTURE_2D,farLayer);
+                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,farLayer,0);
+                opticalUniforms(separate,v,depth,projection,raw);
+                glDrawArrays(GL_TRIANGLES,0,3);
+                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,raw?sensor:color.glId(),0);
+                glGenerateMipmap(GL_TEXTURE_2D);
+            }
             Optics o = v.optics;
             float stars = o.linked ? 0f : o.stars < 0 ? 0f : o.stars * .1f;
             boolean lights = o.arc>0 || stars>0 || (o.bokeh>0 && v.aperture()>0);
@@ -447,6 +492,7 @@ final class PhotoPass {
             bindLut(raw?null:o.lut);
             opticalUniforms(program,v,depth,projection,raw);
             glUniform1i(uniform("highlights"),2);
+            glUniform1i(uniform("farColor"),4);
             glUniform1i(uniform("scatterOn"),lights?1:0);
             glUniform1i(uniform("grade"),3);
             glUniform1f(uniform("mist"),o.mist*.1f);
@@ -483,6 +529,9 @@ final class PhotoPass {
             if (z) glEnable(GL_DEPTH_TEST);
             if (scissor) glEnable(GL_SCISSOR_TEST);
             if (cull) glEnable(GL_CULL_FACE);
+            glActiveTexture(GL_TEXTURE4);
+            glBindTexture(GL_TEXTURE_2D,tex4);
+            glBindSampler(4,sampler4);
             glActiveTexture(GL_TEXTURE3);
             glBindTexture(GL_TEXTURE_3D,tex3);
             glBindSampler(3,sampler3);
@@ -560,6 +609,9 @@ final class PhotoPass {
 
     void close() {
         releaseSensor();
+        if (separate!=0) glDeleteProgram(separate);
+        if (farLayer!=0) glDeleteTextures(farLayer);
+        separate=farLayer=0;
         if (merge!=0) glDeleteProgram(merge);
         merge=0;
         if (program != 0) glDeleteProgram(program);
