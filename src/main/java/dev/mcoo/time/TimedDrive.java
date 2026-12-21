@@ -17,7 +17,9 @@ final class TimedDrive {
     int burst, stabilization;
     int size, aspect, noise;
     static final int[] EDGES={0,1920,2560,3840,3840,7680,7680};
-    static final double[] RATIOS={0,1.5,4./3,1,16./9,2.39};
+    static final double[] RATIOS={0,1.5,4./3,1,16./9,2.39,2./3,3./4,9./16,4./5};
+    static final String[] ASPECTS={"原生","3:2","4:3","1:1","16:9","2.39:1","竖 2:3","竖 3:4","竖 9:16","竖 4:5"};
+    int landscape,portrait=6;
     static final int[] SAMPLES={1,4,8,16};
     enum Stack {
         OFF("关"), EXPOSURE("曝光包围"), HDR("HDR 合成"), FOCUS("焦点包围"), DEPTH("景深合成");

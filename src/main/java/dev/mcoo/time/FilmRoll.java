@@ -10,6 +10,12 @@ import static dev.mcoo.time.CameraKit.*;
 /** Unfinished rolls live outside screenshots. Only publish a complete directory. */
 final class FilmRoll {
     private static final String PREFIX="ROLL_";
+    private static final String SEALED="rewound";
+    static boolean blank(Path base){return base.getFileName().toString().contains("_00000000_000000_000_");}
+    static Stock stock(Path folder){
+        for(var s:Stock.values())if(folder.getFileName().toString().endsWith("_"+s.name.replace(' ','_')))return s;
+        return null;
+    }
     static boolean published(Path folder){return folder.getFileName().toString().startsWith(PREFIX);}
     private static Path pending(Path root,Stock stock,Gate gate){
         return root.getParent().getParent().resolve("one_mcoo_in_time/pending").resolve((gate.roll120()?"120_":"135_")+stock.name());
@@ -35,10 +41,37 @@ final class FilmRoll {
         for(Stock stock:Stock.values())if(stock.medium!=Medium.PAPER)for(Gate gate:List.of(Gate.FULL,Gate.M66)) {
             Path dir=pending(root,stock,gate);var files=frames(dir);
             if(files.isEmpty())continue;
+            if(Files.exists(dir.resolve(SEALED))){rewind(root,kit,stock,lastGate(files));continue;}
             int consumed=full(files,gate)?gate.length():length(files);
             kit.recoverFilm(stock,lastGate(files),consumed);
             if(full(files,gate))publish(root,dir,files,stock,gate);
         }
+    }
+    static String rewind(Path root,CameraKit kit,Stock stock,Gate gate)throws IOException {
+        Path dir=pending(root,stock,gate);var files=frames(dir);
+        if(files.isEmpty() || lastGate(files)!=gate)throw new IOException("No matching roll");
+        int used=length(files),number=files.size();
+        // This marker is the commit point. Recovery finishes padding instead of reopening the roll.
+        Path marker=dir.resolve(SEALED);
+        if(!Files.exists(marker))Files.createFile(marker);
+        kit.commitFilm(stock,gate,gate.length());
+        if(used+gate.pitch()<=gate.length()){
+            int w,h;
+            try(var input=javax.imageio.ImageIO.createImageInputStream(files.getLast().toFile())){
+                var decoders=javax.imageio.ImageIO.getImageReaders(input);
+                if(!decoders.hasNext())throw new IOException("Missing film header");
+                var decoder=decoders.next();
+                try{decoder.setInput(input);w=decoder.getWidth(0);h=decoder.getHeight(0);}finally{decoder.dispose();}
+            }
+            var encoded=new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(new BufferedImage(w,h,BufferedImage.TYPE_BYTE_GRAY),"png",encoded);
+            byte[] black=encoded.toByteArray();
+            while((used+=gate.pitch())<=gate.length()){
+                Path target=dir.resolve(String.format(Locale.ROOT,"%03d_%03d_00000000_000000_000_%s.frame",++number,used,gate.name()));
+                Files.move(Files.write(dir.resolve("black.tmp"),black),target);
+            }
+        }
+        return publish(root,dir,frames(dir),stock,gate);
     }
     private static String publish(Path root,Path dir,List<Path> files,Stock stock,Gate gate)throws IOException {
         String first=files.getFirst().getFileName().toString();
@@ -51,6 +84,7 @@ final class FilmRoll {
     static String write(Path root,CameraKit kit,Stock stock,Gate gate,String time,Shot shot,BufferedImage image)throws IOException {
         if(!kit.canExpose(stock,gate))throw new IOException("Loaded roll mismatch");
         Path dir=pending(root,stock,gate);Files.createDirectories(dir);
+        if(Files.exists(dir.resolve(SEALED)))throw new IOException("Roll was rewound");
         var files=frames(dir);
         if(!files.isEmpty() && lastGate(files)!=gate)throw new IOException("Film gate mismatch");
         int used=Math.max(length(files),kit.length(stock,gate));

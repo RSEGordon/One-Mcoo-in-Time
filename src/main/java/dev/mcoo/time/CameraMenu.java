@@ -42,6 +42,8 @@ final class CameraMenu {
     boolean open;
     private int tab,section,row,sub,depth,draft;
     private Item edit;
+    private Item[] fn;
+    Item fnItem(Viewfinder v,int id){view=v;rebuild();return fn[id];}
     private List<Item> groups;
     private Viewfinder view;
     private final PresetMenu preset=new PresetMenu();
@@ -77,12 +79,15 @@ final class CameraMenu {
                 Item screen=choices("对焦屏",k.screen,CameraKit.SCREENS,v::screen);
                 Item finder=choices("取景方式",k.rangefinder?2:k.waist?1:0,new String[]{"单反 · 眼平","单反 · 腰平","旁轴 · 黄斑"},v::finder);
                 Item gate=k.locked()?action("画幅 · 已锁定",k.gate.title,null):choice("胶片规格 / 画幅",k.gate.ordinal(),0,CameraKit.Gate.values().length-1,i->{var g=CameraKit.Gate.values()[i];return g.title+"   ·   "+g.frames+" 张";},v::filmGate);
-                Item rolls=action("已拍完的胶卷","Backspace",()->{close();v.playback();});
+                Item rolls=action("胶卷暗盒","Backspace",()->{close();v.playback();});
+                Item rewind=k.locked() && !Capture.busy()?choices("提前收卷",0,new String[]{"取消 · 保留当前卷","确认封卷 · 剩余 "+k.remaining()+" 格全黑"},i->{
+                    if(i==1){close();v.mechanism.wind();Capture.rewind();}
+                }):action("提前收卷",Capture.busy()?"写入中":"无未完卷",null);
                 Item advance=choices("过片方式",k.manualWind?0:1,new String[]{"手动 · V","自动"},i->{
                     if(i==1 && k.needsWind()){k.wind();v.mechanism.wind();}
                     k.manualWind=i==0;
                 });
-                groups=List.of(group("胶片相机",media,filmLens,manual,v.apertureItem(),v.shutterItem(),compensation,meter,spot,lock,screen,finder,focus,timer,rolls,gate,advance,sound,change));
+                groups=List.of(group("胶片相机",media,filmLens,manual,v.apertureItem(),v.shutterItem(),compensation,meter,spot,lock,screen,finder,focus,timer,rolls,gate,advance,sound,change,rewind));
             }
             return;
         }
@@ -120,7 +125,7 @@ final class CameraMenu {
                     choice("拍摄次数",t.count,1,9999,i->i+"张",i->t.count=i),ae,follow);
             Item frame=group("静帧设置",
                     choices("渲染长边",t.size,new String[]{"窗口原生","1920 px","2560 px","3840 px","3840 → 1920","8K 分块","8K → 4K"},i->t.size=i),
-                    choices("纵横比",t.aspect,new String[]{"原生","3:2","4:3","1:1","16:9","2.39:1"},i->t.aspect=i),
+                    choices("纵横比",t.aspect,TimedDrive.ASPECTS,v::aspect),
                     choices("多帧降噪",t.noise,new String[]{"关","4 帧","8 帧","16 帧"},i->{t.noise=i;if(i!=0)t.stack=TimedDrive.Stack.OFF;}),
                     choice("包围与合成",t.stack.ordinal(),0,TimedDrive.Stack.values().length-1,i->TimedDrive.Stack.values()[i].title,i->{
                         t.stack=TimedDrive.Stack.values()[i];
@@ -185,6 +190,9 @@ final class CameraMenu {
                     group("调用拍摄设置",memory(1,false),memory(2,false),memory(3,false)),
                     group("注册拍摄设置",memory(1,true),memory(2,true),memory(3,true)));
             if(!alternate()) {
+                fn=new Item[]{exposure,v.shutterItem(),v.apertureItem(),iso,first(colorGroups,1),first(colorGroups,3),
+                        first(colorGroups,4),still?delay:rate(k),still?photo:movie,grid,first(focusGroups,0),first(focusGroups,1),
+                        first(focusGroups,3),zebra,steady,params[0],first(colorGroups,2),first(focusGroups,2),frame.children.get(1)};
                 groups=switch(tab) {
                     case 0 -> still?List.of(quality,mode,group("拍摄模式",delay,interval),group("快门/静音",slow),group("拍摄显示",grid,steady)):
                             List.of(group("影像质量/记录",movie,group("动态影像设置",rate(k)),speed,lapse),
@@ -243,6 +251,7 @@ final class CameraMenu {
         return group(group.name,items.toArray(Item[]::new));
     }
     private void jump(int page) {close();view.openMenu(page);}
+    void rewind(Viewfinder v){show(v);row=items().size()-1;enter();}
     void show(Viewfinder v) {
         view=v;open=true;v.menu=false;edit=null;depth=v.kit.digital()?0:2;section=row=sub=0;rebuild();v.overlay.invalidate();
         if (alternate()) preset.open(v,groups,false,-1);
@@ -281,9 +290,16 @@ final class CameraMenu {
         else if(depth==2) row=Math.floorMod(row+d,items().size());
         else sub=Math.floorMod(sub+d,items().size());
     }
-    void scroll(int d) {
+    void scroll(int d,int x,int y) {
         if(alternate()) handle(preset.scroll(d));
-        else { step(d);view.overlay.invalidate(); }
+        else {
+            if(edit==null && view.kit.digital() && y>=77 && y<413){
+                if(x>=349 && x<732)depth=Math.max(2,depth);
+                else if(x>=145 && x<343)depth=1;
+                else if(x>=8 && x<139)depth=0;
+            }
+            step(d);view.overlay.invalidate();
+        }
     }
     void key(int key) {
         if(alternate()) {handle(preset.key(key));return;}
@@ -323,19 +339,25 @@ final class CameraMenu {
             view.overlay.invalidate();return;
         }
         int i=(y-77)/48;
-        if(right || y<65 || y>413 || x<0 || x>740) back();
+        if(right || y<0 || y>=470 || x<0 || x>=740) back();
         else if(edit!=null) {
-            if(x<410) back(); else if(y<195) step(-1); else if(y>249) step(1); else enter();
+            int delta=Math.floorDiv(y-222+24,48);
+            if(x<410 || x>=730 || y<73 || y>=373)back();
+            else if(Math.abs(delta)<=2 && draft+delta>=edit.min && draft+delta<=edit.max){draft+=delta;enter();}
+        } else if(y<65 || y>=413) {
+            if(x>630 || y>=413)back();
         } else if(y>=77) {
             if(x<142 && i<TABS.length) {tab=i;depth=1;section=row=0;rebuild();}
-            else if(x>=142 && x<347 && i<groups.size()) {section=i;depth=2;row=0;}
-            else if(x>=347 && i<items().size()) {
+            else if(x>=142 && x<347 && i+offset(section,groups.size())<groups.size()) {section=i+offset(section,groups.size());depth=2;row=0;}
+            else if(x>=347 && i+offset(index(),items().size())<items().size()) {
+                i+=offset(index(),items().size());
                 if(depth==3) sub=i; else {depth=2;row=i;}
                 enter();
             }
         }
         view.overlay.invalidate();
     }
+    private static int offset(int sel,int count){return Math.clamp(sel-3,0,Math.max(0,count-7));}
     private void label(Graphics2D g,String s,int x,int y,int size,Color c) {
         g.setFont(new Font("SansSerif",Font.BOLD,size)); g.setColor(c); g.drawString(s,x,y);
     }
@@ -358,9 +380,12 @@ final class CameraMenu {
         label(g,view.dial.title,630,37,16,DIM);
         g.setColor(COLORS[tab]);g.fillRect(8,56,724,3);
         for(int i=0;i<TABS.length;i++) line(g,0,i,TABS[i],"",i==tab);
-        for(int i=0;i<groups.size();i++) line(g,1,i,(i+1)+"   "+groups.get(i).name,"",i==section);
+        int base=offset(section,groups.size());
+        for(int i=base;i<Math.min(groups.size(),base+7);i++) line(g,1,i-base,(i+1)+"   "+groups.get(i).name,"",i==section);
         var list=items();
-        for(int i=0;i<list.size();i++) line(g,2,i,list.get(i).name,list.get(i).value,i==index());
+        base=offset(index(),list.size());
+        for(int i=base;i<Math.min(list.size(),base+7);i++) line(g,2,i-base,list.get(i).name,list.get(i).value,i==index());
+        if(list.size()>7)label(g,(index()+1)+" / "+list.size()+"  ↕",530,37,14,DIM);
         }
         if(edit!=null) {
             g.setColor(new Color(0,0,0,180));g.fillRect(0,60,740,348);
@@ -374,12 +399,12 @@ final class CameraMenu {
                 if(n==edit.current) label(g,"✓",684,y+6,18,WHITE);
             }
         }
-        label(g,edit==null?"方向键 移动     Enter 确认     Esc 返回     MENU 退出":"滚轮 调节     PgUp / PgDn  快调     Enter 确认     Esc 取消",18,445,15,view.kit.body==CameraKit.Body.INSTANT?DARK:DIM);
+        label(g,edit==null?"点击 / Enter 进入     滚轮选择     右键 / Esc 返回     Tab 退出":"滚轮 调节     PgUp / PgDn 快调     点击 / Enter 确认     Esc 取消",18,445,15,view.kit.body==CameraKit.Body.INSTANT?DARK:DIM);
     }
 
     private Rectangle analogCell(int i) {
         return view.kit.body==CameraKit.Body.INSTANT ? new Rectangle(324,60+i*36,386,33)
-                : new Rectangle(22+i%3*234,78+i/3*56,226,52);
+                : new Rectangle(22+i%3*234,62+i/3*51,226,48);
     }
     private int analogHit(int x,int y) {
         for(int i=0;i<items().size();i++) if(analogCell(i).contains(x,y)) return i;
@@ -404,7 +429,7 @@ final class CameraMenu {
             var preview=(Graphics2D)g.create();preview.translate(25,76);imprint.draw(preview,17,233);preview.dispose();
             label(g,"65 mm    F8    ·    1 : 1",66,390,15,imprint.border().getGreen()<100?WHITE:ink);
         } else {
-            g.setColor(amber);for(int x=24;x<720;x+=26)g.fillRoundRect(x,63,14,10,3,3);
+            g.setColor(amber);for(int x=24;x<720;x+=26)g.fillRoundRect(x,51,14,6,3,3);
         }
         for(int i=0;i<items().size();i++) {
             var r=analogCell(i);var item=items().get(i);
@@ -412,7 +437,7 @@ final class CameraMenu {
             g.fillRoundRect(r.x,r.y,r.width,r.height,8,8);
             Color text=i==row||instant?ink:WHITE;
             label(g,item.name,r.x+14,r.y+(instant?23:18),14,text);
-            label(g,item.value,r.x+(instant?179:14),r.y+(instant?23:42),instant?16:item.value.length()>13?15:17,text);
+            label(g,item.value,r.x+(instant?179:14),r.y+(instant?23:39),instant?16:item.value.length()>13?15:17,text);
         }
     }
 }

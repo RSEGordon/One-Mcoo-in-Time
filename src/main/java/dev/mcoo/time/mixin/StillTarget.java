@@ -14,6 +14,8 @@ import dev.mcoo.time.FrameInput;
 /** Let vanilla resize and restore its targets; never change the desktop window or GUI scale. */
 @Mixin(GameRenderer.class)
 abstract class StillTarget {
+    @Inject(method="renderLevel",at=@At("HEAD"))
+    private void time$clearDepth(CallbackInfo ci){dev.mcoo.time.DistantDepth.clear();}
     @Inject(method="renderItemInHand",at=@At("HEAD"),cancellable=true)
     private void time$hideHand(CallbackInfo ci){
         if(Viewfinder.active()!=null)ci.cancel();

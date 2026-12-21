@@ -2,6 +2,7 @@ package dev.mcoo.time;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import java.util.List;
@@ -26,19 +27,26 @@ final class Album {
     private List<Path> rolls=List.of();
     private int roll=-1;
     private boolean filmOnly;
+    private final FilmDesk desk=new FilmDesk();
+    private boolean shelf,strip,positive;
+    private BufferedImage[] stripCells;
+    private int loadedRoll=-1;
+    private volatile int stripTicket;
+    boolean animating(){return open && strip && desk.animating();}
     private boolean grid,favorites,confirm;
     private String draft;
     boolean typing(){return draft!=null;}
     void type(int codepoint){if(typing() && !Character.isISOControl(codepoint) && draft.codePointCount(0,draft.length())<36)draft+=Character.toString(codepoint);}
     private volatile BufferedImage[] cells;
     Object state() {return page;}
-    void close() {open=false;revision++;page=null;photos=all=List.of();cells=null;library=null;}
+    void close() {open=strip=shelf=false;revision++;stripTicket++;page=null;photos=all=List.of();cells=stripCells=null;library=null;}
     private Recipe custom;
     private int style;
     private Recipe recipe(){return style==Recipe.PRESETS.length?custom:Recipe.PRESETS[style];}
     void show(Path folder,Recipe current) {show(folder,current,false);}
     void show(Path folder,Recipe current,boolean film) {
         filmOnly=film;roll=-1;rolls=List.of();
+        shelf=film;strip=positive=false;loadedRoll=-1;stripCells=null;
         custom=current;
         root=folder;open=true;index=0;reset();
         grid=favorites=confirm=false;
@@ -60,7 +68,7 @@ final class Album {
                 net.minecraft.client.Minecraft.getInstance().execute(()->{
                     if(ticket!=revision)return;
                     all=list;rolls=list.stream().map(Path::getParent).filter(FilmRoll::published).distinct().toList();
-                    if(filmOnly){roll=rolls.isEmpty()?-1:0;grid=true;}
+                    if(filmOnly){roll=rolls.isEmpty()?-1:0;page=new Page(null,"","");return;}
                     filter();
                 });
             } catch(Exception e) {if(ticket==revision)page=new Page(null,"","无法打开相册");}
@@ -77,6 +85,7 @@ final class Album {
     private void load() {
         confirm=false;
         if(photos.isEmpty()){revision++;cells=null;page=new Page(null,"",favorites?"暂无收藏，按 F 返回全部":filmOnly?"还没有拍完的胶卷，请拍完一卷后再看":"暂无照片");return;}
+        if(strip){loadStrip();return;}
         if(grid){loadGrid();return;}
         int ticket=++revision,stops=ev,temp=kelvin;
         Path base=photos.get(index);boolean raw=develop;
@@ -87,7 +96,7 @@ final class Album {
             Page next;
             try {
                 Path print=find(base,"png","jpg");
-                if(!raw && print!=null) next=new Page(ImageIO.read(print.toFile()),Negative.caption(print),"");
+                if(!raw && print!=null) next=new Page(ImageIO.read(print.toFile()),FilmRoll.blank(base)?"未曝光":Negative.caption(print),"");
                 else {
                     Path file=find(base,"exr","dng");
                     var negative=Negative.read(file,stops,temp,1280,grade);
@@ -95,6 +104,52 @@ final class Album {
                 }
             } catch(Exception e) {next=new Page(null,"","照片读取失败");}
             if(ticket==revision)page=next;
+        });
+    }
+    private void openStrip(boolean first){
+        shelf=grid=favorites=false;strip=true;
+        if(first){index=0;positive=false;loadedRoll=-1;}
+        filter();desk.move(index,first);
+    }
+    private void loadStrip(){
+        var frames=photos;var folder=rolls.get(roll);var stock=FilmRoll.stock(folder);
+        var catalog=library;boolean invert=!positive && FilmDesk.negative(stock);
+        int ticket=++revision,selected=index;var base=frames.get(selected);
+        page=new Page(null,"","读取中…");
+        if(loadedRoll!=roll || stripCells==null || stripCells.length!=frames.size()){
+            loadedRoll=roll;stripCells=new BufferedImage[frames.size()];int generation=++stripTicket;
+            var images=stripCells;
+            reader.execute(()->{
+                for(int i=0;i<frames.size() && generation==stripTicket;i++){
+                    int at=(selected+i)%frames.size();var path=frames.get(at);
+                    try{
+                        var thumb=catalog.thumbnail(path);
+                        var result=invert?FilmDesk.emulsion(thumb,stock,FilmRoll.blank(path)):thumb;
+                        net.minecraft.client.Minecraft.getInstance().execute(()->{
+                            if(generation==stripTicket){images[at]=result;if(strip && open){var old=page;page=new Page(old.image,old.caption,old.status);}}
+                        });
+                    }catch(IOException | RuntimeException ignored){}
+                }
+            });
+        }
+        reader.execute(()->{
+            if(ticket!=revision)return;
+            try{
+                var preview=ImageIO.read(find(base,"png").toFile());
+                if(invert)preview=FilmDesk.emulsion(preview,stock,FilmRoll.blank(base));
+                if(ticket==revision)page=new Page(preview,"","");
+            }catch(Exception e){if(ticket==revision)page=new Page(null,"","此格无法读取");}
+        });
+    }
+    private void exportFilm(boolean cut){
+        if(saving || photos.isEmpty())return;
+        int ticket=revision;var base=photos.get(index);var before=page;saving=true;
+        reader.execute(()->{
+            String result;
+            try{var path=FilmDesk.export(base,cut);result=(cut?"已裁片 · film-cuts/":"已扫描 · scans/")+path.getFileName();}
+            catch(Exception error){result="导出失败，请检查磁盘和原片";}
+            if(ticket==revision)page=new Page(before.image,before.caption,result);
+            saving=false;
         });
     }
     private void loadGrid() {
@@ -116,10 +171,12 @@ final class Album {
         var stream=all.stream();
         if(roll>=0)stream=stream.filter(p->p.getParent().equals(rolls.get(roll))).sorted();
         else if(filmOnly)stream=java.util.stream.Stream.empty();
+        else stream=stream.filter(p->!FilmRoll.blank(p));
         photos=(favorites?stream.filter(library::favorite):stream).toList();
         index=Math.clamp(index,0,Math.max(0,photos.size()-1));reset();load();
     }
     private void select(int next){
+        if(strip){index=Math.clamp(next,0,photos.size()-1);desk.move(index,false);load();return;}
         int old=index;index=Math.floorMod(next,photos.size());reset();confirm=false;
         if(!grid || old/9!=index/9)load();
     }
@@ -148,6 +205,18 @@ final class Album {
     void click(double x,double y,int w,int h,boolean back){
         if(back){key(GLFW_KEY_ESCAPE);return;}
         if(confirm || typing() || saving)return;
+        int px=(int)(x*w),py=(int)(y*h);
+        if(shelf){
+            int hit=FilmDesk.boxHit(px,py,w,h,roll,rolls.size());
+            if(hit>=0){roll=hit;openStrip(true);}return;
+        }
+        if(strip){
+            if(py<53 && px<135){key(GLFW_KEY_ESCAPE);return;}
+            if(py>=h-253 && py<h-93){int i=desk.frameAt(px,w);if(i>=0 && i<photos.size())select(i);return;}
+            int[] keys={GLFW_KEY_N,GLFW_KEY_P,GLFW_KEY_C,GLFW_KEY_E,GLFW_KEY_ENTER};
+            for(int i=0;i<keys.length;i++)if(FilmDesk.button(i,w,h).contains(px,py)){key(keys[i]);return;}
+            if(py>46 && py<h-280)key(GLFW_KEY_ENTER);return;
+        }
         if(!grid){key(x<.5?GLFW_KEY_LEFT:GLFW_KEY_RIGHT);return;}
         int row=(int)Math.floor((y*h-44)*3/(h-126));
         int next=index/9*9+row*3+(int)(x*3);
@@ -196,17 +265,60 @@ final class Album {
             return;
         }
         if(confirm){if(k==GLFW_KEY_ENTER)manage(k);else confirm=false;return;}
+        if(shelf){
+            if(k==GLFW_KEY_ESCAPE || k==GLFW_KEY_BACKSPACE){
+                if(filmOnly)close();else {shelf=false;roll=-1;index=0;filter();}return;
+            }
+            if(rolls.isEmpty())return;
+            switch(k){
+                case GLFW_KEY_LEFT,GLFW_KEY_UP,GLFW_KEY_PAGE_UP -> roll=Math.floorMod(roll-1,rolls.size());
+                case GLFW_KEY_RIGHT,GLFW_KEY_DOWN,GLFW_KEY_PAGE_DOWN -> roll=(roll+1)%rolls.size();
+                case GLFW_KEY_ENTER -> openStrip(true);
+            }
+            return;
+        }
+        if(strip){
+            if(k==GLFW_KEY_ESCAPE || k==GLFW_KEY_BACKSPACE){
+                strip=false;stripTicket++;revision++;stripCells=null;loadedRoll=-1;
+                shelf=true;page=new Page(null,"","");return;
+            }
+            if(saving || photos.isEmpty())return;
+            switch(k){
+                case GLFW_KEY_LEFT,GLFW_KEY_RIGHT -> select(index+(k==GLFW_KEY_LEFT?-1:1));
+                case GLFW_KEY_HOME -> select(0);
+                case GLFW_KEY_END -> select(photos.size()-1);
+                case GLFW_KEY_N -> {if(FilmDesk.negative(FilmRoll.stock(rolls.get(roll)))){positive=!positive;loadedRoll=-1;load();}}
+                case GLFW_KEY_ENTER -> {strip=false;load();}
+                case GLFW_KEY_P -> exportFilm(false);
+                case GLFW_KEY_C -> exportFilm(true);
+                case GLFW_KEY_E -> contactSheet();
+                case GLFW_KEY_PAGE_DOWN,GLFW_KEY_PAGE_UP -> {roll=Math.floorMod(roll+(k==GLFW_KEY_PAGE_DOWN?1:-1),rolls.size());openStrip(true);}
+            }
+            return;
+        }
         if(k==GLFW_KEY_ESCAPE || k==GLFW_KEY_BACKSPACE) {
-            if(filmOnly && !grid && !photos.isEmpty()){grid=true;reset();load();}
+            if(roll>=0 && !develop && !photos.isEmpty()){
+                var base=photos.get(index);index=(int)all.stream().filter(p->p.getParent().equals(base.getParent()) && p.compareTo(base)<0).count();openStrip(false);
+            }
             else if(!filmOnly && (develop || grid)){grid=false;reset();load();}else close();return;
+        }
+        if(k==GLFW_KEY_B && !develop && !saving && !rolls.isEmpty()){
+            revision++;roll=Math.max(0,roll);shelf=true;grid=false;page=new Page(null,"","");return;
         }
         if((k==GLFW_KEY_PAGE_DOWN || k==GLFW_KEY_PAGE_UP) && !saving && !rolls.isEmpty()) {
             int d=k==GLFW_KEY_PAGE_DOWN?1:-1;
             roll=filmOnly?Math.floorMod(roll+d,rolls.size()):Math.floorMod(roll+1+d,rolls.size()+1)-1;
-            grid=true;index=0;favorites=false;filter();return;
+            if(roll>=0)openStrip(true);else{grid=true;index=0;favorites=false;filter();}return;
         }
         if(k==GLFW_KEY_F && !develop && !saving && !all.isEmpty()){favorites=!favorites;index=0;filter();return;}
         if(photos.isEmpty() || saving)return;
+        if(!grid && !develop && FilmRoll.published(photos.get(index).getParent())){
+            if(k==GLFW_KEY_P || k==GLFW_KEY_C){exportFilm(k==GLFW_KEY_C);return;}
+            if(k==GLFW_KEY_G || k==GLFW_KEY_N){
+                var base=photos.get(index);roll=rolls.indexOf(base.getParent());
+                if(roll>=0){index=(int)all.stream().filter(p->p.getParent().equals(base.getParent()) && p.compareTo(base)<0).count();positive=false;loadedRoll=-1;openStrip(false);}return;
+            }
+        }
         if(k==GLFW_KEY_M && !grid && !develop && page.image!=null){
             int ticket=revision;var current=page;
             page=new Page(current.image,current.caption,"正在印制原版地图…");
@@ -243,6 +355,8 @@ final class Album {
         Page p=page;var list=photos;
         g.setColor(new Color(13,15,18));g.fillRect(0,0,w,h);
         if(p==null)return;
+        if(shelf){FilmDesk.shelf(g,rolls,roll,w,h);return;}
+        if(strip && !list.isEmpty()){desk.paint(g,w,h,list,stripCells,p.image,positive,saving?"正在导出…":p.status);return;}
         if(grid && cells!=null) {
             var batch=cells;int cw=w/3,ch=(h-126)/3;
             for(int i=0;i<batch.length;i++) {
@@ -263,7 +377,7 @@ final class Album {
         if(roll>=0)g.drawString("卷 "+(roll+1)+" / "+rolls.size()+"    "+rolls.get(roll).getFileName()+"    "+(list.isEmpty()?0:index+1)+" / "+list.size(),20,29);
         else if(!list.isEmpty())g.drawString((index+1)+" / "+list.size()+"     "+root.relativize(list.get(index))+"     ×"+zoom,20,29);
         g.drawString(grid?"方向键 选择    Enter 查看    PgUp / PgDn 换卷"+(roll>=0?"    E 导出整卷接触表":""):p.caption,20,h-56);
-        if(!grid && !list.isEmpty())g.drawString((develop?"":"M 印地图   F6 本地挂画   ")+"F4 备注   "+library.note(list.get(index)),20,h-36);
+        if(!grid && !list.isEmpty())g.drawString((develop?"":(FilmRoll.published(list.get(index).getParent())?"P 扫描   C 裁片   G 胶片条   ":rolls.isEmpty()?"":"B 暗盒   ")+"M 印地图   F6 本地挂画   ")+"F4 备注   "+library.note(list.get(index)),20,h-36);
         g.setColor(new Color(255,190,75));
         g.drawString(saving?"正在处理…":p.status,20,h/2);
         g.drawString(develop?String.format(Locale.ROOT,"RAW  ↑↓ %+.1f EV   [ ] %d K   C %s   Enter 另存 PNG   Esc 返回",ev/3.,kelvin,recipe().name()):filmOnly?"← → 翻页   PgUp / PgDn 换卷   G 接触表   Z 放大   0–5 评级   S 收藏   Esc 返回":"← → 翻页   G 索引   Z 放大   D 显影   0–5 评级   S 收藏   F 筛选   Del 回收站   Esc 返回",20,h-20);

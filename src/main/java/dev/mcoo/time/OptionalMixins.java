@@ -9,7 +9,11 @@ import java.util.Set;
 
 public final class OptionalMixins implements IMixinConfigPlugin {
     public boolean shouldApplyMixin(String target,String mixin){
-        return !target.startsWith("net.irisshaders.") || FabricLoader.getInstance().isModLoaded("iris");
+        var loader=FabricLoader.getInstance();
+        if(target.startsWith("me.cortex.voxy."))return loader.isModLoaded("voxy");
+        if(target.startsWith("ml.mypals.litematicapass."))return loader.isModLoaded("litematicapass");
+        if(target.startsWith("dev.flymetothemcoo."))return loader.isModLoaded("flymetothemcoo");
+        return !target.startsWith("net.irisshaders.") || loader.isModLoaded("iris");
     }
     public void onLoad(String pack){}
     public String getRefMapperConfig(){return null;}

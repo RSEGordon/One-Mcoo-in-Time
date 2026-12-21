@@ -56,8 +56,19 @@ final class PhotoPass {
             uniform float microContrast,veiling;
             const float PI = 3.14159265;
             uniform bool reverseDepth;
+            uniform sampler2D distantMap;
+            uniform vec3 distantProjection;
             float distanceAt(vec2 p) {
-                float depth = textureLod(depthMap, clamp(p, vec2(0.001), vec2(0.999)),0.0).r;
+                p=clamp(p,vec2(.001),vec2(.999));
+                float depth = textureLod(depthMap,p,0.0).r;
+                if(distantProjection.y!=0.){
+                    float lod=textureLod(distantMap,p,0.).r;
+                    // Voxy marks vanilla occluders at the near endpoint and sky at the far one.
+                    if(lod>0. && lod<1.){
+                        float z=abs(distantProjection.y)/max(abs(mix(lod*2.-1.,lod,distantProjection.z)+distantProjection.x),1e-7);
+                        if(z>0. && z<10000.)return z;
+                    }
+                }
                 float ndc = reverseDepth?depth:depth * 2.0 - 1.0;
                 return abs(projection.y) / max(abs(ndc + projection.x), 1e-6);
             }
@@ -162,6 +173,7 @@ final class PhotoPass {
                     return;
                 }
                 if((reverseDepth?textureLod(depthMap,p,0.0).r<=.0000001:textureLod(depthMap,p,0.0).r>=.9999999) && measured>=center*.999
+                        && (distantProjection.y==0. || textureLod(distantMap,p,0.).r<=0. || textureLod(distantMap,p,0.).r>=1.)
                         && (!hasEmitters || textureLod(emitterDepth,p,0.0).r==0.0)) measured=10000.0;
             }
             """;
@@ -769,6 +781,8 @@ final class PhotoPass {
         var lens = view.optics;
         glUseProgram(id);
         glUniform1i(glGetUniformLocation(id,"reverseDepth"),reverseDepth?1:0);
+        glUniform1i(glGetUniformLocation(id,"distantMap"),10);
+        glUniform3f(glGetUniformLocation(id,"distantProjection"),DistantDepth.a,DistantDepth.texture==0?0:DistantDepth.b,DistantDepth.zeroToOne?1:0);
         var tile=Capture.tiles();
         if(tile==null) glUniform4f(glGetUniformLocation(id,"tile"),1,1,0,0);
         else glUniform4f(glGetUniformLocation(id,"tile"),tile.sx(),tile.sy(),tile.ox(),tile.oy());
@@ -927,6 +941,8 @@ final class PhotoPass {
         int srcA=glGetInteger(GL_BLEND_SRC_ALPHA), dstA=glGetInteger(GL_BLEND_DST_ALPHA);
         int eq=glGetInteger(GL_BLEND_EQUATION_RGB), eqA=glGetInteger(GL_BLEND_EQUATION_ALPHA);
         boolean scissor = glIsEnabled(GL_SCISSOR_TEST), cull = glIsEnabled(GL_CULL_FACE);
+        glActiveTexture(GL_TEXTURE10);
+        int tex10=glGetInteger(GL_TEXTURE_BINDING_2D),sampler10=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE8);
         int tex8=glGetInteger(GL_TEXTURE_BINDING_2D), sampler8=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE7);
@@ -954,6 +970,8 @@ final class PhotoPass {
                 throw new IllegalStateException("Invalid viewfinder target");
             glBindSampler(0, 0);
             glBindTexture(GL_TEXTURE_2D, copy);
+            // The assist pass copies only level zero. HDR preview may never generate mips on copy.
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,aid?GL_LINEAR:GL_LINEAR_MIPMAP_LINEAR);
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
             if (main.width != width || main.height != height) {
                 releaseSensor();
@@ -993,6 +1011,8 @@ final class PhotoPass {
                 glGenerateMipmap(GL_TEXTURE_2D);
                 if(nativeInput!=0) v.layers.mipsReady=true;
             }
+            glActiveTexture(GL_TEXTURE10);
+            glBindSampler(10,0);glBindTexture(GL_TEXTURE_2D,DistantDepth.texture);
             glActiveTexture(GL_TEXTURE7);
             glBindSampler(7,0);
             glBindTexture(GL_TEXTURE_2D,v.layers.depth);
@@ -1149,6 +1169,7 @@ final class PhotoPass {
             if (z) glEnable(GL_DEPTH_TEST);
             if (scissor) glEnable(GL_SCISSOR_TEST);
             if (cull) glEnable(GL_CULL_FACE);
+            glActiveTexture(GL_TEXTURE10);glBindTexture(GL_TEXTURE_2D,tex10);glBindSampler(10,sampler10);
             glActiveTexture(GL_TEXTURE8);
             glBindTexture(GL_TEXTURE_2D,tex8);
             glBindSampler(8,sampler8);

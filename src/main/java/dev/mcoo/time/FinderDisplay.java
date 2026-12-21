@@ -15,7 +15,7 @@ import static dev.mcoo.time.Viewfinder.Setting.*;
 /** Instrument graphics are cached independently of Minecraft's bitmap font and GUI scale. */
 final class FinderDisplay {
     static final int FN = -2, DISP = -3, HELP = -4, LENS = -5, BAG = -6, GLASS = -7, AF = -8;
-    static final int MENU=-9, DIAL=-10;
+    static final int MENU=-9, DIAL=-10, WIND=-11, FINDER=-12, PORTRAIT=-13;
     private static final Identifier ID = Identifier.fromNamespaceAndPath("one_mcoo_in_time", "evf");
     private static final Color WHITE = new Color(249,250,251), AMBER = new Color(255,179,46),
             GREEN = new Color(94,255,143), RED = new Color(255,62,57), BLACK = new Color(10,12,15),
@@ -25,6 +25,15 @@ final class FinderDisplay {
     private Graphics2D g;
     private int w = 960, h = 540, state;
     private boolean dirty = true;
+    private int panel=-1;
+    private long opened;
+    void scrollMenu(Viewfinder v,double mx,double my,int d){
+        v.settings.scroll(d,(int)(mx*w/v.width)-(w-740)/2,(int)(my*h/v.height)-(h-470)/2);
+    }
+    int pickHit(Viewfinder v,double mx,double my){
+        int x=(int)(mx*w/v.width)-w/2,y=(int)(my*h/v.height)-h/2;
+        return Math.abs(x)<188 && y>=-105 && y<105?v.draft+Math.floorDiv(y+21,42):Integer.MIN_VALUE;
+    }
     private double scale;
 
     void invalidate() { dirty = true; }
@@ -45,7 +54,7 @@ final class FinderDisplay {
         if (v.equipment.open) return v.equipment.hit(x-(w-740)/2,y-(h-470)/2);
         if (v.menu) {
             int col = x - (w-700)/2, row = y - (h-235);
-            if(v.page==0) return col>=0 && col<696 && row>=0 && row<160?row/80*6+col/116:-1;
+            if(v.page==0)return col>=0 && col<696 && row>=0 && row<160?row/80*6+col/116:-1;
             if (row >= -43 && row < -6 && col>=0 && col<424) {
                 if(!v.kit.digital()) return col>=318?AF:-1;
                 return col<106 ? FN : col<212 ? LENS : col<318 ? GLASS : AF;
@@ -54,6 +63,14 @@ final class FinderDisplay {
         }
         if (v.display > 1) return -1;
         if(!v.kit.digital()) {
+            if(y>=14 && y<52 && (x<316 || x>w-228))return FN;
+            if(v.kit.body==CameraKit.Body.FILM){
+                if(y<52 && Math.abs(x-w/2)<82)return FINDER;
+                if(y>55 && y<95 && x>w-228)return WIND;
+                if(y>54 && y<113 && x<316)return MENU;
+                if(y>h-60 && Math.abs(x-w/2+118)<56)return SHUTTER.ordinal();
+                if(y>h-60 && Math.abs(x-w/2-116)<58)return APERTURE.ordinal();
+            }
             if(x>w-90 && x<w-9) {
                 if(Math.abs(y-h/2+48)<21)return BAG;
                 if(Math.abs(y-h/2)<21)return FN;
@@ -71,8 +88,13 @@ final class FinderDisplay {
             if (Math.abs(y-h/2+132) < 19) return BAG;
         }
         if (y < 54 && x < 65) return MODE.ordinal();
-        if (y < 54 && x<145) return DIAL;
+        if (y < 54 && x<145) return x>=109 && v.dial==CameraMenu.Dial.PHOTO?DRIVE.ordinal():DIAL;
+        if(y>=54 && y<80 && x>=w-217 && x<w-126 && v.dial==CameraMenu.Dial.PHOTO)return PORTRAIT;
         if (y<54 && x>=152 && x<256) return AF;
+        if(y<54 && w>850 && x>=256 && x<355)return WB.ordinal();
+        if(y<54 && x>=w-180 && v.dial==CameraMenu.Dial.PHOTO)return FORMAT.ordinal();
+        if(y<54 && x>=w-290 && x<w-180)return LOOK.ordinal();
+        if(y>h-56 && x>=w*.85)return LENS;
         if (y > h-56) {
             if (x < w*.18) return SHUTTER.ordinal();
             if (x < w*.33) return APERTURE.ordinal();
@@ -110,6 +132,11 @@ final class FinderDisplay {
         if(v.kit.digital())hash=Objects.hash(hash,v.ae.monitor,v.ae.guide,v.ae.rgb,v.ae.sensor,v.white,v.ae.tint,v.pass.rawGuide);
         if(v.kit.action())hash=Objects.hash(hash,v.actionRig.horizon,v.actionRig.label(),v.actionRig.field,v.timing.stabilization);
         if(v.kit.body==CameraKit.Body.FILM)hash=Objects.hash(hash,v.kit.needsWind(),v.mechanism.winding(now)?now/25_000_000L:0,v.parallax());
+        int next=v.picker!=null?7:v.menu?1+v.page:v.equipment.open?5:v.settings.open?6:0;
+        if(next!=panel){panel=next;opened=now;dirty=true;}
+        float fade=panel==0?1:Math.clamp((now-opened)/125_000_000f,0,1);
+        if(fade<1 || v.album.animating())dirty=true;
+        hash=Objects.hash(hash,panel,fade==1,v.draft,Math.round(v.bank*10));
         if (dirty || hash != state) {
             g = surface.createGraphics();
             g.setComposite(AlphaComposite.Clear);
@@ -145,7 +172,9 @@ final class FinderDisplay {
             if (v.playing != 0 && progress==null) text("A   →   B",w/2,70,16,AMBER);
             if (timer > 0) text(Integer.toString(timer),w/2,h/2-75,48,WHITE);
             if (note != null && !(v.kit.body==CameraKit.Body.INSTANT && InstantPrint.frame(now)>=0))text(note,w/2,v.menu?78:af.manual()||v.display==1?h-125:h-88,17,WHITE);
+            if(panel!=0)g.setComposite(AlphaComposite.SrcOver.derive(1-.75f*(1-fade)*(1-fade)));
             if (v.menu) quick(v,hover);
+            if(v.picker!=null)picker(v,pickHit(v,mx,my));
             if(v.kit.body==CameraKit.Body.INSTANT && !v.equipment.open && !v.settings.open && !v.menu)InstantPrint.paint(g,w,h,now);
             if (v.help) help(v);
             if(v.settings.open) {
@@ -156,6 +185,7 @@ final class FinderDisplay {
                 g.translate((w-740)/2,(h-470)/2);
                 v.equipment.paint(g,hover,v);
             }
+            g.setComposite(AlphaComposite.SrcOver);
             if(v.album.open)v.album.paint(g,w,h);
             if(v.signing!=null){
                 box(w/2-265,h/2-70,530,140,new Color(38,36,32,250));
@@ -366,6 +396,10 @@ final class FinderDisplay {
         String file = rec==null && v.dial==CameraMenu.Dial.PHOTO?v.value(FORMAT):(v.kit.log?"422 HQ   ":"H.264   ")+v.kit.fps+"p";
         box(w-180,15,160,29,PANEL); text(file,w-100,29,file.length()>12?14:17,WHITE);
         text(v.value(LOOK),w-235,29,16,WHITE);
+        if(!v.menu && !v.help && v.display==0){
+            String framing=v.dial==CameraMenu.Dial.PHOTO?"   F9 "+TimedDrive.ASPECTS[v.timing.aspect]:"";
+            text("Q/E 横滚  "+String.format(java.util.Locale.ROOT,"%+.1f°",v.bank)+framing+"   Z 放大",w-171,66,13,hover==PORTRAIT?AMBER:DIM);
+        }
         if (rec != null) { g.setColor(RED); g.setStroke(new BasicStroke(5)); g.drawRect(2,2,w-4,h-4); }
         if (!v.menu) {
             box(w-74,h/2+71,57,34,hover==MENU?AMBER:PANEL);
@@ -429,11 +463,25 @@ final class FinderDisplay {
         text(Math.round(v.bank)+"°",w/2,h/2+50,17,WHITE);
     }
 
+    private void picker(Viewfinder v,int hover){
+        var edit=v.picker;int cx=w/2,cy=h/2;
+        g.setColor(new Color(0,0,0,125));g.fillRect(0,0,w,h);
+        box(cx-202,cy-162,404,324,new Color(12,16,20,250));
+        text(edit.name(),cx,cy-135,18,WHITE);
+        for(int i=-2;i<=2;i++){
+            int n=v.draft+i,y=cy+i*42;
+            if(n<edit.min() || n>edit.max())continue;
+            box(cx-188,y-20,376,40,i==0?AMBER:hover==n?new Color(70,78,88):new Color(36,41,46));
+            text(edit.option().apply(n),cx,y,17,i==0?BLACK:WHITE);
+            if(n==edit.current())text("✓",cx+161,y,17,i==0?BLACK:AMBER);
+        }
+        text("滚轮 / ↑↓ 选择    点击或 Enter 确认    右键取消",cx,cy+133,14,DIM);
+    }
     private void quick(Viewfinder v,int hover) {
         int x=(w-700)/2,y=h-235;
         if(v.page==0) {
-            box(x,h-274,416,30,PANEL);
-            text("Shift + ← / → 更换项目     Shift + R 重置本页",x+208,h-259,15,DIM);
+            box(x-5,h-276,706,32,PANEL);
+            text("Fn    点击 / Enter 选项    滚轮直调    Shift + ← / → 换项目    Shift + R 复位    右键返回",x+348,h-260,14,DIM);
             box(x-5,y-5,706,170,new Color(4,6,8,215));
             for(int i=0;i<12;i++) {
                 int l=x+i%6*116,top=y+i/6*80;
@@ -501,7 +549,7 @@ final class FinderDisplay {
         }
         String[] keys={"空格   拍摄      V   录像", "D   DISP      X   "+v.kit.layout.quick+" 快捷设置", "滚轮   焦距      右拖   转动相机", "中键拖动   平移      按住滚动   前后", "左键   对焦      Q / E   横滚", "1 / 2   保存机位      P   回放", "M   曝光模式      I   "+(v.kit.layout==CameraKit.Layout.NIKON?"i 菜单":"感光度"), "A   光圈      [ / ]   曝光补偿", "W   白平衡      C   风格", "T   自拍      F   格式", "G   网格      H   隐藏", "Y   照片/视频/S&Q    Tab   MENU"};
         for(int i=0;i<keys.length;i++) text(keys[i],x+(i%2==0?-167:167),y-103+i/2*41,16,WHITE);
-        text("Backspace 照片回放   U 测光锁定   ` 斑马纹",x,y+126,15,AMBER);
+        text("Backspace 回放    F9 横竖幅    Shift + Q/E 微调横滚    U 锁测光    ` 斑马纹",x,y+126,15,AMBER);
         text("B 器材库   L 镜头   O 光学   J 对焦   N 模式   K 峰值   Z 放大   Home 回中",x,y+156,15,DIM);
     }
 }

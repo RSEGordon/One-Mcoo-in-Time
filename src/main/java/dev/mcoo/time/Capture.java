@@ -31,6 +31,17 @@ public final class Capture {
     static boolean busy(){return writing() || pending || run!=null;}
     static java.nio.file.Path albumRoot(){return Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots/OneMcooInTime");}
     private static volatile boolean recovered;
+    static void rewind(){
+        var kit=CameraKit.INSTANCE;
+        if(busy() || kit.body!=CameraKit.Body.FILM || !kit.locked() || kit.remaining()==0)return;
+        var stock=kit.film;var gate=kit.gate;var root=albumRoot();
+        queued.incrementAndGet();status="正在收卷…";
+        writer.execute(()->{
+            try{status=FilmRoll.rewind(root,kit,stock,gate);}
+            catch(Exception e){recovered=false;status="收卷失败，检查磁盘后重开相机";LOG.error("Rewind failed",e);}
+            finally{queued.decrementAndGet();}
+        });
+    }
     static void recoverRolls(){
         if(recovered || writing())return;
         try {FilmRoll.recover(albumRoot(),CameraKit.INSTANCE);recovered=true;}

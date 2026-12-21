@@ -73,6 +73,7 @@ final class Equipment {
         if(x>=16 && x<16+tabs().length*102 && y>=52 && y<91) return 10+tabs()[(x-16)/102];
         if(tab==1 && x>=18 && x<374 && y>=288 && y<456)return 40+2*((y-288)/28)+(x-18)/178;
         if(tab==2){int item=FilmShelf.hit(x,y);if(item!=-1)return item;}
+        if(tab==2 && kit.locked() && x>=361 && x<515 && y>=417 && y<459)return 84;
         if(tab==1 && x>=18 && x<374 && y>=104 && y<270)return 70;
         if(tab==1 && list.length>PER_PAGE && x>=390 && x<520 && y>=417 && y<459)return x<455?71:72;
         int top=tab==1?142:105,pitch=tab==1 || tab==4?44:49;
@@ -125,6 +126,7 @@ final class Equipment {
         }
     }
     void choose(Viewfinder v,int hit) {
+        if(hit==84 && tab==2 && kit.locked()){open=false;v.settings.rewind(v);return;}
         if((tab==2 || tab==5) && hit>=0 && hit<count() && media[hit]!=kit.stock() && !kit.canChange()){
             v.notify(kit.blockedChange());return;
         }
@@ -181,6 +183,10 @@ final class Equipment {
         }
         if(tab==2){
             FilmShelf.draw(g,kit,medium,media,hover);
+            if(kit.locked()){
+                g.setColor(hover==84?WHITE:GOLD);g.fillRoundRect(361,417,154,42,6,6);
+                label(g,"提前收卷",396,444,17,INK);
+            }
             if(kit.remaining()==0)label(g,"R   装新卷",395,444,17,GOLD);
             done(g,hover);return;
         }

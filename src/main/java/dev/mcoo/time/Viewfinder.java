@@ -48,6 +48,20 @@ public final class Viewfinder extends Screen {
                              CameraMenu.Dial dial,Optics optics,Focus focus,TimedDrive timing) {}
     private final java.util.EnumMap<CameraKit.Body,BodyState> bodies=new java.util.EnumMap<>(CameraKit.Body.class);
     boolean grid, menu, help;
+    CameraMenu.Item picker;
+    int draft;
+    private int rolling;
+    private long rollTime;
+    private void roll(float delta){
+        playing=0;
+        rig=new Pose(rig.pan,rig.tilt,rig.roll+delta,rig.x,rig.y,rig.z);
+    }
+    void aspect(int index){
+        timing.aspect=index;
+        if(index>=6)timing.portrait=index;else timing.landscape=index;
+        if(!inFrame(af.x,af.y))af.center();
+        overlay.invalidate();
+    }
     Exposure ae=new Exposure();
     Recipe recipe=Recipe.PRESETS[0];
     private String lastProfile="";
@@ -157,6 +171,7 @@ public final class Viewfinder extends Screen {
         m.put("still",dial==CameraMenu.Dial.PHOTO);
         if(dial==CameraMenu.Dial.PHOTO) {
             m.put("aspect",timing.aspect);m.put("size",timing.size);m.put("noise",timing.noise);m.put("burst",timing.burst);
+            m.put("landscape",timing.landscape);m.put("portrait",timing.portrait);
             m.put("stack",timing.stack);m.put("step",timing.step);m.put("planes",timing.planes);m.put("span",timing.span);
         }
     }
@@ -187,6 +202,8 @@ public final class Viewfinder extends Screen {
         timing.stabilization=m.get("steady",0,0,2);drive=m.get("timer",0,0,2);
         if(dial==CameraMenu.Dial.PHOTO && m.flag("still")) {
             timing.aspect=m.get("aspect",0,0,TimedDrive.RATIOS.length-1);timing.size=m.get("size",0,0,TimedDrive.EDGES.length-1);
+            timing.landscape=m.get("landscape",timing.aspect<6?timing.aspect:0,0,5);
+            timing.portrait=m.get("portrait",timing.aspect>=6?timing.aspect:6,6,TimedDrive.RATIOS.length-1);
             timing.noise=m.get("noise",0,0,TimedDrive.SAMPLES.length-1);timing.burst=m.get("burst",0,0,2);
             timing.stack=timing.burst!=0 || timing.noise!=0?TimedDrive.Stack.OFF:m.option("stack",TimedDrive.Stack.OFF);
             timing.step=m.get("step",2,1,3);timing.planes=m.get("planes",5,3,15);timing.span=m.get("span",2,1,4);
@@ -211,6 +228,7 @@ public final class Viewfinder extends Screen {
     }
     void changeBody(CameraKit.Body next) {
         if(next==kit.body) return;
+        rolling=0;
         if(kit.digital())store(bank());
         bodies.put(kit.body,new BodyState(focal,stop,speed,white,look,thirds,drive,ae,dial,optics,af,timing));
         if(kit.action() || next==CameraKit.Body.ACTION){playing=0;rig=ZERO;steadyPan=steadyTilt=0;actionRig.reset();}
@@ -256,6 +274,7 @@ public final class Viewfinder extends Screen {
         if (minecraft.player == null) onClose();
     }
     @Override public void removed() {
+        rolling=0;picker=null;
         action.sync(false);
         if(kit.digital())store(bank());
         kit.save();
@@ -460,11 +479,24 @@ public final class Viewfinder extends Screen {
         float rad = (float) (Math.PI / 180);
         long now=System.nanoTime();
         float dt=(now-steadyTime)*1e-9f;
+        if(rolling!=0){
+            if(menu || settings.open || equipment.open || album.open || help || signing!=null || !minecraft.isWindowActive() || Capture.drive()!=null)rolling=0;
+            else if(now>rollTime){
+                roll(rolling*Math.min(.06f,(now-rollTime)*1e-9f)*(minecraft.hasShiftDown()?5:32));
+                rollTime=now;
+            }
+        }
         steadyTime=now;
         float response=timing.stabilization==0 || dt>.25f || playing!=0?1:(float)-Math.expm1(-dt/.075);
         steadyPan=mix(steadyPan,rig.pan,timing.stabilization==2?1:response);
         steadyTilt=mix(steadyTilt,rig.tilt,response);
-        q.rotateYXZ(-steadyPan*rad, -steadyTilt*rad, rig.roll*rad);
+        // Pan about world up, not a pitched camera's local Y. Keep vehicle attitude intact.
+        if(minecraft.player!=null && minecraft.player.isPassenger())q.rotateYXZ(-steadyPan*rad,-steadyTilt*rad,rig.roll*rad);
+        else if(steadyPan!=0 || steadyTilt!=0 || rig.roll!=0){
+            float pitch=(float)Math.asin(Math.clamp(q.transform(new Vector3f(0,0,-1)).y,-1,1));
+            float target=Math.clamp(pitch-steadyTilt*rad,-89.95f*rad,89.95f*rad);
+            q.rotateLocalY(-steadyPan*rad).rotateX(target-pitch).rotateZ(rig.roll*rad);
+        }
         var up = q.transformInverse(new Vector3f(0,1,0));
         bank = (float) Math.toDegrees(Math.atan2(up.x, up.y));
         var pos = cam.position();
@@ -560,7 +592,7 @@ public final class Viewfinder extends Screen {
         if(!ae.fixedIris()) mode(Exposure.Mode.A);
         int first=java.util.Arrays.binarySearch(STOPS,maxAperture());
         int length=stops().length;
-        stop=first+Math.floorMod(Math.clamp(stop,first,length-1)-first+delta,length-first);
+        stop=Math.clamp(Math.clamp(stop,first,length-1)+delta,first,length-1);
     }
     void openMenu(int next) {
         if(!kit.digital() && next!=3) {
@@ -574,7 +606,7 @@ public final class Viewfinder extends Screen {
             else notify("请先停止录制");
             return;
         }
-        menu = true; page = next; selected = 0; touching=false;
+        menu = true; page = next; selected = 0; touching=false;picker=null;
         if (page==1) try { optics.scan(); }
         catch (java.io.IOException e) { notify("滤镜目录不可用"); }
         overlay.invalidate();
@@ -618,11 +650,12 @@ public final class Viewfinder extends Screen {
         else countdown = System.nanoTime() + (drive == 1 ? 2L : 10L)*1_000_000_000L;
     }
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
-        if(signing!=null)return true;
+        if(signing!=null || dy==0)return true;
+        if(picker!=null){pickStep(dy>0?-1:1);return true;}
         if(Capture.drive()!=null || countdown!=0) return true;
         if(actionLive()){zoom(dy);return true;}
         if(album.open) {album.key(dy>0?GLFW_KEY_LEFT:GLFW_KEY_RIGHT);overlay.invalidate();return true;}
-        if(settings.open) {settings.scroll(dy>0?-1:1);return true;}
+        if(settings.open) {overlay.scrollMenu(this,x,y,dy>0?-1:1);return true;}
         if (equipment.open) {if(dy!=0)equipment.scroll(this,overlay.hit(this,x,y),dy);return true;}
         if (help) return true;
         int hit = overlay.hit(this, x, y);
@@ -630,7 +663,12 @@ public final class Viewfinder extends Screen {
         if(hit==FinderDisplay.DIAL) cycleDial(d);
         else if (hit==FinderDisplay.AF) af.cycle(d);
         else if (menu || hit >= 0) {
-            if (hit >= 0) selected = hit;
+            if(hit<0)return true;
+            selected = hit;
+            if(!menu && hit==Setting.ISO.ordinal()){
+                int i=Math.clamp((ae.autoIso?0:sensitivity+1)+d,0,Exposure.ISOS.length);
+                ae.autoIso=i==0;if(i>0)sensitivity=i-1;overlay.invalidate();return true;
+            }
             quickAdjust(d);
         } else if (middle) {
             playing = 0;
@@ -641,14 +679,22 @@ public final class Viewfinder extends Screen {
     }
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
         if(signing!=null || Capture.exposing())return true;
+        if(picker!=null){
+            int index=overlay.pickHit(this,e.x(),e.y());
+            if(e.button()==GLFW_MOUSE_BUTTON_LEFT && index>=picker.min() && index<=picker.max()) {draft=index;acceptPick();}
+            else picker=null;
+            overlay.invalidate();return true;
+        }
         if(album.open) {overlay.albumClick(this,e.x(),e.y(),e.button()==1);return true;}
         if(Capture.drive()!=null || countdown!=0) return true;
         if(settings.open) {overlay.clickMenu(this,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if (help) { help = false; return true; }
         int hit = overlay.hit(this, e.x(), e.y());
         if (equipment.open) { equipment.choose(this,hit); return true; }
+        if(menu && e.button()==GLFW_MOUSE_BUTTON_RIGHT){menu=false;overlay.invalidate();return true;}
         if (hit >= 0) {
             selected = hit;
+            if(menu && page==0){openPick();return true;}
             int delta=e.button()==GLFW_MOUSE_BUTTON_RIGHT?-1:1;
             quickAdjust(delta);
         } else if(hit==FinderDisplay.MENU) {
@@ -656,13 +702,16 @@ public final class Viewfinder extends Screen {
         } else if(hit==FinderDisplay.DIAL) {
             cycleDial(e.button()==GLFW_MOUSE_BUTTON_RIGHT?-1:1);
         } else if (hit == FinderDisplay.AF) openMenu(3);
+        else if(hit==FinderDisplay.WIND){if(kit.remaining()==0)openMenu(0);else if(kit.needsWind() && !Capture.busy() && !mechanism.black(System.nanoTime())){kit.wind();mechanism.wind();}}
+        else if(hit==FinderDisplay.FINDER)finder(kit.rangefinder?0:waist()?2:1);
+        else if(hit==FinderDisplay.PORTRAIT && Capture.recordingLabel()==null)aspect(timing.aspect>=6?timing.landscape:timing.portrait);
         else if (hit == FinderDisplay.BAG) bag();
         else if (hit == FinderDisplay.LENS) openMenu(1);
         else if (hit == FinderDisplay.GLASS) openMenu(2);
         else if (hit == FinderDisplay.FN) openMenu(0);
-        else if (menu) menu = false;
         else if (hit == FinderDisplay.DISP) display = (display+1)%4;
         else if (hit == FinderDisplay.HELP) help = true;
+        else if (menu) menu = false;
         else if (e.button() == GLFW_MOUSE_BUTTON_MIDDLE) middle = true;
         else if (e.button() == GLFW_MOUSE_BUTTON_LEFT) {
             touching=true;
@@ -686,8 +735,10 @@ public final class Viewfinder extends Screen {
         if (e.button() == GLFW_MOUSE_BUTTON_LEFT) { if(touching) touch(e.x(),e.y()); return true; }
         playing = 0;
         float scale = verticalFov()/height;
-        if (e.button() == GLFW_MOUSE_BUTTON_RIGHT)
-            rig = new Pose(rig.pan+(float)dx*scale, rig.tilt+(float)dy*scale, rig.roll,rig.x,rig.y,rig.z);
+        if (e.button() == GLFW_MOUSE_BUTTON_RIGHT){
+            float base=minecraft.gameRenderer.mainCamera().xRot();
+            rig = new Pose(rig.pan+(float)dx*scale,Math.clamp(rig.tilt+(float)dy*scale,-89.95f-base,89.95f-base),rig.roll,rig.x,rig.y,rig.z);
+        }
         if (e.button() == GLFW_MOUSE_BUTTON_MIDDLE && middle)
             rig = new Pose(rig.pan,rig.tilt,rig.roll,Math.clamp(rig.x+(float)dx*.02f,-6,6),Math.clamp(rig.y-(float)dy*.02f,-6,6),rig.z);
         return true;
@@ -712,17 +763,21 @@ public final class Viewfinder extends Screen {
         notify(dial==CameraMenu.Dial.SQ?(timing.slowQuick?"S&Q · 慢和快动作":"S&Q · 缩时摄影"):dial.title);
         overlay.invalidate();
     }
+    private void openPick(){
+        picker=settings.fnItem(this,controls.item(this,selected));draft=picker.current();overlay.invalidate();
+    }
+    private void pickStep(int d){draft=Math.clamp(draft+d,picker.min(),picker.max());overlay.invalidate();}
+    private void acceptPick(){picker.commit().accept(draft);picker=null;overlay.invalidate();}
     private void quickAdjust(int d) {
-        int item=menu && page==0?controls.item(this,selected):selected;
-        if(menu && page==0 && item>=10) controls.adjust(this,item,d);
-        else if(menu && page==0 && dial!=CameraMenu.Dial.PHOTO && item==Setting.FORMAT.ordinal()) {kit.log=!kit.log;kit.save();}
-        else if(menu && page==0 && dial!=CameraMenu.Dial.PHOTO && item==Setting.DRIVE.ordinal()) {
-            int[] rates=CameraKit.RATES;
-            kit.fps=rates[Math.floorMod(java.util.Arrays.binarySearch(rates,kit.fps)+d,rates.length)];kit.save();
-        } else adjust(Setting.values()[item],d);
+        if(menu && page==0){
+            var item=settings.fnItem(this,controls.item(this,selected));
+            int next=Math.clamp(item.current()+d,item.min(),item.max());
+            if(next!=item.current())item.commit().accept(next);
+        }else adjust(Setting.values()[selected],d);
         overlay.invalidate();
     }
     @Override public boolean keyReleased(KeyEvent event) {
+        if(event.key()==GLFW_KEY_Q && rolling>0 || event.key()==GLFW_KEY_E && rolling<0){rolling=0;return true;}
         action.release(event.key());
         if(event.key()==pressedTrigger) {
             pressedTrigger=-1;
@@ -743,6 +798,19 @@ public final class Viewfinder extends Screen {
         try {return handleKey(event);}finally{if(minecraft.gui.screen()==this)action.sync(actionLive());}
     }
     private boolean handleKey(KeyEvent event) {
+        if(picker!=null){
+            switch(event.key()){
+                case GLFW_KEY_UP,GLFW_KEY_LEFT -> pickStep(-1);
+                case GLFW_KEY_DOWN,GLFW_KEY_RIGHT -> pickStep(1);
+                case GLFW_KEY_PAGE_UP -> pickStep(-10);
+                case GLFW_KEY_PAGE_DOWN -> pickStep(10);
+                case GLFW_KEY_HOME -> draft=picker.min();
+                case GLFW_KEY_END -> draft=picker.max();
+                case GLFW_KEY_ENTER,GLFW_KEY_SPACE -> acceptPick();
+                case GLFW_KEY_ESCAPE,GLFW_KEY_BACKSPACE,GLFW_KEY_X -> picker=null;
+            }
+            overlay.invalidate();return true;
+        }
         if(signing!=null){
             if(event.key()==GLFW_KEY_ESCAPE)signing=null;
             else if(event.key()==GLFW_KEY_ENTER){kit.signature=signing.strip();signing=null;kit.save();}
@@ -799,6 +867,7 @@ public final class Viewfinder extends Screen {
                 case GLFW_KEY_RIGHT -> selected = (selected+1)%cells;
                 case GLFW_KEY_UP, GLFW_KEY_DOWN -> selected = (selected+columns)%cells;
                 case GLFW_KEY_ENTER, GLFW_KEY_RIGHT_BRACKET, GLFW_KEY_LEFT_BRACKET -> {
+                    if(page==0 && event.key()==GLFW_KEY_ENTER){openPick();return true;}
                     int d=event.key()==GLFW_KEY_LEFT_BRACKET?-1:1;
                     quickAdjust(d);
                 }
@@ -842,7 +911,10 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_N -> af.cycle(1);
             case GLFW_KEY_K -> af.peaking=!af.peaking;
             case GLFW_KEY_Z -> af.zoom=(af.zoom+1)%3;
-            case GLFW_KEY_HOME -> {af.center();if(shiftLens())optics.shiftX=optics.shiftY=optics.tiltX=optics.tiltY=0;}
+            case GLFW_KEY_HOME -> {
+                if((event.modifiers()&GLFW_MOD_SHIFT)!=0){rolling=0;roll(-rig.roll);notify("横滚已归零");}
+                else {af.center();if(shiftLens())optics.shiftX=optics.shiftY=optics.tiltX=optics.tiltY=0;}
+            }
             case GLFW_KEY_COMMA, GLFW_KEY_PERIOD -> af.ring((event.key()==GLFW_KEY_COMMA?-1:1)*.15);
             case GLFW_KEY_ENTER, GLFW_KEY_SPACE -> shutterButton();
             case GLFW_KEY_D -> { display = (display+1)%4; if(display==3) af.zoom=0; }
@@ -858,8 +930,12 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_F7 -> {if(kit.digital()){ae.monitor=(ae.monitor+1)%Exposure.MONITORS.length;notify(Exposure.MONITORS[ae.monitor]);}}
             case GLFW_KEY_T -> adjust(Setting.DRIVE, 1);
             case GLFW_KEY_Q, GLFW_KEY_E -> {
-                playing = 0;
-                rig = new Pose(rig.pan,rig.tilt,rig.roll+(event.key()==GLFW_KEY_E ? 1 : -1),rig.x,rig.y,rig.z);
+                rolling=event.key()==GLFW_KEY_Q?1:-1;
+                roll(rolling*((event.modifiers()&GLFW_MOD_SHIFT)!=0?.1f:1f));rollTime=System.nanoTime()+230_000_000L;
+            }
+            case GLFW_KEY_F9 -> {
+                if(!kit.digital() || dial!=CameraMenu.Dial.PHOTO || Capture.recordingLabel()!=null)notify("竖幅适用于数码静帧");
+                else {aspect(timing.aspect>=6?timing.landscape:timing.portrait);notify("构图 · "+TimedDrive.ASPECTS[timing.aspect]);}
             }
             case GLFW_KEY_1 -> { start = rig; notify("A   已保存起始机位"); }
             case GLFW_KEY_2 -> { end = rig; notify("B   已保存结束机位"); }
@@ -869,7 +945,7 @@ public final class Viewfinder extends Screen {
             }
             case GLFW_KEY_LEFT_BRACKET -> adjust(Setting.EV,-1);
             case GLFW_KEY_RIGHT_BRACKET -> adjust(Setting.EV,1);
-            case GLFW_KEY_A -> adjust(Setting.APERTURE,1);
+            case GLFW_KEY_A -> adjust(Setting.APERTURE,(event.modifiers()&GLFW_MOD_SHIFT)!=0?-1:1);
             case GLFW_KEY_F -> adjust(Setting.FORMAT,1);
             case GLFW_KEY_C -> adjust(Setting.LOOK,1);
             case GLFW_KEY_V -> videoButton();

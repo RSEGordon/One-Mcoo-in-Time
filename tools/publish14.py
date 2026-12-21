@@ -29,7 +29,7 @@ li{margin:.55em 0}ul,ol{padding-left:1.6em}img{width:100%;height:auto;display:bl
 figcaption{padding-top:.65em;text-align:center;color:#59616a;font-size:.85em}table{border-collapse:collapse;width:100%;font-size:.9em;line-height:1.65}
 tr{break-inside:avoid}th,td{padding:9px 10px;border-bottom:1px solid #dedede;text-align:left;vertical-align:top}th{background:#263139;color:white}td:first-child{min-width:5em}tr:nth-child(even){background:#f8f8f6}
 @page{size:A4;margin:16mm 16mm 17mm;@bottom-right{content:"ONE MCOO IN TIME     /     " counter(page);font:9pt Consolas;color:#666}}
-@media print{.report p{margin:4pt 0}.report h1{margin:8pt 0}.report h3{margin:6pt 0}.report td,.report th{padding:3pt 4pt}.report h3:nth-of-type(2){break-before:page}.report table:last-of-type tr:nth-child(10){break-before:page}}
+@media print{.report p{margin:4pt 0}.report h1{margin:8pt 0}.report h3{margin:6pt 0}.report td,.report th{padding:3pt 4pt}.report h3:nth-of-type(2),.report h2:nth-of-type(4),.report table:nth-of-type(4) tbody tr:nth-child(11){break-before:page}.post p,.post li{margin:4pt 0}.post table{font-size:9pt}.post td,.post th{padding:3pt 4pt}.post h2:nth-of-type(3),.post h2:nth-of-type(5){break-before:page}}
 @media print{*{print-color-adjust:exact}body,article{background:white;padding:0;font-size:10pt;line-height:1.62}h1{font-size:20pt;margin:12pt 0}h2{margin:14pt 0 7pt}p,li{margin:6pt 0}th,td{padding:4pt 5pt}table{font-size:9.2pt}img{max-height:158mm;object-fit:contain}figure{margin:10pt 0}code{font-size:9pt}}
 '''
 
@@ -47,7 +47,7 @@ def cover(blog):
         draw.text((x,y),label,font=face,fill=color,anchor='lt')
     draw.rectangle((78,592,148,600),fill='#ffbc5e')
     text(78,629,'ONE MCOO IN TIME    /    FIELD NOTES' if blog else 'MINECRAFT JAVA 26.2     /     FABRIC',29,'consolab.ttf','#ffbf6b')
-    text(74,690,'一卷胶片，只够拍四张' if blog else 'One Mcoo in Time',83 if blog else 92,'msyhbd.ttc' if blog else 'segoeuib.ttf')
+    text(74,690,'我本来只想多存一张原片' if blog else 'One Mcoo in Time',83 if blog else 92,'msyhbd.ttc' if blog else 'segoeuib.ttf')
     text(80,817,'RSEGordon     /     Minecraft 摄影开发手记' if blog else '四种机身    ·    64 个镜头    ·    原版地图印相',29,'msyh.ttc')
     text(1290,817,'V'+LABEL,30,'consolab.ttf','#ffbf6b')
     out=BytesIO();im.save(out,'JPEG',quality=94,subsampling=0);return out.getvalue()
@@ -111,7 +111,7 @@ def main():
               '同名 HTML 已内嵌全部正文插图，可单独打开、离线阅读或复制富文本。封面另存于 images/cover.jpg。\n'
               '功能总览与验收报告是独立参考材料，提供 PDF、HTML、Markdown 三种格式。无需上传整个压缩包。\n')
         if blog:
-            files['博客发布信息.txt']=md.splitlines()[0][2:]+'\n作者：RSEGordon\n摘要：在 Minecraft 里给自己一卷只能拍四张的胶片，拿四分之一秒拍一辆车，再把合影交给没有安装模组的朋友。这是 One Mcoo in Time 背后的几次拍摄实验。\n标签：Minecraft、游戏摄影、胶片、Fabric、模组开发\n建议路径：one-mcoo-in-time-film-and-maps\n'
+            files['博客发布信息.txt']=md.splitlines()[0][2:]+'\n作者：RSEGordon\n摘要：最初我只想在 Minecraft 截图时多存一份能后期调曝光的 EXR。后来为了拍一盏灯、一辆车和一卷只拍了两张的胶片，我把这两个按钮做成了四台相机。\n标签：Minecraft、游戏摄影、胶片、Fabric、模组开发\n建议路径：one-mcoo-in-time-from-exr-to-film\n'
         else:
             files.update(jars)
             bb=IMAGE.sub(lambda m:'【插图 '+str(refs.index(m.groups())+1)+'：'+m[2]+'】\n[i]'+m[1]+'[/i]',md)

@@ -117,8 +117,9 @@ final class PresetMenu {
             if(x<200 || x>=540 || y<80 || y>390) return back();
             int row=(y-126)/51;
             if(y<126 || row>4) return DRAW;
-            if(row==2) return enter();
-            step(row-2);return DRAW;
+            int n=draft+row-2;
+            if(n<edit.min() || n>edit.max())return DRAW;
+            draft=n;return enter();
         }
         if(layout==DJI && y<65 && x<540) {selectGroup(x/180);return DRAW;}
         if(y<57 && x>630 || grid() && layout==NIKON && y<207) return back();
@@ -204,6 +205,6 @@ final class PresetMenu {
             text(g,edit.option().apply(val),370,y+31,18,n==0?BLACK:WHITE,true);
             if(val==edit.current()) text(g,"✓",503,y+31,16,n==0?BLACK:accent,true);
         }
-        text(g,"滚轮调节    点击中间或 Enter 确认    Esc 取消",370,425,15,WHITE,true);
+        text(g,"滚轮调节    点击选项或 Enter 确认    Esc 取消",370,425,15,WHITE,true);
     }
 }

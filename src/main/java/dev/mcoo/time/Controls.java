@@ -48,19 +48,6 @@ final class Controls {
         case 15 -> v.recipe.name();
         case 16 -> v.kit.meterName();
         case 17 -> v.af.target.label;
-        default -> new String[]{"原生","3:2","4:3","1:1","16:9","2.39:1"}[v.timing.aspect];
+        default -> TimedDrive.ASPECTS[v.timing.aspect];
     };}
-    void adjust(Viewfinder v,int item,int d){
-        switch(item){
-            case 10 -> v.af.cycle(d);
-            case 11 -> v.af.cycleArea(d);
-            case 12 -> v.af.peaking=!v.af.peaking;
-            case 13 -> v.ae.zebra=Math.floorMod(v.ae.zebra+d,Exposure.ZEBRA.length);
-            case 14 -> v.timing.stabilization=Math.floorMod(v.timing.stabilization+d,3);
-            case 15 -> v.recipe=Recipe.PRESETS[Math.floorMod(java.util.Arrays.asList(Recipe.PRESETS).indexOf(v.recipe)+d,Recipe.PRESETS.length)];
-            case 16 -> v.kit.meter=Math.floorMod(v.kit.meter+d,4);
-            case 17 -> v.af.cycleTarget(d);
-            case 18 -> v.timing.aspect=Math.floorMod(v.timing.aspect+d,TimedDrive.RATIOS.length);
-        }
-    }
 }

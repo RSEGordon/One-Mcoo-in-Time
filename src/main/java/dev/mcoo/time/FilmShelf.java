@@ -50,9 +50,9 @@ final class FilmShelf {
             g.setColor(k.left(film)==0?Color.RED:GOLD);g.fillRect(x+100,y+110,Math.round(110*k.fraction(film)),3);
             if(chosen)text(g,"✓",x+201,y+103,16,GOLD);
         }
-        text(g,k.locked()?"已装卷 · "+k.film.name+"    拍完后可更换":"PgUp / PgDn 切组    Y 换画幅",22,443,14,new Color(180,187,198));
+        text(g,k.locked()?"已装卷 · "+k.film.name+"    余 "+k.remaining()+" 张":"PgUp / PgDn 切组    Y 换画幅",22,443,14,new Color(180,187,198));
     }
-    private static void cartridge(Graphics2D target,int x,int y,Stock film,boolean spool){
+    static void cartridge(Graphics2D target,int x,int y,Stock film,boolean spool){
         var g=(Graphics2D)target.create();
         try {
             g.translate(x+39,y+53);g.rotate(spool?-.075:-.115);g.translate(-39,-53);

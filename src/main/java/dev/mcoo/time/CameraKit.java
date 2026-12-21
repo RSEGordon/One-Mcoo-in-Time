@@ -181,7 +181,7 @@ final class CameraKit {
             if(previous!=null)gate=loadedFilm=previous;
         }
     }
-    String blockedChange(){return Capture.busy()?"正在写入，请稍候":body==Body.FILM?"已装卷 · 拍完整卷才能更换画幅或胶卷":"已装盒 · 用完本盒才能换相纸";}
+    String blockedChange(){return Capture.busy()?"正在写入，请稍候":body==Body.FILM?"已装卷 · 拍完或提前收卷后再更换":"已装盒 · 用完本盒才能换相纸";}
     synchronized boolean canExpose(Stock s,Gate g){
         if(s.medium==Medium.PAPER)return loadedPaper==null || loadedPaper==s;
         return loadedFilm==null || (s==film && loadedFilm==g);
