@@ -24,10 +24,8 @@ final class LightLayers {
                 float peak=max(rgb.r,max(rgb.g,rgb.b));
                 float core=smoothstep(.12,.62,peak)*smoothstep(.025,.25,max(bloom.r,max(bloom.g,bloom.b)));
                 rgb+=bloom*mix(bloomGain,1.0,core);
-                // Visibility includes area lamps for which Clair supplies no rays.
-                // Carry actual star coverage through the private mip chain instead.
-                vec3 rays=texelFetch(starLight,p,0).rgb;
-                result=vec4(rgb+rays,1.+min(1.,dot(rays,vec3(1.))));
+                // Clair owns diffraction, including the decision to omit rays.
+                result=vec4(rgb+texelFetch(starLight,p,0).rgb,1.);
             }
             """;
     private static final String SOURCES="""

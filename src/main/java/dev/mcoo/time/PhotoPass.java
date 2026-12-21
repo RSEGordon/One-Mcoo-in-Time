@@ -701,7 +701,7 @@ final class PhotoPass {
                 float k=1.+recipe.x*.05;
                 color=((color-y)*k*(1.+recipe.y*.1)+(y-.18)*k+.18+bend)*vec3(1.+tintShift,1.,1.-tintShift);
                 if(recipe.y<=-10. && tintShift==0.)color=vec3(color.g);
-                result = vec4(filtered(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2))), min(1.,texture(scene, uv).a));
+                result = vec4(filtered(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2))), texture(scene, uv).a);
             }
             """;
 
@@ -716,7 +716,7 @@ final class PhotoPass {
             // centroid. Keep full-resolution highlights for bokeh and ghosts.
             void findStar(ivec2 cell,ivec2 size){
                 starColor=vec3(0);starCenter=vec2(0);
-                int level=clamp(int(round(log2(float(size.y)/24.))),2,8);
+                int level=clamp(int(round(log2(float(size.y)/54.))),2,8);
                 int stride=1<<level;
                 if(stars<=.01 || any(notEqual(cell%stride,ivec2(0))))return;
                 ivec2 q=cell/stride,dim=textureSize(scene,level);
@@ -736,18 +736,24 @@ final class PhotoPass {
                 }
                 vec2 pos=moment/(mass*vec2(dim));
                 // Refine the coarse maximum so small lamps stay centred between cells.
-                vec2 offset=vec2(0);float weight=0.;
+                vec2 offset=vec2(0);float weight=0.,second=0.;
                 for(int j=-3;j<=3;j++)for(int i=-3;i<=3;i++){
                     vec2 d=vec2(i,j)*float(stride)*.25/vec2(size);
                     float w=max(0.,peak(textureLod(scene,pos+d,float(level-2)).rgb)-.12*center);
-                    offset+=d*w;weight+=w;
+                    vec2 px=d*vec2(size);
+                    second+=dot(px,px)*w;offset+=d*w;weight+=w;
                 }
-                pos+=offset/max(.0001,weight);
-                if(hasEmitters && textureLod(scene,pos,float(level)).a>1.0001)return;
+                if(weight<=.0001)return;
+                offset/=weight;pos+=offset;
+                // For a uniform disc E[|x-centroid|²] = diameter²/8. Measure
+                // angular extent in 1080p-equivalent pixels before making a sprite.
+                vec2 mean=offset*vec2(size);
+                float diameter=sqrt(8.*max(0.,second/weight-dot(mean,mean)))*1080./float(size.y);
+                if(diameter>=26.)return;
                 float r=aperture>0.?cocAt(lightDepth(pos),planeAt(pos))*540./float(size.y):0.;
                 float strength=(1.-smoothstep(.08,.42,rim/(16.*center)))*(1.-smoothstep(.8,2.8,r));
                 float high=peak(textureLod(scene,pos,float(level-3)).rgb);
-                strength*=smoothstep(.42,.95,max(high,center));
+                strength*=smoothstep(.55,.98,max(high,center))*(1.-smoothstep(9.,26.,diameter));
                 starColor=light/max(.0001,peak(light))*strength;
                 starCenter=pos*2.-1.;
             }
@@ -1258,7 +1264,8 @@ final class PhotoPass {
                 }
             }
             Optics o = v.optics;
-            float stars = v.diffraction();
+            // Never fill gaps in Clair's layer: area and occluded lamps are deliberately dark.
+            float stars = Capture.hasClair() ? 0f : v.diffraction();
             boolean lights = v.kit.lens.squeeze>1 || o.arc>0 || stars>0 || (o.bokeh>0 && v.aperture()>0);
             if (lights) {
                 glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,glow,0);
