@@ -56,4 +56,4 @@ G 依次切线性、广角、超广角；K 选关闭、标准、强力；H 锁�
 
 ![测试世界中的相框与实拍照片](images/wall14.jpg)
 
-外部复核项：Lightroom Classic 导入、跨光影绝对色彩标定和联机驾驶。Flashback 留待后续独立开发。
+后续已完成 [Beta 14.1 双客户端驾驶与座舱测试](drive14.md)。外部复核项：Lightroom Classic 导入、跨光影绝对色彩标定和公网延迟。Flashback 留待后续独立开发。

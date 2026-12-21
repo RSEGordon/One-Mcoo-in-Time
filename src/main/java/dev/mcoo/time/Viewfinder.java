@@ -228,6 +228,7 @@ public final class Viewfinder extends Screen {
         }
         histogram.correction=0;histogram.sampled=0;overlay.invalidate();
     }
+    public boolean externalMount(){return kit.action() && actionRig.mount!=0;}
     public static Viewfinder active() {
         var mc = Minecraft.getInstance();
         if (mc == null || mc.gui == null) return null;

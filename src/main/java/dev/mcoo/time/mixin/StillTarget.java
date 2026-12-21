@@ -14,6 +14,10 @@ import dev.mcoo.time.FrameInput;
 /** Let vanilla resize and restore its targets; never change the desktop window or GUI scale. */
 @Mixin(GameRenderer.class)
 abstract class StillTarget {
+    @Inject(method="renderItemInHand",at=@At("HEAD"),cancellable=true)
+    private void time$hideHand(CallbackInfo ci){
+        if(Viewfinder.active()!=null)ci.cancel();
+    }
     @Inject(method="renderLevel",at=@At(value="INVOKE",target="Lcom/mojang/blaze3d/systems/CommandEncoder;clearDepthTexture(Lcom/mojang/blaze3d/textures/GpuTexture;D)V"))
     private void time$baseFrame(CallbackInfo ci){
         var v=Viewfinder.active();
