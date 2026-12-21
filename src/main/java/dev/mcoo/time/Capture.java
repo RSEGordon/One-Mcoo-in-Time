@@ -536,6 +536,7 @@ public final class Capture {
         var shot = LocalDateTime.now();
         var name = series?String.format(java.util.Locale.ROOT,"%06d",job.completed+1):shot.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
         var output = format;
+        var printer=series?null:PhotoMap.automatic();
         var stock = CameraKit.INSTANCE.stock();
         var gate=CameraKit.INSTANCE.loadedGate();
         var view=Viewfinder.active();
@@ -548,6 +549,7 @@ public final class Capture {
         writer.execute(() -> {
             try {
                 Files.createDirectories(dir);
+                BufferedImage mapPhoto=null;
                 if (pixels!=null) {
                     var frame=StillFrame.of(width,height,ratio,scale);
                     int cw=frame.width(),ch=frame.height();
@@ -562,6 +564,7 @@ public final class Capture {
                         metadata.print(print,ext,out);
                     }
                     if(stock!=null && stock.medium==CameraKit.Medium.PAPER){InstantPrint.present(print,stock.name);Mechanism.eject();}
+                    if(printer!=null)mapPhoto=print;
                 }
                 CameraKit.INSTANCE.expose(stock,gate);
                 if (data != null) {
@@ -576,6 +579,12 @@ public final class Capture {
                     LOG.info("{} {} RGB peak: {}, Clair HDR: {}", name, output, peak, clair);
                 }
                 status = "已保存 " + (series?job.folder+"/":"") + name + (clair ? " · Clair HDR" : "");
+                if(mapPhoto!=null){
+                    var image=mapPhoto;
+                    Minecraft.getInstance().execute(()->{
+                        if(printer==PhotoMap.automatic())PhotoMap.send(printer,image,message->status=message);
+                    });
+                }
             } catch (Exception e) {
                 if(stock!=null)recovered=false;
                 status = "写入失败，请查看 latest.log";

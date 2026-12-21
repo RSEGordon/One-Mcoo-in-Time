@@ -54,7 +54,7 @@ final class Equipment {
             case 0 -> Body.values().length;
             case 1 -> Math.min(PER_PAGE,list.length-first);
             case 2,5 -> media.length;
-            case 4 -> 6;
+            case 4 -> 7;
             default -> kit.body==Body.FILM?FILM_METERS.length:METERS.length;
         };
     }
@@ -75,7 +75,7 @@ final class Equipment {
         if(tab==2){int item=FilmShelf.hit(x,y);if(item!=-1)return item;}
         if(tab==1 && x>=18 && x<374 && y>=104 && y<270)return 70;
         if(tab==1 && list.length>PER_PAGE && x>=390 && x<520 && y>=417 && y<459)return x<455?71:72;
-        int top=tab==1?142:105,pitch=tab==1?44:49;
+        int top=tab==1?142:105,pitch=tab==1 || tab==4?44:49;
         if(tab!=2 && x>=390 && x<720 && y>=top && y<top+count()*pitch) return (tab==1 && x>=674?60:0)+(y-top)/pitch;
         if(x>=523 && x<720 && y>=417 && y<459) return 20;
         if((tab==2||tab==5) && kit.remaining()==0 && x>=390 && x<516 && y>=417 && y<459) return 21;
@@ -158,7 +158,8 @@ final class Equipment {
                         }
                         case 3 -> kit.softness=(kit.softness+1)%3;
                         case 4 -> kit.recordAudio=!kit.recordAudio;
-                        case 5 -> { kit.defaultOutput(); kit.softness=1; }
+                        case 5 -> PhotoMap.enable(PhotoMap.automatic()==null);
+                        case 6 -> { kit.defaultOutput(); kit.softness=1;PhotoMap.enable(false); }
                     }
                 }
             }
@@ -209,10 +210,10 @@ final class Equipment {
             if(list.length==0)label(g,"点击镜头右侧的 ☆ 添加收藏",413,205,16,DIM);
         }
         for(int i=0;i<count();i++) {
-            int y=tab==1?142+i*44:105+i*49;
+            int y=tab==1?142+i*44:105+i*(tab==4?44:49);
             boolean active=i==current();
             g.setColor(active?GOLD:hover==i?new Color(67,75,84):new Color(38,43,50));
-            g.fillRoundRect(390,y,330,tab==1?41:45,6,6);
+            g.fillRoundRect(390,y,330,tab==1 || tab==4?41:45,6,6);
             String title,sub;
             if(tab==0) {
                 var b=Body.values()[i]; title=b.label;sub=b.specs;
@@ -228,6 +229,7 @@ final class Equipment {
                     case 2 -> "帧率    "+kit.fps+" fps";
                     case 3 -> "焦外质感    "+kit.softnessName();
                     case 4 -> "游戏声音    "+(kit.recordAudio?"开":"关");
+                    case 5 -> "拍后印地图    "+(!PhotoMap.available()?"服务端未启用":PhotoMap.automatic()!=null?"开 · 本次连接":"关");
                     default -> "恢复输出默认值";
                 };
                 sub=switch(i) {
@@ -236,6 +238,7 @@ final class Equipment {
                     case 2 -> "24 / 25 / 30 / 50 / 60";
                     case 3 -> "自然 / 柔化 / 奶油";
                     case 4 -> "普通录像 · 48 kHz 立体声";
+                    case 5 -> "单张直出 · 生存消耗 1 张空地图 · 胶卷请从回放印";
                     default -> "PNG · MP4 · 30 fps · 柔化";
                 };
             } else if(kit.body==Body.FILM){title=FILM_METERS[i];sub=i<3?DETAIL[i]:i==3?"优先保护画面亮部":"中心和四角分区平衡";}

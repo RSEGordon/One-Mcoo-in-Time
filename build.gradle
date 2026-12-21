@@ -3,11 +3,17 @@ plugins {
 }
 
 group = 'dev.mcoo'
-version = '0.1.0-beta.14.2+mc26.2'
+version = '0.1.0-beta.14.3+mc26.2'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 def mods = file(findProperty('modsDir') ?: 'libs')
+def api = fileTree(mods) { include '*fabric-api-*.jar' }.singleFile
+def networkLibs = tasks.register('extractNetworking', Sync) {
+    from(zipTree(api)) { include 'META-INF/jars/fabric-networking-api-v1-*.jar', 'META-INF/jars/fabric-api-base-*.jar' }
+    into layout.buildDirectory.dir('network-libs')
+}
 dependencies {
+    compileOnly files(fileTree(layout.buildDirectory.dir('network-libs')) { include '**/*.jar' }).builtBy(networkLibs)
     minecraft 'com.mojang:minecraft:26.2'
     implementation 'net.fabricmc:fabric-loader:0.19.3'
     def clair = file(findProperty('clairJar') ?: new File(mods, 'clair-de-mcoo-3.3.0+mc26.2.jar'))
@@ -25,6 +31,13 @@ processResources {
     filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+def mapServer = tasks.register('mapServerJar', Jar) {
+    archiveBaseName = 'one-mcoo-map-server'
+    from(sourceSets.main.output) { include 'dev/mcoo/time/maps/**' }
+    from('src/mapServer') { expand(version: project.version) }
+}
+tasks.named('assemble') { dependsOn mapServer }
 
 tasks.matching { it.name == 'runClient' }.configureEach {
     if (project.hasProperty('world')) args '--quickPlaySingleplayer', project.property('world')

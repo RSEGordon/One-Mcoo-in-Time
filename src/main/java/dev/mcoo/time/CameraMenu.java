@@ -65,7 +65,9 @@ final class CameraMenu {
                 Item border=choices("相纸边框",k.border,InstantPrint.BORDERS,i->k.border=i);
                 Item date=toggle("日期印记",k.stampDate,i->k.stampDate=i!=0);
                 Item signature=action("签名落款",k.signature.isEmpty()?"未设置":"已设置",()->{close();v.editSignature();});
-                groups=List.of(group("拍立得",media,compensation,timer,focus,border,date,signature,sound,change));
+                Item map=PhotoMap.available()?toggle("拍后印地图 · 本次",PhotoMap.automatic()!=null,i->PhotoMap.enable(i!=0))
+                        :action("拍后印地图","服务端未启用",null);
+                groups=List.of(group("拍立得",media,compensation,timer,focus,border,date,signature,map,sound,change));
             } else {
                 Item filmLens=action("更换镜头",k.lens.name,()->{close();v.bag();v.equipment.show(1);});
                 Item meter=choices("测光方式",k.meter,CameraKit.FILM_METERS,v::meterMode);
@@ -376,7 +378,7 @@ final class CameraMenu {
     }
 
     private Rectangle analogCell(int i) {
-        return view.kit.body==CameraKit.Body.INSTANT ? new Rectangle(324,64+i*39,386,35)
+        return view.kit.body==CameraKit.Body.INSTANT ? new Rectangle(324,60+i*36,386,33)
                 : new Rectangle(22+i%3*234,78+i/3*56,226,52);
     }
     private int analogHit(int x,int y) {

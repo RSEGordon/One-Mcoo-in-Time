@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "one_mcoo_map_server",
+  "name": "One Mcoo in Time · Vanilla Map Printer",
+  "version": "${version}",
+  "environment": "server",
+  "entrypoints": { "main": ["dev.mcoo.time.maps.MapServer"] },
+  "depends": {
+    "minecraft": "26.2",
+    "java": ">=25",
+    "fabricloader": ">=0.19.3",
+    "fabric-networking-api-v1": "*"
+  }
+}

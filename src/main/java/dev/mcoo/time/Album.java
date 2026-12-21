@@ -207,6 +207,14 @@ final class Album {
         }
         if(k==GLFW_KEY_F && !develop && !saving && !all.isEmpty()){favorites=!favorites;index=0;filter();return;}
         if(photos.isEmpty() || saving)return;
+        if(k==GLFW_KEY_M && !grid && !develop && page.image!=null){
+            int ticket=revision;var current=page;
+            page=new Page(current.image,current.caption,"正在印制原版地图…");
+            PhotoMap.send(net.minecraft.client.Minecraft.getInstance().getConnection(),current.image,message->{
+                if(ticket==revision)page=new Page(current.image,current.caption,message);
+                else Capture.status=message;
+            });return;
+        }
         if(k==GLFW_KEY_F6 && !grid && !develop && page.image!=null){
             page=new Page(page.image,page.caption,WallPrint.toggle(page.image));return;
         }
@@ -255,7 +263,7 @@ final class Album {
         if(roll>=0)g.drawString("卷 "+(roll+1)+" / "+rolls.size()+"    "+rolls.get(roll).getFileName()+"    "+(list.isEmpty()?0:index+1)+" / "+list.size(),20,29);
         else if(!list.isEmpty())g.drawString((index+1)+" / "+list.size()+"     "+root.relativize(list.get(index))+"     ×"+zoom,20,29);
         g.drawString(grid?"方向键 选择    Enter 查看    PgUp / PgDn 换卷"+(roll>=0?"    E 导出整卷接触表":""):p.caption,20,h-56);
-        if(!grid && !list.isEmpty())g.drawString("F4 备注   "+library.note(list.get(index)),20,h-36);
+        if(!grid && !list.isEmpty())g.drawString((develop?"":"M 印地图   F6 本地挂画   ")+"F4 备注   "+library.note(list.get(index)),20,h-36);
         g.setColor(new Color(255,190,75));
         g.drawString(saving?"正在处理…":p.status,20,h/2);
         g.drawString(develop?String.format(Locale.ROOT,"RAW  ↑↓ %+.1f EV   [ ] %d K   C %s   Enter 另存 PNG   Esc 返回",ev/3.,kelvin,recipe().name()):filmOnly?"← → 翻页   PgUp / PgDn 换卷   G 接触表   Z 放大   0–5 评级   S 收藏   Esc 返回":"← → 翻页   G 索引   Z 放大   D 显影   0–5 评级   S 收藏   F 筛选   Del 回收站   Esc 返回",20,h-20);

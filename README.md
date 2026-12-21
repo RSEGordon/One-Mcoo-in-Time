@@ -2,15 +2,15 @@
 
 Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录像。默认拍 PNG 和标准 MP4，专业模式可录制 S-Log3，照片可选 JPEG、Linear DNG、EXR 及同帧组合。
 
-**Beta 14.2** · [飞机机位实拍](docs/drive14.md#飞机机位) · [双客户端驾驶实拍](docs/drive14.md) · [Beta 11–14 使用和验收](docs/beta14.md) · [装卷与操作](#胶片与拍立得) · [机械系统](docs/beta10.md) · [镜头测试](docs/lens-acceptance.md) · [Beta 9 技术细节](docs/beta9-technical.md) · [开发博客](docs/beta9-blog.md)
+**Beta 14.3** · [原版地图印相](docs/maps.md) · [飞机机位实拍](docs/drive14.md#飞机机位) · [双客户端驾驶实拍](docs/drive14.md) · [Beta 11–14 使用和验收](docs/beta14.md) · [装卷与操作](#胶片与拍立得) · [机械系统](docs/beta10.md) · [镜头测试](docs/lens-acceptance.md) · [Beta 9 技术细节](docs/beta9-technical.md) · [开发博客](docs/beta9-blog.md)
 
 ## 拍摄
 
 1. 安装 Fabric Loader 0.19.3、Fabric API 和 HiOre 26.56.79（MC 26.2 版本，OpenGL）。需要光影或 RAW 时另装 Sodium 0.9.1 与 Iris 1.11.2。
 2. 在世界中按 **F8** 直接打开电子取景器，可在按键设置中重新绑定。未装 Iris 或未启用光影时可用 PNG、JPEG 和 MP4；DNG、EXR 和 S-Log3 需匹配 HDR 配置。
-3. 想把照片挂在墙上，先用玩家准星对准近处的空物品展示框，再打开取景器，按 Backspace 进入回放。单张查看时按 F6 挂上，再按一次取下。本次客户端会话最多 32 张，不改变服务器物品。
 3. 按空格拍照。照片保存在游戏目录的 `screenshots/OneMcooInTime/`。按 Tab 打开 MENU，按 X 调出当前预设的快捷菜单。
 4. **B → 输出** 可以修改照片格式、录像模式、帧率和焦外质感。点选条目循环切换，完成后保存。恢复默认只重置输出页，保留机身、镜头和胶卷余量。
+5. **Backspace → 单张回放 → M** 印成原版地图，可以送人或放进物品展示框。**B → 输出 → 拍后印地图** 可在本次连接自动印图。单人内置，多人服安装 `one-mcoo-map-server` 和 Fabric API；看图玩家无需装模组。**F6** 仍是对准空展示框的本地临时预览，再按一次取下。
 
 ## 机身类型与数码菜单样式
 
@@ -285,7 +285,7 @@ v1 包含主光束、镜面、折射与反射光束及光斑。亮度为相对�
 
 ## 开发
 
-使用 JDK 25。把对应的 HiOre、Iris 和 `clair-de-mcoo-3.3.0+mc26.2.jar` 放入 `libs/`，或传入 `-PmodsDir=路径` 指定依赖目录。Clair 仅作编译依赖，也可通过 `-PclairJar=路径` 单独指定。构建产物位于 `build/libs/`。
+使用 JDK 25。把对应的 Fabric API 完整包、HiOre、Iris 和 `clair-de-mcoo-3.3.0+mc26.2.jar` 放入 `libs/`，或传入 `-PmodsDir=路径` 指定依赖目录。Clair 仅作编译依赖，也可通过 `-PclairJar=路径` 单独指定。构建产物位于 `build/libs/`。
 
 ```powershell
 .\gradlew.bat build
