@@ -8,7 +8,7 @@ import javax.imageio.ImageIO;
 
 /** Ratings and flags are stored separately so sorting never touches originals. */
 final class Library {
-    private final Properties marks=new Properties();
+    private final Map<Path,Properties> catalogs=new LinkedHashMap<>();
     private final Path root;
     private final LinkedHashMap<Path,BufferedImage> thumbs=new LinkedHashMap<>(32,.75f,true);
     Library(Path folder){root=folder;}
@@ -16,8 +16,8 @@ final class Library {
     static Source source(Path base){
         Path folder=base.getParent();
         if(FilmRoll.published(folder))return Source.FILM;
-        String name=base.getFileName().toString().split("_EDIT_",2)[0];
-        for(Source s:Source.values())if(name.endsWith("_"+s) || folder.getFileName().toString().endsWith("_"+s))return s;
+        String name=base.getFileName().toString();
+        for(Source s:Source.values())if(name.endsWith("_"+s) || name.contains("_"+s+"_EDIT_") || folder.getFileName().toString().endsWith("_"+s))return s;
         // Older digital and action files shared a model name. A 'Wide' lens can belong to either.
         var file=Album.find(base,"png","jpg","dng","exr");
         if(file!=null)try(var in=Files.newInputStream(file)){
@@ -27,20 +27,27 @@ final class Library {
         }catch(IOException ignored){}
         return Source.LEGACY;
     }
-    void load() throws IOException {
-        Path path=root.resolve(".ratings.properties");
+    void load(Path folder) throws IOException {
+        var marks=new Properties();catalogs.put(folder,marks);
+        Path path=folder.resolve(".ratings.properties");
         if(Files.isRegularFile(path))try(var in=Files.newInputStream(path)){marks.load(in);}
     }
-    private String key(Path base){return root.relativize(base).toString().replace('\\','/');}
-    int rating(Path base){String s=marks.getProperty(key(base),"0");return s.isEmpty()?0:Math.clamp(Character.digit(s.charAt(0),10),0,5);}
-    boolean favorite(Path base){return marks.getProperty(key(base),"").endsWith("*");}
+    private Path owner(Path base){
+        Path parent=base.getParent();return catalogs.containsKey(parent)?parent:parent.getParent();
+    }
+    boolean sequence(Path base){return !catalogs.containsKey(base.getParent());}
+    private String key(Path base){return owner(base).relativize(base).toString().replace('\\','/');}
+    private String get(Path base,String prefix){return catalogs.get(owner(base)).getProperty(prefix+key(base),"");}
+    int rating(Path base){String s=get(base,"");return s.isEmpty()?0:Math.clamp(Character.digit(s.charAt(0),10),0,5);}
+    boolean favorite(Path base){return get(base,"").endsWith("*");}
     String badge(Path base){return (favorite(base)?"♥  ":"")+"★".repeat(Math.clamp(rating(base),0,5));}
     void mark(Path base,int stars,boolean fav) throws IOException {
-        write(key(base),stars+(fav?"*":""));
+        write(owner(base),key(base),stars+(fav?"*":""));
     }
-    String note(Path base){return marks.getProperty("note:"+key(base),"");}
-    void annotate(Path base,String text)throws IOException {write("note:"+key(base),text);}
-    private void write(String key,String value)throws IOException {
+    String note(Path base){return get(base,"note:");}
+    void annotate(Path base,String text)throws IOException {write(owner(base),"note:"+key(base),text);}
+    private void write(Path root,String key,String value)throws IOException {
+        var marks=catalogs.get(root);
         String old=marks.getProperty(key,"");
         marks.setProperty(key,value);
         Path tmp=root.resolve(".ratings.tmp");
@@ -50,7 +57,7 @@ final class Library {
         } catch(IOException e){marks.setProperty(key,old);throw e;}
     }
     void archive(Path base) throws IOException {
-        Path dir=root.resolve(".trash").resolve(Long.toString(System.currentTimeMillis()));
+        Path dir=owner(base).resolve(".trash").resolve(Long.toString(System.currentTimeMillis()));
         Files.createDirectories(dir);
         var moved=new ArrayList<Path>();
         try {

@@ -43,11 +43,12 @@ final class CameraMenu {
     private int tab,section,row,sub,depth,draft;
     private Item edit;
     private Item[] fn;
+    private boolean shortcuts;
     Item fnItem(Viewfinder v,int id){view=v;rebuild();return fn[id];}
     private List<Item> groups;
     private Viewfinder view;
     private final PresetMenu preset=new PresetMenu();
-    private boolean alternate() {return view.kit.digital() && view.kit.layout!=CameraKit.Layout.SONY;}
+    private boolean alternate() {return !shortcuts && view.kit.digital() && view.kit.layout!=CameraKit.Layout.SONY;}
 
     private Item rate(CameraKit k) {
         return choice("记录帧速率",Arrays.binarySearch(CameraKit.RATES,k.fps),0,CameraKit.RATES.length-1,
@@ -158,7 +159,7 @@ final class CameraMenu {
             var colorGroups=List.of(still?group("曝光",bulb,iso,auto):group("曝光",iso,auto),
                     group("曝光补偿",choice("曝光补偿",v.thirds,-12,12,i->String.format(java.util.Locale.ROOT,"%+.1f EV",i/3f),i->v.thirds=i)),
                     group("测光",choices("测光模式",k.meter,new String[]{"平均","中央重点","点测光","光影原生"},i->k.meter=i),signal,calibration),
-                    group("白平衡",choice("白平衡",v.white,0,Viewfinder.TEMPS.length-1,i->i==Viewfinder.CUSTOM?"自定义 "+a.customK+"K":Viewfinder.TEMPS[i]==0?"自动 AWB":Viewfinder.TEMPS[i]+"K",i->v.white=i)),
+                    group("白平衡",choice("白平衡 · W",v.white,0,Viewfinder.TEMPS.length-1,v::whiteName,i->v.white=i)),
                     group("颜色/色调",choices("创意外观",v.look,Viewfinder.LOOKS,i->v.look=i),grade),
                     group("监看与色彩",monitor.children().subList(0,4).toArray(Item[]::new)),
                     group("色温与片幅",monitor.children().subList(4,8).toArray(Item[]::new)));
@@ -185,8 +186,18 @@ final class CameraMenu {
                 bindings[n]=choices("按键  "+((n+6)%10),v.controls.button(n),Controls.BUTTONS,i->v.controls.assign(n,i));
             }
             Item buttons=group("自定义按键",bindings);
-            Item optics=still && !k.action()?group("光学与色彩",flash,glass,corrections,grade):group("光学与色彩",glass,corrections,grade);
+            Item stars=choices("星芒 · Shift+O",v.starLevel(),Optics.STARS,v::starLevel);
+            Item optics=still && !k.action()?group("光学与色彩",flash,stars,glass,corrections,grade):group("光学与色彩",stars,glass,corrections,grade);
             Item playback=action("照片回放","Backspace",()->{close();v.playback();});
+            if(shortcuts){
+                Item color=group("色彩与配方",action("创意外观 · F5",Viewfinder.LOOKS[v.look],()->{close();v.colorPanel.show(v,false);}),
+                        action("白平衡 · W",v.whiteName(v.white),()->{close();v.colorPanel.show(v,true);}),grade,stars,
+                        action("滤镜与 ND","F10",()->{close();v.filters.show(v);}),monitor.children.get(4),monitor.children.get(5));
+                groups=List.of(still?frame.named("静帧与画幅"):group("视频录制",movie,rate(k),withMode(speed,true),withMode(lapse,false)),
+                        still?group("定时与慢门",delay,interval,slow,bulb,withMode(lapse,false),withMode(speed,true)):group("延时与慢动作",withMode(lapse,false),withMode(speed,true)),
+                        color,group("对焦与监看",first(focusGroups,0),first(focusGroups,1),first(focusGroups,2),focusGroups.get(3),monitor,auto));
+                return;
+            }
             Item user=alternate()?group("回放与记忆",playback,memory(1,false),memory(2,false),memory(3,false),
                     memory(1,true),memory(2,true),memory(3,true),hiore):group("回放与记忆",playback,
                     group("调用拍摄设置",memory(1,false),memory(2,false),memory(3,false)),
@@ -201,7 +212,8 @@ final class CameraMenu {
                                     v.dial==Dial.SQ?group("照相模式",exposure,sq):mode,group("拍摄选项",delay),group("快门/静音",slow));
                     case 1 -> colorGroups;
                     case 2 -> focusGroups;
-                    default -> List.of(group("操作自定义",scale,layout,buttons,lens,glass,assist),group("器材",bag,hiore,corrections),user);
+                    default -> List.of(group("操作自定义",scale,layout,buttons,lens,glass,assist),group("器材",bag,hiore,corrections,stars,
+                            action("输出目录","Ctrl + O",()->{close();v.folders.show(v);})),user);
                 };
                 return;
             }
@@ -255,6 +267,7 @@ final class CameraMenu {
     private void jump(int page) {close();view.openMenu(page);}
     void rewind(Viewfinder v){show(v);row=items().size()-1;enter();}
     void show(Viewfinder v) {
+        shortcuts=false;
         view=v;open=true;v.menu=false;edit=null;depth=v.kit.digital()?0:2;section=row=sub=0;rebuild();v.overlay.invalidate();
         if (alternate()) preset.open(v,groups,false,-1);
     }
@@ -262,18 +275,23 @@ final class CameraMenu {
         show(v);
         preset.open(v,groups,true,section);
     }
+    void direct(Viewfinder v,int group){
+        view=v;open=true;v.menu=false;edit=null;shortcuts=true;section=group;depth=2;row=sub=0;
+        rebuild();v.overlay.invalidate();
+    }
     private void handle(PresetMenu.Result result) {
         if(result==PresetMenu.Result.CLOSE) close();
         if(result==PresetMenu.Result.CHANGED && open) {rebuild();preset.refresh(groups);}
         view.overlay.invalidate();
     }
-    private void close() {open=false;view.kit.save();view.overlay.invalidate();}
+    private void close() {open=shortcuts=false;view.kit.save();view.overlay.invalidate();}
     private Item parent(){return groups.get(section).children.get(row);}
     private List<Item> items(){return depth==3 ? parent().children : groups.get(section).children;}
     private int index(){return depth==3?sub:row;}
     private void back() {
         if(edit!=null) edit=null;
         else if(!view.kit.digital()) close();
+        else if(shortcuts && depth<=2)close();
         else if(depth>0) depth--;
         else close();
     }
@@ -297,7 +315,7 @@ final class CameraMenu {
         else {
             if(edit==null && view.kit.digital() && y>=77 && y<413){
                 if(x>=349 && x<732)depth=Math.max(2,depth);
-                else if(x>=145 && x<343)depth=1;
+                else if(shortcuts || x>=145 && x<343)depth=1;
                 else if(x>=8 && x<139)depth=0;
             }
             step(d);view.overlay.invalidate();
@@ -318,7 +336,8 @@ final class CameraMenu {
             view.overlay.invalidate();return;
         }
         switch(key) {
-            case GLFW_KEY_ESCAPE, GLFW_KEY_LEFT, GLFW_KEY_BACKSPACE -> back();
+            case GLFW_KEY_LEFT -> {if(shortcuts && depth==2 && edit==null)depth=1;else back();}
+            case GLFW_KEY_ESCAPE, GLFW_KEY_BACKSPACE -> back();
             case GLFW_KEY_TAB -> { if(edit!=null) back(); else close(); }
             case GLFW_KEY_ENTER, GLFW_KEY_RIGHT, GLFW_KEY_SPACE -> enter();
             case GLFW_KEY_UP -> step(-1);
@@ -349,7 +368,8 @@ final class CameraMenu {
         } else if(y<65 || y>=413) {
             if(x>630 || y>=413)back();
         } else if(y>=77) {
-            if(x<142 && i<TABS.length) {tab=i;depth=1;section=row=0;rebuild();}
+            if(shortcuts && x<347){if(i<groups.size()){section=i;depth=2;row=0;}}
+            else if(x<142 && i<TABS.length) {tab=i;depth=1;section=row=0;rebuild();}
             else if(x>=142 && x<347 && i+offset(section,groups.size())<groups.size()) {section=i+offset(section,groups.size());depth=2;row=0;}
             else if(x>=347 && i+offset(index(),items().size())<items().size()) {
                 i+=offset(index(),items().size());
@@ -365,6 +385,7 @@ final class CameraMenu {
     }
     private void line(Graphics2D g,int column,int i,String name,String value,boolean selected) {
         int x=column==0?8:column==1?145:349, width=column==0?131:column==1?198:383, y=77+i*48;
+        if(shortcuts && column==1){x=10;width=332;}
         boolean active=selected && column==Math.min(depth,2);
         g.setColor(active?COLORS[tab]:selected?new Color(67,69,74):new Color(36,38,42));g.fillRect(x,y,width,44);
         label(g,name,x+12,y+29,16,WHITE);
@@ -378,10 +399,11 @@ final class CameraMenu {
         if(!view.kit.digital()) paintAnalog(g);
         else {
         g.setColor(DARK);g.fillRoundRect(0,0,740,470,10,10);
-        label(g,"MENU   /   "+TABS[tab]+"   /   "+(depth==3?parent().name:groups.get(section).name),18,37,20,WHITE);
+        label(g,(shortcuts?"常用设置":"MENU   /   "+TABS[tab])+"   /   "+(depth==3?parent().name:groups.get(section).name),18,37,20,WHITE);
         label(g,view.dial.title,630,37,16,DIM);
         g.setColor(COLORS[tab]);g.fillRect(8,56,724,3);
-        for(int i=0;i<TABS.length;i++) line(g,0,i,TABS[i],"",i==tab);
+        if(!shortcuts)for(int i=0;i<TABS.length;i++) line(g,0,i,TABS[i],"",i==tab);
+        else {label(g,"← 返回分类    → 进入设置",22,324,15,DIM);label(g,"/ 常用功能    Ctrl + O 输出目录",22,355,15,DIM);}
         int base=offset(section,groups.size());
         for(int i=base;i<Math.min(groups.size(),base+7);i++) line(g,1,i-base,(i+1)+"   "+groups.get(i).name,"",i==section);
         var list=items();

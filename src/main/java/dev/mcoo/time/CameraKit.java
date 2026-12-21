@@ -328,6 +328,7 @@ final class CameraKit {
         try (var in = Files.newInputStream(path)) {
             p.load(in);
             for(String key:p.stringPropertyNames()) if(key.startsWith("memory.")) memory.setProperty(key,p.getProperty(key));
+            MediaFolders.load(this);
             body=Body.valueOf(p.getProperty("body","DIGITAL"));
             lens=Lens.valueOf(p.getProperty("lens","FREE"));
             Stock a=Stock.valueOf(p.getProperty("film","NEG")), b=Stock.valueOf(p.getProperty("instant","COLOR"));

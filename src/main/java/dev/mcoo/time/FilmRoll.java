@@ -18,7 +18,7 @@ final class FilmRoll {
     }
     static boolean published(Path folder){return folder.getFileName().toString().startsWith(PREFIX);}
     private static Path pending(Path root,Stock stock,Gate gate){
-        return root.getParent().getParent().resolve("one_mcoo_in_time/pending").resolve((gate.roll120()?"120_":"135_")+stock.name());
+        return MediaFolders.pending(root,(gate.roll120()?"120_":"135_")+stock.name());
     }
     private static List<Path> frames(Path folder)throws IOException {
         if(!Files.isDirectory(folder))return List.of();

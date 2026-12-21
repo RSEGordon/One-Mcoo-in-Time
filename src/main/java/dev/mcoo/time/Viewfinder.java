@@ -34,9 +34,12 @@ public final class Viewfinder extends Screen {
             1,1.25,1/.6,2,2.5,1/.3,4,5,6,8,10,13,15,20,25,30,40,50,60,80,
             100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000};
     private static final int DEFAULT_SPEED=java.util.Arrays.binarySearch(SPEEDS,250);
-    static final int[] TEMPS = {5600,6500,7500,3200,4000,4800,0,-1};
+    // Keep the original eight positions stable in existing camera memories.
+    static final int[] TEMPS = {5600,6500,7500,3200,4000,4800,0,-1,5500,2850,3600,4300,5000,0};
+    static final String[] WB_NAMES={"日光","阴天","阴影","钨丝灯","白色荧光灯","清晨","自动 · 标准","自定义","闪光灯","白炽灯","暖白荧光灯","冷白荧光灯","日光荧光灯","自动 · 保留暖色"};
+    private static final int[] WB_BIAS={0,0,0,0,3,0,0,0,0,0,2,4,2,0};
     static final int CUSTOM=7;
-    static final String[] LOOKS = {"STD", "CHROME", "CINE", "MONO"};
+    static final String[] LOOKS = {"标准", "浓彩", "电影", "黑白", "人像", "风光", "鲜艳", "中性", "清透", "柔和", "怀旧", "硬调黑白"};
     private float focal=18,zoomTarget=18;
     private long lastZoom;
     private int stop = F4, speed = DEFAULT_SPEED;
@@ -96,6 +99,11 @@ public final class Viewfinder extends Screen {
     final HandMeter handMeter=new HandMeter();
     final FilterTray filters=new FilterTray();
     final Flash flash=new Flash();
+    final MediaFolders folders=new MediaFolders();
+    final ColorPanel colorPanel=new ColorPanel();
+    final QuickGuide guide=new QuickGuide();
+    int starLevel(){return kit.ui.get("stars."+kit.body,2,0,Optics.STARS.length-1);}
+    void starLevel(int level){kit.ui.put("stars."+kit.body,level);overlay.invalidate();}
     boolean focusBand;
     boolean film(){return kit.body==CameraKit.Body.FILM;}
     void autoMeter(boolean enabled){
@@ -113,7 +121,7 @@ public final class Viewfinder extends Screen {
     }
     String signing;
     void editSignature(){signing=kit.signature;overlay.invalidate();}
-    private boolean actionLive(){return kit.action() && !menu && !settings.open && !album.open && !help && !equipment.open && !filters.open;}
+    private boolean actionLive(){return kit.action() && !menu && !settings.open && !album.open && !help && !equipment.open && !filters.open && !colorPanel.open && !folders.open;}
     public boolean actionMove(double x,double y){return actionLive() && action.move(x,y);}
     public boolean actionClick(int button,int state){
         if(!actionLive() || !action.captured)return false;
@@ -291,6 +299,7 @@ public final class Viewfinder extends Screen {
         if (minecraft.player == null) onClose();
     }
     @Override public void removed() {
+        colorPanel.cancel(this);folders.open=false;hub=help=false;
         handMeter.close();
         rolling=0;picker=null;
         action.sync(false);
@@ -409,7 +418,7 @@ public final class Viewfinder extends Screen {
     private float transmission(){return kit.body==CameraKit.Body.INSTANT?1:kit.lens.transmission;}
     String iris(float f){return kit.body==CameraKit.Body.INSTANT?"F8":kit.lens.iris(f);}
     float horizontalSpan(){return sensorWidth()*kit.lens.squeeze*(kit.action()?actionRig.span():1)/mm();}
-    float diffraction() { return optics.diffraction(aperture(),maxAperture()); }
+    float diffraction() { return optics.diffraction(aperture(),maxAperture(),starLevel()); }
     Exposure.Reading reading() {
         var job=Capture.drive();
         if(job!=null && job.reading!=null)return job.reading;
@@ -427,10 +436,16 @@ public final class Viewfinder extends Screen {
         measureWhite=true;
     }
     boolean awb() {return TEMPS[white]==0 || ae.mode==Exposure.Mode.AUTO;}
+    String whiteName(int index){
+        int k=index==CUSTOM?ae.customK:TEMPS[index];
+        return WB_NAMES[index]+(k==0?"":"  "+k+"K");
+    }
+    float tint(){return Math.clamp(ae.tint+(awb()?0:WB_BIAS[white]),-15,15)*.02f;}
     int kelvin() {
         var job=Capture.drive();
         if(job!=null && job.reading!=null)return job.kelvin;
-        return awb()?Math.round(histogram.temperature):white==CUSTOM?ae.customK:TEMPS[white];
+        if(awb())return Math.round(white==13 && histogram.temperature<5600?5600+(histogram.temperature-5600)*.45f:histogram.temperature);
+        return white==CUSTOM?ae.customK:TEMPS[white];
     }
     float meter() {return ae.locked?ae.lockedMeter:kit.digital() && kit.meter==3 && ae.mode!=Exposure.Mode.AUTO?0:histogram.correction;}
     String recommendation(float reading,float f){
@@ -508,7 +523,7 @@ public final class Viewfinder extends Screen {
         long now=System.nanoTime();
         float dt=(now-steadyTime)*1e-9f;
         if(rolling!=0){
-            if(menu || settings.open || equipment.open || album.open || help || signing!=null || !minecraft.isWindowActive() || Capture.drive()!=null)rolling=0;
+            if(menu || settings.open || equipment.open || album.open || help || folders.open || colorPanel.open || signing!=null || !minecraft.isWindowActive() || Capture.drive()!=null)rolling=0;
             else if(now>rollTime){
                 roll(rolling*Math.min(.06f,(now-rollTime)*1e-9f)*(minecraft.hasShiftDown()?5:32));
                 rollTime=now;
@@ -607,8 +622,8 @@ public final class Viewfinder extends Screen {
                 ae.autoIso=n==0;if(n>0)sensitivity=n-1;
             } else notify("ISO 由胶卷决定"); }
             case EV -> thirds = Math.clamp(thirds+delta, -12, 12);
-            case WB -> white = Math.floorMod(white+delta, TEMPS.length);
-            case LOOK -> look = Math.floorMod(look+delta, LOOKS.length);
+            case WB -> {if(ae.mode==Exposure.Mode.AUTO)notify("AUTO 锁定自动白平衡 · M 切换模式");else{white=Math.floorMod(white+delta,TEMPS.length);notify(whiteName(white));}}
+            case LOOK -> {look=Math.floorMod(look+delta,LOOKS.length);notify("创意外观 · "+LOOKS[look]);}
             case DRIVE -> { if(!timing.intervalPhotos) setDrive(Math.floorMod(driveIndex()+delta,kit.digital() && dial==CameraMenu.Dial.PHOTO?5:3)); else notify("请先在 MENU 关闭间隔拍摄"); }
             case FORMAT -> { if (kit.stock()==null) { kit.cycleFormat(delta); kit.save(); } else notify("按 B 更换胶卷"); }
             case GRID -> grid = !grid;
@@ -679,7 +694,8 @@ public final class Viewfinder extends Screen {
         else countdown = System.nanoTime() + (drive == 1 ? 2L : 10L)*1_000_000_000L;
     }
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
-        if(signing!=null || dy==0)return true;
+        if(signing!=null || folders.open || dy==0)return true;
+        if(colorPanel.open){colorPanel.step(this,dy>0?-1:1);return true;}
         if(flash.open){overlay.flashClick(this,x,y,dy>0?1:-1,false);return true;}
         if(filters.open){overlay.filterClick(this,x,y,dy>0?1:-1,false);return true;}
         if(handMeter.open){handMeter.step(dy>0?1:-1);overlay.invalidate();return true;}
@@ -712,6 +728,7 @@ public final class Viewfinder extends Screen {
     }
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
         if(signing!=null || Capture.exposing())return true;
+        if(folders.open || colorPanel.open){overlay.panelClick(this,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if(flash.open){overlay.flashClick(this,e.x(),e.y(),0,e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if(filters.open){overlay.filterClick(this,e.x(),e.y(),0,e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if(handMeter.open){overlay.meterClick(this,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
@@ -730,11 +747,14 @@ public final class Viewfinder extends Screen {
         if(hit==FinderDisplay.PLAY){playback();return true;}
         if(hit==FinderDisplay.FILTER){filters.show(this);return true;}
         if(hit==FinderDisplay.FLASH){flash.show(this);return true;}
-        if(hit==FinderDisplay.SHORTCUTS){hub=help=true;overlay.invalidate();return true;}
+        if(hit==FinderDisplay.SHORTCUTS){guide.show(this);return true;}
         if(menu && e.button()==GLFW_MOUSE_BUTTON_RIGHT){menu=false;overlay.invalidate();return true;}
         if (hit >= 0) {
             selected = hit;
             if(menu && page==0){openPick();return true;}
+            if(!menu && kit.digital() && (hit==Setting.LOOK.ordinal() || hit==Setting.WB.ordinal())){
+                colorPanel.show(this,hit==Setting.WB.ordinal());return true;
+            }
             int delta=e.button()==GLFW_MOUSE_BUTTON_RIGHT?-1:1;
             quickAdjust(delta);
         } else if(hit==FinderDisplay.MENU) {
@@ -770,7 +790,7 @@ public final class Viewfinder extends Screen {
         return true;
     }
     @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
-        if(signing!=null)return true;
+        if(signing!=null || folders.open || colorPanel.open)return true;
         if(equipment.open && equipment.rotating){equipment.rotate(dx/width);overlay.invalidate();return true;}
         if(Capture.drive()!=null && (Capture.tiles()!=null || Capture.drive().stack!=TimedDrive.Stack.OFF))return true;
         if (menu || help || equipment.open || settings.open || album.open || handMeter.open || filters.open || flash.open) return true;
@@ -829,6 +849,7 @@ public final class Viewfinder extends Screen {
         return super.keyReleased(event);
     }
     @Override public boolean charTyped(net.minecraft.client.input.CharacterEvent event){
+        if(folders.open){if(!Character.isISOControl(event.codepoint()))folders.type(event.codepointAsString());overlay.invalidate();return true;}
         if(signing!=null){
             if(!Character.isISOControl(event.codepoint()) && signing.codePointCount(0,signing.length())<18)signing+=event.codepointAsString();
             overlay.invalidate();return true;
@@ -840,6 +861,8 @@ public final class Viewfinder extends Screen {
         try {return handleKey(event);}finally{if(minecraft.gui.screen()==this)action.sync(actionLive());}
     }
     private boolean handleKey(KeyEvent event) {
+        if(folders.open){folders.key(event.key(),(event.modifiers()&GLFW_MOD_CONTROL)!=0);overlay.invalidate();return true;}
+        if(colorPanel.open){colorPanel.key(this,event.key());return true;}
         if(!album.typing() && signing==null && (event.modifiers()&GLFW_MOD_CONTROL)!=0){
             switch(event.key()){
                 case GLFW_KEY_EQUAL,GLFW_KEY_KP_ADD -> {scaleUi(1);return true;}
@@ -873,6 +896,8 @@ public final class Viewfinder extends Screen {
         if(actionLive() && action.press(event))return true;
         if(album.open) {album.key(event.key());overlay.invalidate();return true;}
         if(settings.open) {settings.key(kit.digital() && kit.layout==CameraKit.Layout.NIKON && event.key()==GLFW_KEY_I?GLFW_KEY_X:event.key());return true;}
+        if(hub && guide.handle(this,event.key()))return true;
+        if(hub && (event.key()==GLFW_KEY_LEFT_SHIFT || event.key()==GLFW_KEY_RIGHT_SHIFT || event.key()==GLFW_KEY_LEFT_CONTROL || event.key()==GLFW_KEY_RIGHT_CONTROL))return true;
         if(event.key()==GLFW_KEY_SPACE || event.key()==GLFW_KEY_V || event.key()==GLFW_KEY_ENTER && !menu) {
             if(pressedTrigger==event.key()) return true;
             pressedTrigger=event.key();
@@ -890,6 +915,9 @@ public final class Viewfinder extends Screen {
         }
         if (equipment.open) { equipment.key(this,event.key()); return true; }
         if (help) {boolean directory=hub;help=hub=false;if(!directory || event.key()==GLFW_KEY_ESCAPE || event.key()==GLFW_KEY_SLASH)return true;}
+        if((event.modifiers()&GLFW_MOD_CONTROL)!=0 && event.key()==GLFW_KEY_O){menu=false;folders.show(this);return true;}
+        if((event.modifiers()&GLFW_MOD_SHIFT)!=0 && event.key()==GLFW_KEY_O && kit.body!=CameraKit.Body.INSTANT){menu=false;filters.stars(this);return true;}
+        if(event.key()==GLFW_KEY_F5 && kit.digital()){menu=false;colorPanel.show(this,false);return true;}
         if(event.key()==GLFW_KEY_F10 && kit.body!=CameraKit.Body.INSTANT){menu=false;filters.show(this);return true;}
         if(event.key()==GLFW_KEY_F4){flash.show(this);return true;}
         if(!kit.digital()){
@@ -987,7 +1015,7 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_X -> openMenu(0);
             case GLFW_KEY_L -> openMenu(1);
             case GLFW_KEY_O -> openMenu(2);
-            case GLFW_KEY_SLASH -> {if(Capture.recordingLabel()==null)hub=help=true;}
+            case GLFW_KEY_SLASH -> {if(Capture.recordingLabel()==null)guide.show(this);}
             case GLFW_KEY_M -> adjust(Setting.MODE, 1);
             case GLFW_KEY_U -> {if(kit.digital()){ae.lock(meter());overlay.invalidate();}}
             case GLFW_KEY_GRAVE_ACCENT -> {if(kit.digital()){ae.zebra=ae.zebra==0?6:0;overlay.invalidate();}}

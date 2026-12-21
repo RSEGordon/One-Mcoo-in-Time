@@ -42,7 +42,7 @@ final class FilmDesk {
     static Path export(Path base,boolean cut)throws IOException{
         var folder=base.getParent();var stock=FilmRoll.stock(folder);
         var source=Album.find(base,"png");if(source==null)throw new IOException("Missing frame");
-        var dir=folder.getParent().resolve(cut?"film-cuts":"scans").resolve(folder.getFileName());Files.createDirectories(dir);
+        var dir=MediaFolders.media(Body.FILM).resolve(cut?"film-cuts":"scans").resolve(folder.getFileName());Files.createDirectories(dir);
         var result=dir.resolve(base.getFileName()+"_"+System.currentTimeMillis()+".png");
         if(!cut)return Files.copy(source,result);
         var im=emulsion(ImageIO.read(source.toFile()),stock,FilmRoll.blank(base));

@@ -27,7 +27,7 @@ final class ClairBridgeV2 implements Listener {
         if (Capture.base(width,height)!=0) {
             mask|=SCENE|BLOOM|STARS;
             float intensity=owner.diffraction();
-            lens=new Lens(Math.max(3,o.diffractionBlades()),intensity,.55f+.55f*intensity);
+            lens=new Lens(Math.max(3,o.diffractionBlades()),intensity,Math.min(2f,.55f+.7f*intensity));
         }
         if (mask!=0) requested=new Request(mask,lens);
         return requested;

@@ -22,14 +22,14 @@ public final class Capture {
     static String profileId(){return IRIS?PROFILES.getOrDefault(String.valueOf(Iris.getCurrentPackName()),""):"";}
     private static boolean compatiblePack() {return !profileId().isEmpty();}
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger("OneMcooInTime");
-    static volatile String status = "照片保存至 screenshots/OneMcooInTime";
+    static volatile String status = "Ctrl + O 查看输出目录";
     private static final java.util.concurrent.atomic.AtomicInteger queued=new java.util.concurrent.atomic.AtomicInteger();
     private static final java.util.concurrent.ExecutorService writer=new java.util.concurrent.ThreadPoolExecutor(
             0,1,1,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.LinkedBlockingQueue<>(),
             Thread.ofPlatform().name("One Mcoo photo writer").factory());
     private static boolean writing() {return queued.get()>0;}
     static boolean busy(){return writing() || pending || run!=null;}
-    static java.nio.file.Path albumRoot(){return Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots/OneMcooInTime");}
+    static Path albumRoot(){return MediaFolders.media(CameraKit.INSTANCE.body);}
     private static volatile boolean recovered;
     static void rewind(){
         var kit=CameraKit.INSTANCE;
@@ -44,7 +44,7 @@ public final class Capture {
     }
     static void recoverRolls(){
         if(recovered || writing())return;
-        try {FilmRoll.recover(albumRoot(),CameraKit.INSTANCE);recovered=true;}
+        try {FilmRoll.recover(MediaFolders.media(CameraKit.Body.FILM),CameraKit.INSTANCE);recovered=true;}
         catch(java.io.IOException|IllegalArgumentException e){LOG.error("Film recovery failed",e);status="胶卷恢复失败，请检查存储空间";}
     }
     enum Format {

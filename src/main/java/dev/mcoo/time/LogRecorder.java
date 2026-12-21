@@ -1,6 +1,5 @@
 package dev.mcoo.time;
 
-import net.minecraft.client.Minecraft;
 import org.slf4j.LoggerFactory;
 import java.io.*;
 import java.nio.file.*;
@@ -27,7 +26,7 @@ final class LogRecorder {
         var f=recycled.poll();
         return f!=null && f.rgb.length==size?f.rgb:new float[size];
     }
-    private final Path dir = Minecraft.getInstance().gameDirectory.toPath().resolve("videos/OneMcooInTime");
+    private final Path dir = MediaFolders.root().resolve("Videos");
     private final String name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
     private int width, height;
     private GameAudio audio;

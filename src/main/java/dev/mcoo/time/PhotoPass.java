@@ -688,12 +688,20 @@ final class PhotoPass {
                 if (look == 2) color = mix(vec3(l), color, 0.88) * vec3(1.05, 0.97, 0.88)
                         + vec3(0.002, 0.012, 0.023) * (1.0 - smoothstep(0.0, 0.5, l));
                 if (look == 3) color = vec3(l);
+                if (look == 4) color = (mix(vec3(l),color,.91)*.94+.017)*vec3(1.06,1.015,.98);
+                if (look == 5) color = (mix(vec3(l),color,1.19)*1.06-.012)*vec3(.975,1.04,1.075);
+                if (look == 6) color = mix(vec3(l),color,1.42)*1.07-.009;
+                if (look == 7) color = mix(vec3(l),color,.78)*.87+.022;
+                if (look == 8) color = (color+.19*color*(1.-color))*vec3(.97,1.035,1.075);
+                if (look == 9) color = mix(vec3(l),color,.80)*.81+.052;
+                if (look == 10) color = mix(vec3(l),color,.86)*vec3(.96,.842,.705)+vec3(.05,.035,.029);
+                if (look == 11) color = vec3((dot(color,vec3(.30,.60,.10))-.18)*1.42+.18);
                 float y=clamp(dot(color,vec3(.2126,.7152,.0722)),0.,1.);
                 float bend=4.*y*(1.-y)*.02*mix(recipe.z,recipe.w,y);
                 float k=1.+recipe.x*.05;
                 color=((color-y)*k*(1.+recipe.y*.1)+(y-.18)*k+.18+bend)*vec3(1.+tintShift,1.,1.-tintShift);
                 if(recipe.y<=-10. && tintShift==0.)color=vec3(color.g);
-                result = vec4(filtered(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2))), texture(scene, uv).a);
+                result = vec4(filtered(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2))), min(1.,texture(scene, uv).a));
             }
             """;
 
@@ -701,7 +709,48 @@ final class PhotoPass {
     private static final String PEAKS = "#version 330 core\n" + OPTICAL + """
             out vec3 energy;
             out float radius;
+            out vec3 starColor;
+            out vec2 starCenter;
             float peak(vec3 c) { return max(c.r,max(c.g,c.b)); }
+            // Suppress neighbouring maxima at lamp scale, then locate the luminous
+            // centroid. Keep full-resolution highlights for bokeh and ghosts.
+            void findStar(ivec2 cell,ivec2 size){
+                starColor=vec3(0);starCenter=vec2(0);
+                int level=clamp(int(round(log2(float(size.y)/24.))),2,8);
+                int stride=1<<level;
+                if(stars<=.01 || any(notEqual(cell%stride,ivec2(0))))return;
+                ivec2 q=cell/stride,dim=textureSize(scene,level);
+                if(any(greaterThanEqual(q,dim)))return;
+                float center=peak(texelFetch(scene,q,level).rgb);
+                if(center<.045)return;
+                vec2 moment=vec2(0);float mass=0.,rim=0.;vec3 light=vec3(0);
+                for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){
+                    ivec2 n=q+ivec2(i,j);
+                    if(any(lessThan(n,ivec2(0))) || any(greaterThanEqual(n,dim)))continue;
+                    vec3 c=texelFetch(scene,n,level).rgb;
+                    float v=peak(c);
+                    if(v>center || (v==center && (j<0 || (j==0 && i<0))))return;
+                    if(max(abs(i),abs(j))==2)rim+=v;
+                    float w=max(0.,v-.04*center);
+                    moment+=w*(vec2(n)+.5);mass+=w;light+=c*w;
+                }
+                vec2 pos=moment/(mass*vec2(dim));
+                // Refine the coarse maximum so small lamps stay centred between cells.
+                vec2 offset=vec2(0);float weight=0.;
+                for(int j=-3;j<=3;j++)for(int i=-3;i<=3;i++){
+                    vec2 d=vec2(i,j)*float(stride)*.25/vec2(size);
+                    float w=max(0.,peak(textureLod(scene,pos+d,float(level-2)).rgb)-.12*center);
+                    offset+=d*w;weight+=w;
+                }
+                pos+=offset/max(.0001,weight);
+                if(hasEmitters && textureLod(scene,pos,float(level)).a>1.0001)return;
+                float r=aperture>0.?cocAt(lightDepth(pos),planeAt(pos))*540./float(size.y):0.;
+                float strength=(1.-smoothstep(.08,.42,rim/(16.*center)))*(1.-smoothstep(.8,2.8,r));
+                float high=peak(textureLod(scene,pos,float(level-3)).rgb);
+                strength*=smoothstep(.42,.95,max(high,center));
+                starColor=light/max(.0001,peak(light))*strength;
+                starCenter=pos*2.-1.;
+            }
             void main() {
                 ivec2 size = textureSize(scene,0);
                 int columns = (size.x+3)/4;
@@ -718,7 +767,7 @@ final class PhotoPass {
                 }
                 vec2 pos=(vec2(p)+.5)/vec2(size);
                 gl_Position=vec4(pos*2.0-1.0,0,1);
-                energy=vec3(0); radius=0.0;
+                energy=vec3(0); radius=0.0; findStar(cell,size);
                 if(best<.58) return;
                 // Deterministic tie breaking on flat-topped lamps.
                 for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) {
@@ -737,9 +786,11 @@ final class PhotoPass {
             """;
     private static final String SPRITES = "#version 330 core\n" + OPTICAL + """
             layout(points) in;
-            layout(triangle_strip,max_vertices=12) out;
+            layout(triangle_strip,max_vertices=16) out;
             in vec3 energy[];
             in float radius[];
+            in vec3 starColor[];
+            in vec2 starCenter[];
             out vec2 coord;
             flat out vec3 tint;
             flat out int kind;
@@ -761,11 +812,11 @@ final class PhotoPass {
                 EndPrimitive();
             }
             void main() {
-                if (dot(energy[0],vec3(1))<.002) return;
                 vec2 p=gl_in[0].gl_Position.xy;
                 float r=radius[0], unit=float(textureSize(scene,0).y)/540.0;
+                if(dot(starColor[0],vec3(1))>.002)sprite(starCenter[0],(45.+27.*min(2.5,stars))*unit,starColor[0]*stars*.55,1);
+                if (dot(energy[0],vec3(1))<.002) return;
                 if (r>2.0 && bokeh>0.0) sprite(p,r,energy[0]*bokeh*min(.56,(6.0+3.0*softness)*unit/r),0);
-                if (r<=2.0 && stars>0.0) sprite(p,56.0*unit,energy[0]*stars,1);
                 if (arc>0.0 && length(p)>.08) {
                     sprite(-p*.68,32.0*unit,energy[0]*arc*.17,2);
                     sprite(-p*.29,11.0*unit,energy[0]*arc*.065,3);
@@ -802,7 +853,8 @@ final class PhotoPass {
                     if(kind==3) c*=vec3(.38,1.0,.71);
                 } else if(kind==1) {
                     float s=abs(cos(a*float(spikes)*.5));
-                    c*=pow(s,30.0+170.0*r)*exp(-r*3.6)*(1.0-smoothstep(.72,1.0,r));
+                    float ray=pow(s,95.+650.*r);
+                    c*=ray*exp(-r*2.8)*(1.-smoothstep(.70,1.,r))*(.44+.56*smoothstep(.0,.11,r));
                 } else {
                     float caustic=r-.69+.12*dot(coord,direction);
                     vec3 band=(caustic+vec3(-.045,0,.045))/.055;
@@ -1206,7 +1258,7 @@ final class PhotoPass {
                 }
             }
             Optics o = v.optics;
-            float stars = Capture.hasClair() ? 0f : v.diffraction();
+            float stars = v.diffraction();
             boolean lights = v.kit.lens.squeeze>1 || o.arc>0 || stars>0 || (o.bokeh>0 && v.aperture()>0);
             if (lights) {
                 glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,glow,0);
@@ -1266,7 +1318,7 @@ final class PhotoPass {
             glUniform1f(uniform("isoGain"),v.kit.digital() && Capture.stillSample()?v.iso()/100f:0f);
             glUniform1ui(uniform("sampleSeed"),v.sampleSeed);
             glUniform1f(uniform("warmth"), raw && !exposure.movie ? 0 : (v.kelvin() - 5600) / 3200f);
-            glUniform1f(uniform("wbTint"),v.kit.digital() && (!raw || exposure.movie)?v.ae.tint*.02f:0);
+            glUniform1f(uniform("wbTint"),v.kit.digital() && (!raw || exposure.movie)?v.tint():0);
             boolean clipping=v.kit.digital() && v.ae.monitor==2 && v.display!=3 && !raw && linearInput && !stacking
                     && !Capture.stillSample() && Capture.drive()==null && Capture.recordingLabel()==null && !v.settings.open && !v.menu;
             glUniform1f(uniform("clipLevel"),clipping?8*Math.min(1f,v.iso()/100f):0);
@@ -1359,7 +1411,7 @@ final class PhotoPass {
         glUniform1i(uniform("rawOutput"),1);
         float warmth=(view.kelvin()-5600)/3200f;
         glUniform1f(uniform("warmth"),log?warmth:0);
-        glUniform1f(uniform("wbTint"),log?view.ae.tint*.02f:0);
+        glUniform1f(uniform("wbTint"),log?view.tint():0);
         boolean align=hasDepth && job.frames>1 && job.tiles==null && job.stack!=TimedDrive.Stack.DEPTH && !log;
         int previousTexture=0,previousSampler=0;
         if(align){
@@ -1434,7 +1486,7 @@ final class PhotoPass {
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,display,0);
         glUniform1i(uniform("rawOutput"),0);
         glUniform1f(uniform("warmth"),log?0:warmth);
-        glUniform1f(uniform("wbTint"),log?0:view.ae.tint*.02f);
+        glUniform1f(uniform("wbTint"),log?0:view.tint());
         glDrawArrays(GL_TRIANGLES,0,3);
     }
 

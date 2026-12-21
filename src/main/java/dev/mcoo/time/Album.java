@@ -70,10 +70,12 @@ final class Album {
         reader.execute(()->{
             try {
                 Files.createDirectories(folder);
-                catalog.load();
                 Map<Path,Long> shots=new HashMap<>();
                 Set<Path> rawFiles=new HashSet<>();
-                try(var paths=Files.walk(folder,2)) {
+                for(Path source:MediaFolders.sources(camera)){
+                if(!Files.isDirectory(source,LinkOption.NOFOLLOW_LINKS))continue;
+                catalog.load(source);
+                try(var paths=Files.walk(source,2)) {
                     paths.filter(p->Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)).forEach(p->{
                         String n=p.getFileName().toString();
                         if(n.matches(".+\\.(png|jpg|dng|exr)")){
@@ -82,6 +84,7 @@ final class Album {
                             if(n.endsWith(".dng") || n.endsWith(".exr"))rawFiles.add(base);
                         }
                     });
+                }
                 }
                 var ordered=shots.keySet().stream().sorted(Comparator.<Path>comparingLong(shots::get).reversed()).toList();
                 var list=new ArrayList<Path>();var unknown=new ArrayList<Path>();
@@ -200,7 +203,7 @@ final class Album {
         if(roll>=0)stream=stream.filter(p->p.getParent().equals(rolls.get(roll))).sorted();
         else if(filmOnly)stream=java.util.stream.Stream.empty();
         else if(category==1)stream=stream.filter(raws::contains);
-        else if(category==2)stream=stream.filter(p->!p.getParent().equals(root));
+        else if(category==2)stream=stream.filter(library::sequence);
         else if(category==3)stream=stream.filter(p->p.getFileName().toString().contains("_EDIT_"));
         photos=(favorites?stream.filter(library::favorite):stream).toList();
         index=Math.clamp(index,0,Math.max(0,photos.size()-1));reset();load();
@@ -293,7 +296,7 @@ final class Album {
             String status;
             try {
                 var image=Negative.read(find(base,"exr","dng"),stops,temp,Integer.MAX_VALUE,grade).image();
-                Path dest=base.resolveSibling(base.getFileName()+"_EDIT_"+System.currentTimeMillis()+".png");
+                Path dest=root.resolve(base.getFileName()+"_EDIT_"+System.currentTimeMillis()+"_"+body.name()+".png");
                 try(var out=Files.newOutputStream(dest,StandardOpenOption.CREATE_NEW)) {ImageIO.write(image,"png",out);}
                 status="已另存  "+dest.getFileName();
             } catch(Exception e) {status="显影失败";}
@@ -499,7 +502,7 @@ final class Album {
         if(grid){
             String[] labels={"全部","RAW","序列","显影版","旧片"};
             for(int i:categories())chip(g,tab(i),labels[i],i==category);
-        }else if(!list.isEmpty())g.drawString(root.relativize(list.get(index))+"   ×"+zoom+"    "+library.badge(list.get(index)),151,33);
+        }else if(!list.isEmpty())g.drawString(list.get(index).getFileName()+"   ×"+zoom+"    "+library.badge(list.get(index)),151,33);
         g.setColor(FAINT);g.drawString((list.isEmpty()?0:index+1)+" / "+list.size(),w-160,32);
         chip(g,new Rectangle(w-98,10,85,34),"Esc 返回",false);
         var actions=actions();for(int i=0;i<actions.size();i++)chip(g,button(i,actions.size(),w,h),actions.get(i).name,false);

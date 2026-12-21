@@ -57,7 +57,7 @@ final class Equipment {
             case 0 -> Body.values().length;
             case 1 -> Math.min(PER_PAGE,list.length-first);
             case 2,5 -> media.length;
-            case 4 -> 6;
+            case 4 -> 7;
             default -> kit.body==Body.FILM?FILM_METERS.length:METERS.length;
         };
     }
@@ -163,7 +163,8 @@ final class Equipment {
                         }
                         case 3 -> kit.softness=(kit.softness+1)%3;
                         case 4 -> kit.recordAudio=!kit.recordAudio;
-                        case 5 -> { kit.defaultOutput(); kit.softness=1; }
+                        case 5 -> {open=false;v.folders.show(v);}
+                        case 6 -> { kit.defaultOutput(); kit.softness=1; }
                     }
                 }
             }
@@ -239,6 +240,7 @@ final class Equipment {
                     case 2 -> "帧率    "+kit.fps+" fps";
                     case 3 -> "焦外质感    "+kit.softnessName();
                     case 4 -> "游戏声音    "+(kit.recordAudio?"开":"关");
+                    case 5 -> "输出目录    Ctrl + O";
                     default -> "恢复输出默认值";
                 };
                 sub=switch(i) {
@@ -247,6 +249,7 @@ final class Equipment {
                     case 2 -> "24 / 25 / 30 / 50 / 60";
                     case 3 -> "自然 / 柔化 / 奶油";
                     case 4 -> "普通录像 · 48 kHz 立体声";
+                    case 5 -> "游戏目录 / "+(MediaFolders.name().length()>22?MediaFolders.name().substring(0,22)+"…":MediaFolders.name());
                     default -> "PNG · MP4 · 30 fps · 柔化";
                 };
             } else if(kit.body==Body.FILM){title=FILM_METERS[i];sub=i<3?DETAIL[i]:i==3?"优先保护画面亮部":"中心和四角分区平衡";}
