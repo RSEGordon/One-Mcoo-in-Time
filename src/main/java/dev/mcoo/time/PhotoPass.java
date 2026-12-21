@@ -183,28 +183,23 @@ final class PhotoPass {
             uniform bool peaking;
             uniform int focusingScreen;
             uniform bool waist;
-            uniform vec2 parallax;
             uniform float zebra;
             uniform int monitor;
             uniform float zoom;
             void main() {
                 vec2 origin=clamp(focus-.5/zoom,vec2(0),vec2(1.0-1.0/zoom));
                 vec2 p=origin+vec2(waist?1.-uv.x:uv.x,uv.y)/zoom;
-                // Parallax shifts the scene and bright frame, never the physical focusing patch.
-                vec2 finderPoint=p;
-                if(parallax!=vec2(0.) && aperture>0.) {
-                    float z=lightDepth(p);
-                    p-=parallax*clamp(manualFocus/max(.2,z),0.,1.5);
-                    if(any(lessThan(p,vec2(0.))) || any(greaterThan(p,vec2(1.)))){result=vec4(0.,0.,0.,1.);return;}
-                }
                 result=textureLod(scene,p,0.0);
                 if(focusingScreen!=0 && manualFocus>0. && aperture>0.) {
                     vec2 dims=vec2(textureSize(scene,0));
-                    vec2 local=(finderPoint-focus)*zoom*dims/dims.y;
+                    vec2 local=(p-focus)*zoom*dims/dims.y;
                     float d=focusingScreen==2?max(abs(local.x)*.76,abs(local.y)*1.45):length(local);
                     if(d<.102) {
-                        float z=lightDepth(sourceUV(p,manualFocus)),target=planeAt(p);
-                        float disparity=clamp((1./max(.1,z)-1./target)*lens*lens/(1000.*maxAperture*sensorWidth),-.038,.038);
+                        // The rangefinder sees the unwarped scene. Only its second window
+                        // shifts, by the inverse-distance error across a 36 mm baseline.
+                        float z=lightDepth(focusingScreen==2?p:sourceUV(p,manualFocus)),target=planeAt(p);
+                        float baseline=focusingScreen==2?.036:lens/(1000.*maxAperture);
+                        float disparity=clamp((1./max(.1,z)-1./target)*baseline*lens/sensorWidth,-.038,.038);
                         if(focusingScreen==1) {
                             vec2 q=p+vec2(sign(local.y)*disparity*.65,0.);
                             result=textureLod(scene,q,0.);
@@ -1023,7 +1018,6 @@ final class PhotoPass {
             glBindTexture(GL_TEXTURE_2D, depth);
             if(aid) {
                 opticalUniforms(magnifier,v,depth,projection,false);
-                glUniform2f(glGetUniformLocation(magnifier,"parallax"),v.parallax(),v.parallaxY());
                 glUniform1i(glGetUniformLocation(magnifier,"peaking"),v.af.peaking && depth!=0 && projection!=null?1:0);
                 glUniform1i(glGetUniformLocation(magnifier,"waist"),v.waist()?1:0);
                 glUniform1i(glGetUniformLocation(magnifier,"focusingScreen"),v.display==3 || v.menu?0:v.focusScreen());

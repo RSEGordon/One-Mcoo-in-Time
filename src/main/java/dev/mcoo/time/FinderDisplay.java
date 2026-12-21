@@ -193,7 +193,7 @@ final class FinderDisplay {
         if(v.kit.body==CameraKit.Body.INSTANT)hash=31*hash+InstantPrint.frame(now);
         if(v.kit.digital())hash=Objects.hash(hash,v.ae.monitor,v.ae.guide,v.ae.rgb,v.ae.sensor,v.white,v.ae.tint,v.pass.rawGuide);
         if(v.kit.action())hash=Objects.hash(hash,v.actionRig.horizon,v.actionRig.label(),v.actionRig.field,v.timing.stabilization);
-        if(v.kit.body==CameraKit.Body.FILM)hash=Objects.hash(hash,v.kit.needsWind(),v.mechanism.winding(now)?now/25_000_000L:0,v.parallax());
+        if(v.kit.body==CameraKit.Body.FILM)hash=Objects.hash(hash,v.kit.needsWind(),v.mechanism.winding(now)?now/25_000_000L:0,v.rf());
         int next=v.filters.open?10:v.hub?9:v.handMeter.open?8:v.picker!=null?7:v.menu?1+v.page:v.equipment.open?5:v.settings.open?6:0;
         if(next!=panel){panel=next;opened=now;dirty=true;}
         float fade=panel==0?1:Math.clamp((now-opened)/125_000_000f,0,1);
@@ -333,12 +333,10 @@ final class FinderDisplay {
         int x=Math.round((zoom?af.screen(af.x):af.x)*w), y=Math.round((1-(zoom?af.screen(af.y):af.y))*h);
         if(v.waist())x=w-x;
         if(v.rf()) {
-            int dx=Math.round(v.parallax()*w),dy=-Math.round(v.parallaxY()*h);
-            x+=dx;y+=dy;
             int fw=(int)Math.min(w,h*v.cropRatio()),fh=(int)Math.min(h,w/v.cropRatio());
             g.setColor(new Color(255,247,201,210));g.setStroke(new BasicStroke(1.6f));
             for(int sx:new int[]{-1,1})for(int sy:new int[]{-1,1}){
-                int cx=w/2+dx+sx*(fw/2-5),cy=h/2+dy+sy*(fh/2-5);
+                int cx=w/2+sx*(fw/2-5),cy=h/2+sy*(fh/2-5);
                 g.drawLine(cx,cy,cx-30*sx,cy);g.drawLine(cx,cy,cx,cy-30*sy);
             }
         }

@@ -149,8 +149,6 @@ public final class Viewfinder extends Screen {
     }
     boolean waist(){return kit.body==CameraKit.Body.FILM && kit.waist && !kit.rangefinder;}
     boolean rf(){return film() && kit.rangefinder && !menu && !help && !settings.open && !equipment.open;}
-    float parallax(){return rf() && af.plane>0?Math.min(.09f,.036f/(horizontalSpan()*af.plane)):0;}
-    float parallaxY(){return -parallax()*22/36*width/Math.max(1,height);}
     void finder(int i){
         kit.waist=i==1;kit.rangefinder=i==2;
         if(kit.rangefinder)screen(2);else if(kit.screen==2)screen(1);
@@ -361,8 +359,8 @@ public final class Viewfinder extends Screen {
     }
     private void touch(double mx,double my) {
         if(!kit.digital())return;
-        float x=touchLeft+(float)(waist()?1-mx/width:mx/width)/af.magnification()-parallax();
-        float y=touchBottom+(1-(float)(my/height))/af.magnification()-parallaxY();
+        float x=touchLeft+(float)(mx/width)/af.magnification();
+        float y=touchBottom+(1-(float)(my/height))/af.magnification();
         if(!inFrame(x,y)) return;
         af.touch(x,y);
         overlay.invalidate();
