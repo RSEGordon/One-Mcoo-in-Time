@@ -8,6 +8,8 @@ import static org.lwjgl.opengl.GL33C.*;
 /** Downsample the ungraded Iris display signal before CPU metering. */
 final class Histogram {
     final int[] bins = new int[64];
+    final int[][] rgb=new int[3][64];
+    int neutralK,neutralTint;
     private final int[] pixels = new int[128 * 72];
     private final float[] scene=new float[128*72*4];
     private final float[] peaks=new float[128*72];
@@ -58,6 +60,9 @@ final class Histogram {
                 glReadPixels(0,0,128,72,GL_RGBA,GL_FLOAT,scene);
             }
             Arrays.fill(bins, 0);
+            for(var channel:rgb)Arrays.fill(channel,0);
+            double patchR=0,patchG=0,patchB=0;
+            int patchCount=0;
             double sum=0, weights=0, cast=0;
             double[] region=new double[5];int[] counts=new int[5];
             int neutrals=0,count=0;
@@ -72,6 +77,10 @@ final class Histogram {
                 bins[level>>2]++;
                 int red=p&255, green=(p>>8)&255, blue=(p>>16)&255;
                 int hi=Math.max(red,Math.max(green,blue)),lo=Math.min(red,Math.min(green,blue));
+                rgb[0][red>>2]++;rgb[1][green>>2]++;rgb[2][blue>>2]++;
+                if(Math.abs(x-v.af.x)*aspect<.055 && Math.abs(y-v.af.y)<.055 && lo>10 && hi<249){
+                    patchR+=red;patchG+=green;patchB+=blue;patchCount++;
+                }
                 if(level>45 && hi<245 && hi-lo<level*.36) {
                     cast+=Math.log((blue+1.)/(red+1.))/Math.log(2);
                     neutrals++;
@@ -94,6 +103,11 @@ final class Histogram {
                     region[zone]+=luminance;counts[zone]++;peaks[count++]=(float)luminance;
                 }
                 sum+=luminance*weight;weights+=weight;
+            }
+            neutralK=0;
+            if(patchCount>=6){
+                neutralK=(int)Math.clamp(Math.round((5600+3520*Math.log(patchB/patchR)/Math.log(2))/50)*50,2000,12000);
+                neutralTint=(int)Math.clamp(Math.round(110*Math.log(patchG/Math.sqrt(patchR*patchB))/Math.log(2)),-15,15);
             }
             if(neutrals>=96) {
                 double target=Math.clamp(5600+1600*cast/neutrals,3200,7500);

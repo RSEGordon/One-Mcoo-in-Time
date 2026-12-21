@@ -53,7 +53,10 @@ final class CameraKit {
         PURPLE("SONY 紫霞仙子",50,50,1.8f,7,"FE 50 趣味 G 版 · 5 组 6 片"),
         OM28("Zuiko Auto-W",28,28,2.8f,6,"OM · 轻巧广角"), FD35("Canon FD",35,35,2,8,"老款凹前组风格"),
         TAK50("Super-Takumar",50,50,1.4f,8,"M42 · 暖调柔光"), JUP9("Jupiter-9",85,85,2,15,"Sonnar 风格 · 柔焦人像"),
-        NIK105("Nikkor AI-S",105,105,2.5f,7,"经典人像 · 层次过渡"), HEKTOR("Leitz Elmar",135,135,4,12,"旁轴远摄 · 低反差");
+        NIK105("Nikkor AI-S",105,105,2.5f,7,"经典人像 · 层次过渡"), HEKTOR("Leitz Elmar",135,135,4,12,"旁轴远摄 · 低反差"),
+        MF45("Fjord 45",45,45,3.5f,9,"120 · 645 广角"),MF65("Fjord 65",65,65,4,9,"120 · 6×7 广角"),
+        MF80("Fjord 80",80,80,2.8f,8,"120 · 6×6 标准"),MF110("Fjord 110",110,110,2,9,"120 · 人像"),
+        MF150("Fjord 150",150,150,4,9,"120 · 长焦"),MF90("Panorama 90",90,90,5.6f,10,"120 · 6×17 大像场");
         final String name,description;
         final int min,max,blades;
         final float open,transmission,squeeze;
@@ -74,6 +77,10 @@ final class CameraKit {
         boolean super35(){return switch(this){case PK20,PK25,PK35,PK50,PK85,PK135->true;default->false;};}
         boolean contax(){return switch(this){case CY21,CY28,CY35,CY50,CY85,CY100->true;default->false;};}
         boolean ninja(){return this==CY50 || this==CY85;}
+        float circle(){return switch(this){
+            case MF45->76;case MF65,MF150->105;case MF80,MF110->86;case MF90->205;
+            case SHIFT->67;case FREE,PANCAKE->0;default->super35()?32:46;
+        };}
         boolean closesAt16(){return switch(this){
             case SWIRL,LUX28,LUX35,LUX50,NOX35,NOX50,NOX75,SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135->true;
             default->false;
@@ -155,6 +162,7 @@ final class CameraKit {
     private final int[] meters={3,1,0,0};
     static final String[] FILM_METERS={"平均测光","中央重点","点测光","高光优先","五区测光"};
     boolean filmManual;
+    boolean imageCircle;
     boolean manualWind=true,sounds=true,stampDate;
     int border;
     String signature="";
@@ -207,7 +215,7 @@ final class CameraKit {
     Stock film = Stock.NEG, instant = Stock.COLOR;
     int meter = 3;
     Capture.Format photo=Capture.Format.PNG;
-    boolean log;
+    boolean log,recordAudio;
     int fps=30;
     int softness=1;
     String softnessName() { return switch(softness) { case 0 -> "自然"; case 2 -> "奶油"; default -> "柔化"; }; }
@@ -220,7 +228,7 @@ final class CameraKit {
         do { photo=choices[Math.floorMod(photo.ordinal()+d,choices.length)]; }
         while(d!=0 && photo.hdr && !Capture.supportsHdr());
     }
-    void defaultOutput() { photo=Capture.Format.PNG; log=false; fps=30; }
+    void defaultOutput() { photo=Capture.Format.PNG; log=recordAudio=false; fps=30; }
     String meterName() { return body==Body.FILM?FILM_METERS[meter]:new String[]{"平均测光","中央重点","点测光","光影原生"}[meter]; }
     Stock stock() { return digital()?null:body==Body.FILM ? film : instant; }
     int remaining() { return left(stock()); }
@@ -279,6 +287,7 @@ final class CameraKit {
             if (b.capacity==8) instant=b;
             meter=Math.clamp(Integer.parseInt(p.getProperty("meter","3")),0,body==Body.FILM?4:3);
             filmManual=Boolean.parseBoolean(p.getProperty("filmManual","false"));
+            imageCircle=Boolean.parseBoolean(p.getProperty("imageCircle","false"));
             manualWind=Boolean.parseBoolean(p.getProperty("manualWind","true"));
             sounds=Boolean.parseBoolean(p.getProperty("sounds","true"));
             stampDate=Boolean.parseBoolean(p.getProperty("stampDate","false"));
@@ -308,6 +317,7 @@ final class CameraKit {
             photo=Capture.Format.valueOf(p.getProperty("photo","PNG"));
             softness=Math.clamp(Integer.parseInt(p.getProperty("softness","1")),0,2);
             log=Boolean.parseBoolean(p.getProperty("log","false"));
+            recordAudio=Boolean.parseBoolean(p.getProperty("recordAudio","false"));
             int rate=Integer.parseInt(p.getProperty("fps","30"));
             for (int value:RATES) if(rate==value) fps=rate;
             normalLayout=Layout.valueOf(p.getProperty("layout","SONY"));
@@ -329,6 +339,7 @@ final class CameraKit {
         p.setProperty("body",body.name()); p.setProperty("lens",lens.name());
         p.setProperty("layout",normalLayout.name());
         p.setProperty("filmManual",Boolean.toString(filmManual));p.setProperty("spot",Integer.toString(spot));
+        p.setProperty("imageCircle",Boolean.toString(imageCircle));
         p.setProperty("filmScreen",Integer.toString(screen));p.setProperty("waist",Boolean.toString(waist));
         p.setProperty("rangefinder",Boolean.toString(rangefinder));
         p.setProperty("film",film.name()); p.setProperty("instant",instant.name());
@@ -336,6 +347,7 @@ final class CameraKit {
         p.setProperty("photo",photo.name());
         p.setProperty("softness",Integer.toString(softness));
         p.setProperty("log",Boolean.toString(log));
+        p.setProperty("recordAudio",Boolean.toString(recordAudio));
         p.setProperty("fps",Integer.toString(fps));
         p.setProperty("gate",gate.name());
         p.setProperty("loadedFilm",loadedFilm==null?"":loadedFilm.name());

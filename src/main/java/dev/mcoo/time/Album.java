@@ -207,6 +207,9 @@ final class Album {
         }
         if(k==GLFW_KEY_F && !develop && !saving && !all.isEmpty()){favorites=!favorites;index=0;filter();return;}
         if(photos.isEmpty() || saving)return;
+        if(k==GLFW_KEY_F6 && !grid && !develop && page.image!=null){
+            page=new Page(page.image,page.caption,WallPrint.toggle(page.image));return;
+        }
         if(k==GLFW_KEY_E && roll>=0 && !develop && (!grid || cells!=null)){contactSheet();return;}
         if(k==GLFW_KEY_F4 && !grid && !develop){draft=library.note(photos.get(index));return;}
         if(!develop && (k==GLFW_KEY_S || k==GLFW_KEY_DELETE || k>=GLFW_KEY_0 && k<=GLFW_KEY_5)){manage(k);return;}

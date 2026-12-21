@@ -35,6 +35,7 @@ final class Optics {
     float minimum(){return design.minimum;}
     float curve(){return design.curve;}
     float warp(Viewfinder v) {
+        if(v.kit.action())return v.actionRig.warp();
         if(!automatic || !v.kit.digital())return warp*.009f;
         if(correctWarp)return 0;
         float t=zoom(v);
@@ -90,6 +91,12 @@ final class Optics {
             case JUP9 -> new Design(1.7f,.21f,.4f,.8f);
             case NIK105 -> new Design(1.3f,.09f,.87f,1f);
             case HEKTOR -> new Design(1.2f,.19f,.62f,1.5f);
+            case MF45 -> new Design(1.5f,.12f,.7f,.45f);
+            case MF65 -> new Design(1.1f,.08f,.6f,.65f);
+            case MF80 -> new Design(.9f,.05f,.7f,.8f);
+            case MF110 -> new Design(1.45f,.12f,.51f,.85f);
+            case MF150 -> new Design(.94f,.09f,.62f,1.4f);
+            case MF90 -> new Design(1.2f,.08f,.58f,1f);
             case LUX28 -> new Design(2.4f,.13f,.76f,.7f);
             case LUX35 -> new Design(2.1f,.09f,.55f,.4f);
             case LUX50 -> new Design(1.8f,.06f,.47f,.45f);
@@ -147,6 +154,10 @@ final class Optics {
             case JUP9 -> {cat=8;axial=3;sphere=-6;coating=2;breath=5;}
             case NIK105 -> {cat=4;axial=1;sphere=-2;breath=4;}
             case HEKTOR -> {cat=3;axial=2;coating=2;breath=6;}
+            case MF45,MF65 -> {cat=4;warp=-2;breath=2;}
+            case MF80,MF150 -> {cat=3;sphere=-2;breath=4;}
+            case MF110 -> {cat=6;sphere=-4;axial=2;breath=5;}
+            case MF90 -> {cat=2;breath=1;}
             case SHIFT,FREE,PANCAKE -> { }
         }
     }

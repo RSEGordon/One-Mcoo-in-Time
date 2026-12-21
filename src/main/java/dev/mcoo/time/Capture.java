@@ -3,7 +3,6 @@ package dev.mcoo.time;
 import com.mojang.blaze3d.opengl.GlTexture;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
-import net.irisshaders.iris.targets.RenderTargets;
 import net.minecraft.client.Minecraft;
 import org.slf4j.LoggerFactory;
 import java.awt.image.BufferedImage;
@@ -17,7 +16,10 @@ public final class Capture {
     private static final java.util.Map<String,String> PROFILES=java.util.Map.of(
             PACK,"EUPHORIA 1.11.6","ComplementaryUnbound_r5.10.1.zip","UNBOUND 5.10.1",
             "ComplementaryUnbound_r5.10.zip","UNBOUND 5.10","ComplementaryUnbound_r5.9.3.zip","UNBOUND 5.9.3");
-    static String profileId(){return PROFILES.getOrDefault(String.valueOf(Iris.getCurrentPackName()),"");}
+    private static final boolean IRIS=net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris");
+    public static boolean shaders(){return IRIS && IrisApi.getInstance().isShaderPackInUse();}
+    // Iris selects the pack before constructing the pipeline. isShaderPackInUse is still false then.
+    static String profileId(){return IRIS?PROFILES.getOrDefault(String.valueOf(Iris.getCurrentPackName()),""):"";}
     private static boolean compatiblePack() {return !profileId().isEmpty();}
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger("OneMcooInTime");
     static volatile String status = "照片保存至 screenshots/OneMcooInTime";
@@ -128,13 +130,13 @@ public final class Capture {
     }
 
     static String profile() {
-        if (!IrisApi.getInstance().isShaderPackInUse()) return "请先开启 Iris 光影";
-        if (!compatiblePack()) return "IRIS  /  PNG ONLY";
+        if (!shaders()) return "OPENGL  /  PNG · JPEG · MP4";
+        if (!compatiblePack()) return "IRIS  /  PNG · JPEG · MP4";
         return "IRIS  /  "+profileId() + (disconnect == null ? "  /  PRE-TONEMAP" : layered ? "  +  CLAIR HDR v2" : "  +  CLAIR HDR v1");
     }
 
     static boolean supportsHdr() {
-        return IrisApi.getInstance().isShaderPackInUse() && compatiblePack();
+        return shaders() && compatiblePack();
     }
 
     static boolean hasClair() { return disconnect != null; }
@@ -167,7 +169,6 @@ public final class Capture {
         if(run!=null || recorder!=null || pending || writing() || LogRecorder.finishing) {
             status="相机忙，请稍后再试"; return false;
         }
-        if(!IrisApi.getInstance().isShaderPackInUse()) { status="请先开启 Iris 光影"; return false; }
         var kit=CameraKit.INSTANCE;
         if(kit.needsWind()){status="按 V 过片上弦";return false;}
         var job=new TimedDrive.Run(view,lapse,System.nanoTime());
@@ -216,7 +217,7 @@ public final class Capture {
         if(run.writeFailed || run.video() && recorder.stopped()) {
             String reason=status; stopDrive(false); status=reason; return;
         }
-        if(!IrisApi.getInstance().isShaderPackInUse() || run.output.hdr && !supportsHdr()) {
+        if(run.output.hdr && !supportsHdr()) {
             stopDrive(false);status="光影已切换，定时拍摄结束";return;
         }
         var target=Minecraft.getInstance().gameRenderer.mainRenderTarget();
@@ -249,7 +250,6 @@ public final class Capture {
             recorder = null;
             if (movieFrame) cancelPending();
         } else if (CameraKit.INSTANCE.stock()!=null) status = "请切换到数码机身录像";
-        else if (!IrisApi.getInstance().isShaderPackInUse()) status = "请先开启 Iris 光影";
         else if (CameraKit.INSTANCE.log && !supportsHdr()) status = "当前光影暂无 S-Log3 配置";
         else if (!pending && !writing() && !LogRecorder.finishing) {
             recorder = new LogRecorder(CameraKit.INSTANCE.log,CameraKit.INSTANCE.fps,false);
@@ -265,7 +265,6 @@ public final class Capture {
         if (pending || writing()) return false;
         if (CameraKit.INSTANCE.remaining()==0) { status=CameraKit.INSTANCE.body==CameraKit.Body.INSTANT?"相纸已用完，按 X 后 R 换相纸":"胶卷已用完，按 X 后 R 换卷"; return false; }
         if (CameraKit.INSTANCE.stock()!=null && requested!=Format.PNG) { status="胶片机仅支持 PNG 直出"; return false; }
-        if (!IrisApi.getInstance().isShaderPackInUse()) { status = "请先开启 Iris 光影"; return false; }
         if (requested.hdr && !supportsHdr()) { status = "此光影暂无 HDR 配置，请选择 PNG"; return false; }
         format = requested;
         pending = true;
@@ -289,14 +288,14 @@ public final class Capture {
             if(System.nanoTime()-run.lastFrame>5_000_000_000L) {stopDrive(false);status="未收到画面，定时拍摄结束";}
             return;
         }
-        if (recorder != null && (recorder.stopped() || !IrisApi.getInstance().isShaderPackInUse() || (recorder.log && !supportsHdr()))) toggleRecording();
+        if (recorder != null && (recorder.stopped() || (recorder.log && !supportsHdr()))) toggleRecording();
         if (recorder != null && System.nanoTime() - lastMovieFrame > 5_000_000_000L) {
             toggleRecording();
             status = "未收到视频帧，已停止录制";
         }
         if (pending && System.nanoTime() > deadline) {
             cancelPending();
-            status = "未收到 Iris 画面，请检查光影";
+            status = "未收到游戏画面，请检查渲染环境";
         }
     }
 
@@ -402,7 +401,7 @@ public final class Capture {
         }
     }
 
-    public static void expose(Viewfinder view, RenderTargets targets) {
+    public static void expose(Viewfinder view, FrameInput targets) {
         if (!pending || !format.hdr) return;
         if(hdr==null && baseTexture==0) {
             if(stacking()) {stopDrive(false);status="未收到 HDR 底图，长曝光已停止";}
@@ -411,7 +410,7 @@ public final class Capture {
         try {
             if (view == null) throw new IllegalStateException("Camera removed before exposure");
             if (layered) {
-                if(!stacking() && tiles()==null) hdr=new float[w*h*3];
+                if(!stacking() && tiles()==null) hdr=linearBuffer();
                 lightAdded=view.layers.combined!=0;
             }
             view.pass.expose(view,targets,hdr,w,h,afterBeams,movieFrame);
@@ -481,6 +480,8 @@ public final class Capture {
         finally { glBindTexture(GL_TEXTURE_2D, bound); cancelPending(); }
     }
 
+    private static float[] linearBuffer(){return movieFrame?recorder.linearBuffer(w*h*3):new float[w*h*3];}
+
     private static void read(Layer layer) {
         int width = glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH);
         int height = glGetTexLevelParameteri(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT);
@@ -501,13 +502,13 @@ public final class Capture {
             } else if (layer == Layer.BASE) {
                 lightAdded = false;
                 w = width; h = height;
-                hdr = new float[w * h * 3];
+                hdr = linearBuffer();
                 glGetTexImage(GL_TEXTURE_2D, 0, GL_RGB, GL_FLOAT, hdr);
             } else {
                 if(tiles()!=null) {
                     tiles().readPrint();save(width,height,null,w,h,null,lightAdded);return;
                 }
-                int[] pixels = new int[width * height];
+                int[] pixels = movieFrame?recorder.displayBuffer(width*height):new int[width*height];
                 glGetTexImage(GL_TEXTURE_2D, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
                 if (movieFrame) {
                     recorder.submit(width,height,pixels);

@@ -2,6 +2,8 @@ package dev.mcoo.time.mixin;
 
 import dev.mcoo.time.Capture;
 import dev.mcoo.time.Viewfinder;
+import dev.mcoo.time.FrameInput;
+import com.mojang.blaze3d.opengl.GlTexture;
 import net.irisshaders.iris.targets.RenderTargets;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Shadow;
@@ -22,11 +24,14 @@ abstract class FinalFrame {
     private void time$finish(CallbackInfo ci) {
         var view = Viewfinder.active();
         try {
-            if(view!=null) view.focusFrame();
-            Capture.expose(view,renderTargets);
-            if (view!=null) view.preview(renderTargets);
+            if(view==null)return;
+            var input=new FrameInput(renderTargets.getDepthTextureNoTranslucents() instanceof GlTexture tex?tex.glId():0,
+                    net.irisshaders.iris.uniforms.CapturedRenderingState.INSTANCE.getGbufferProjection(),false);
+            view.focusFrame();
+            Capture.expose(view,input);
+            view.preview(input);
             Capture.finish();
-            if(view!=null) view.assist(renderTargets);
+            view.assist(input);
         } finally { Capture.releaseBase(); }
     }
 }

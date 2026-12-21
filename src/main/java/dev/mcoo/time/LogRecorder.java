@@ -18,9 +18,19 @@ final class LogRecorder {
     LogRecorder(boolean log,int fps,boolean lapse) { this.log=log; this.fps=fps; this.lapse=lapse; }
     private record Frame(long index, float[] rgb, int[] display) {}
     private final ArrayBlockingQueue<Frame> queue = new ArrayBlockingQueue<>(2);
+    private final ArrayBlockingQueue<Frame> recycled = new ArrayBlockingQueue<>(3);
+    int[] displayBuffer(int size){
+        var f=recycled.poll();
+        return f!=null && f.display.length==size?f.display:new int[size];
+    }
+    float[] linearBuffer(int size){
+        var f=recycled.poll();
+        return f!=null && f.rgb.length==size?f.rgb:new float[size];
+    }
     private final Path dir = Minecraft.getInstance().gameDirectory.toPath().resolve("videos/OneMcooInTime");
     private final String name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));
     private int width, height;
+    private GameAudio audio;
     private long start, next;
     private volatile boolean stopped;
     static volatile boolean finishing;
@@ -42,6 +52,7 @@ final class LogRecorder {
             width = w;
             height = h;
             start = System.nanoTime();
+            if(!lapse && CameraKit.INSTANCE.recordAudio)audio=new GameAudio(start);
             Thread.ofPlatform().name("One Mcoo video").start(this::encode);
         } else if (width != w || height != h) {
             stop();
@@ -53,6 +64,7 @@ final class LogRecorder {
 
     void stop() {
         if (stopped) return;
+        if(audio!=null)audio.detach();
         finishing = width != 0;
         Capture.status = finishing ? "正在封装视频…" : "未收到视频帧";
         stopped = true;
@@ -60,13 +72,14 @@ final class LogRecorder {
 
     private void encode() {
         Process process = null;
+        Path pcm=null;
         try {
             Files.createDirectories(dir);
             Path movie = dir.resolve((lapse?"TL_":"")+name + (log?"_SLog3_SGamut3Cine.mov":".mp4"));
             var builder = new ProcessBuilder("ffmpeg", "-hide_banner", "-loglevel", "error", "-n",
-                    "-f", "rawvideo", "-pixel_format", log?"rgb48le":"rgb24", "-video_size", width + "x" + height,
+                    "-f", "rawvideo", "-pixel_format", log?"rgb48le":"bgra", "-video_size", width + "x" + height,
                     "-framerate", String.valueOf(fps), "-i", "pipe:0", "-an",
-                    "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv",
+                    "-vf", (log?"":"vflip,")+"pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv",
                     "-colorspace", "bt709", "-color_range", "tv");
             if(log) {
                 SLog3.writePresets(dir.resolve("LUTs"));
@@ -74,24 +87,37 @@ final class LogRecorder {
                         "-metadata","comment=S-Log3 / S-Gamut3.Cine; video levels"));
             } else builder.command().addAll(java.util.List.of("-c:v","libx264","-preset","veryfast","-crf","17",
                     "-pix_fmt","yuv420p","-movflags","+faststart"));
-            builder.command().add(movie.toString());
+            Path video=audio==null?movie:dir.resolve(name+"_video"+(log?".mov":".mp4"));
+            if(audio!=null)pcm=Files.createTempFile(dir,"sound-",".pcm");
+            builder.command().add(video.toString());
             process=builder.redirectError(dir.resolve(name+".log").toFile()).start();
-            byte[] packed = new byte[width * height * (log?6:3)];
+            byte[] packed = new byte[width * height * (log?6:4)];
+            var bgra=java.nio.ByteBuffer.wrap(packed).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer();
             long count = 0;
-            try (var pipe = new BufferedOutputStream(process.getOutputStream())) {
+            try (var pipe = new BufferedOutputStream(process.getOutputStream());
+                 var samples=pcm==null?OutputStream.nullOutputStream():new BufferedOutputStream(Files.newOutputStream(pcm))) {
                 while (!stopped || !queue.isEmpty()) {
                     Frame frame = queue.poll(100, TimeUnit.MILLISECONDS);
                     if (frame == null) continue;
                     // Repeat the preceding image for missed slots, rather than speeding up the clip.
                     if (frame.index - count > 5L * fps) throw new IOException("Capture stalled for over five seconds");
                     while (count > 0 && count < frame.index) { pipe.write(packed); count++; }
-                    if (log) pack(frame.rgb, packed); else packDisplay(frame.display,packed);
+                    if (log) pack(frame.rgb, packed); else bgra.clear().put(frame.display);
+                    recycled.offer(frame);
                     pipe.write(packed);
                     count++;
+                    if(audio!=null)audio.writeUntil(samples,count*GameAudio.RATE/fps);
                 }
             }
             if (!process.waitFor(30, TimeUnit.SECONDS) || process.exitValue() != 0)
-                throw new IOException("FFmpeg did not finalize " + movie);
+                throw new IOException("FFmpeg did not finalize " + video);
+            if(audio!=null){
+                process=new ProcessBuilder("ffmpeg","-hide_banner","-loglevel","error","-n","-i",video.toString(),
+                        "-f","s16le","-ar","48000","-ac","2","-i",pcm.toString(),"-c:v","copy","-c:a",log?"pcm_s16le":"aac",
+                        "-movflags","+faststart",movie.toString()).redirectError(dir.resolve(name+"-audio.log").toFile()).start();
+                if(!process.waitFor(120,TimeUnit.SECONDS) || process.exitValue()!=0)throw new IOException("Audio mux failed; video retained: "+video);
+                Files.deleteIfExists(video);
+            }
             Capture.status = "已保存 " + movie.getFileName();
             LoggerFactory.getLogger("OneMcooInTime").info("Video: {} frames -> {}", count, movie);
         } catch (Exception e) {
@@ -99,17 +125,11 @@ final class LogRecorder {
             LoggerFactory.getLogger("OneMcooInTime").error("Video recording failed", e);
         } finally {
             stopped = true;
+            if(audio!=null)audio.detach();
+            if(pcm!=null)try{Files.deleteIfExists(pcm);}catch(IOException ignored){}
             if (process != null && process.isAlive()) process.destroyForcibly();
             queue.clear();
             finishing = false;
-        }
-    }
-
-    private void packDisplay(int[] pixels,byte[] bytes) {
-        int dst=0;
-        for(int y=height-1;y>=0;y--) for(int i=y*width;i<(y+1)*width;i++) {
-            int p=pixels[i];
-            bytes[dst++]=(byte)(p>>>16); bytes[dst++]=(byte)(p>>>8); bytes[dst++]=(byte)p;
         }
     }
 

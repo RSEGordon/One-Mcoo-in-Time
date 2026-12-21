@@ -12,6 +12,17 @@ final class MotionSample {
     private final Quaternionf orientation=new Quaternionf();
     private Vec3 eye,position;
     private Entity subject;
+    void align(int program,Viewfinder view,boolean first){
+        var mc=Minecraft.getInstance();var camera=mc.gameRenderer.mainCamera();
+        if(first){orientation.set(camera.rotation());eye=camera.position();return;}
+        var inverse=new Quaternionf(camera.rotation()).invert();
+        var shift=inverse.transform(vector(eye.subtract(camera.position())));
+        var basis=new org.joml.Matrix3f().rotation(inverse.mul(orientation));
+        float span=view.horizontalSpan();
+        glUniformMatrix3fv(glGetUniformLocation(program,"anchorRotation"),false,basis.get(new float[9]));
+        glUniform3f(glGetUniformLocation(program,"anchorTranslation"),shift.x,shift.y,shift.z);
+        glUniform2f(glGetUniformLocation(program,"anchorSpan"),span,span*mc.getWindow().getHeight()/mc.getWindow().getWidth());
+    }
     boolean upload(int program,Viewfinder view,boolean first) {
         var mc=Minecraft.getInstance();var camera=mc.gameRenderer.mainCamera();
         var current=camera.position();var q=camera.rotation();

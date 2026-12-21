@@ -19,12 +19,12 @@ final class Equipment {
     private int tab;
     private int row;
     private int dropdown=-1;
-    private static final String[] GROUPS={"常用焦段","大光圈定焦","电影 / 变形","特殊 / 旅行","Leica M","Sony PK6","Zeiss Contax","SIRUI 变宽","移轴 / 趣味","经典胶片头","★ 收藏"};
+    private static final String[] GROUPS={"常用焦段","大光圈定焦","电影 / 变形","特殊 / 旅行","Leica M","Sony PK6","Zeiss Contax","SIRUI 变宽","移轴 / 趣味","经典胶片头","120 中画幅","★ 收藏"};
     private static final Lens[][] SERIES={{FREE,WIDE,STANDARD,PRIME,TELE,SUPER},{AURORA,STREET,NOCTURNE,LUMEN,VELVET,SONNET},
             {CINE25,CINE35,CINE50,CINEZOOM,SCOPE50,SCOPE75},{TRAVEL,FISH,SWIRL,BUBBLE,MIRROR,MACRO},
             {LUX28,LUX35,NOX35,LUX50,NOX50,NOX75},{PK20,PK25,PK35,PK50,PK85,PK135},
             {CY21,CY28,CY35,CY50,CY85,CY100},{SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135},{SHIFT,PANCAKE,PIPE,PURPLE},
-            {OM28,FD35,TAK50,JUP9,NIK105,HEKTOR}};
+            {OM28,FD35,TAK50,JUP9,NIK105,HEKTOR},{MF45,MF65,MF80,MF110,MF150,MF90}};
     private static final int PER_PAGE=6;
     private int group,first;
     private Lens[] list=SERIES[0];
@@ -54,7 +54,7 @@ final class Equipment {
             case 0 -> Body.values().length;
             case 1 -> Math.min(PER_PAGE,list.length-first);
             case 2,5 -> media.length;
-            case 4 -> 5;
+            case 4 -> 6;
             default -> kit.body==Body.FILM?FILM_METERS.length:METERS.length;
         };
     }
@@ -106,6 +106,7 @@ final class Equipment {
             case GLFW_KEY_U -> {if(kit.digital()) choose(v,22);}
             case GLFW_KEY_Y -> {if(tab==2)choose(v,83);}
             case GLFW_KEY_F -> {if(tab==1){favorite(kit.lens);v.overlay.invalidate();}}
+            case GLFW_KEY_C -> {if(tab==1 && kit.body==Body.FILM){kit.imageCircle=!kit.imageCircle;v.overlay.invalidate();}}
             case GLFW_KEY_S -> {if(tab==1)choose(v,40+SERIES.length);}
             case GLFW_KEY_PAGE_UP,GLFW_KEY_PAGE_DOWN -> {
                 int d=key==GLFW_KEY_PAGE_UP?-1:1;
@@ -156,7 +157,8 @@ final class Equipment {
                             kit.fps=RATES[(i+1)%RATES.length];
                         }
                         case 3 -> kit.softness=(kit.softness+1)%3;
-                        case 4 -> { kit.defaultOutput(); kit.softness=1; }
+                        case 4 -> kit.recordAudio=!kit.recordAudio;
+                        case 5 -> { kit.defaultOutput(); kit.softness=1; }
                     }
                 }
             }
@@ -188,6 +190,7 @@ final class Equipment {
             label(g,"拖动旋转",28,124,12,DIM);
             if(kit.lens.max!=kit.lens.min)label(g,"滚轮变焦",312,124,12,DIM);
             label(g,kit.lens.name+"   "+view.focalLabel()+"mm  "+view.value(Viewfinder.Setting.APERTURE),23,283,15,WHITE);
+            if(kit.body==Body.FILM)label(g,kit.imageCircle?"C 实际像场":"C 全幅覆盖",284,283,13,GOLD);
             for(int i=0;i<GROUPS.length;i++) {
                 int x=18+i%2*178,y=288+i/2*28;
                 g.setColor(group==i?GOLD:hover==40+i?new Color(75,81,88):new Color(38,43,50));g.fillRoundRect(x+3,y,172,25,6,6);
@@ -215,6 +218,7 @@ final class Equipment {
                 var b=Body.values()[i]; title=b.label;sub=b.specs;
             } else if(tab==1) {
                 var l=list[first+i];title=l.name+"   "+l.label();sub=l.description+(l.blades==0?"":"    /    "+l.blades+" 叶");
+                if(kit.body==Body.FILM && kit.imageCircle && l.circle()>0 && l.circle()<Math.hypot(kit.gate.width,kit.gate.height))sub="像场 Ø"+(int)l.circle()+" mm   ·   当前画幅有暗角";
             } else if(tab==5) {
                 var s=media[i];title=s.name;sub="ISO "+s.iso+"    "+kit.left(s)+" / "+kit.capacity()+" EXP    "+(s.chroma==0?"黑白":s.contrast>1.3?"高反差":s.contrast<1?"柔和":"标准");
             } else if(tab==4) {
@@ -223,6 +227,7 @@ final class Equipment {
                     case 1 -> "录像    "+(kit.stock()!=null?"仅数码机身":kit.log?"S-Log3 · MOV":"标准 · MP4");
                     case 2 -> "帧率    "+kit.fps+" fps";
                     case 3 -> "焦外质感    "+kit.softnessName();
+                    case 4 -> "游戏声音    "+(kit.recordAudio?"开":"关");
                     default -> "恢复输出默认值";
                 };
                 sub=switch(i) {
@@ -230,6 +235,7 @@ final class Equipment {
                     case 1 -> kit.log?"ProRes 422 HQ · S-Gamut3.Cine":"H.264 · 保留机内风格";
                     case 2 -> "24 / 25 / 30 / 50 / 60";
                     case 3 -> "自然 / 柔化 / 奶油";
+                    case 4 -> "普通录像 · 48 kHz 立体声";
                     default -> "PNG · MP4 · 30 fps · 柔化";
                 };
             } else if(kit.body==Body.FILM){title=FILM_METERS[i];sub=i<3?DETAIL[i]:i==3?"优先保护画面亮部":"中心和四角分区平衡";}

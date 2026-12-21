@@ -14,6 +14,19 @@ final class Exposure {
     float zebraLevel() {return ZEBRA[zebra]/100f;}
     boolean autoIso, locked;
     int signal;
+    static final String[] MONITORS={"标准","伪色曝光","RAW 溢出","暗部警告"};
+    static final String[] GUIDES={"三分线","黄金分割","对角线","中心十字","安全框 90%"};
+    static final String[] SENSORS={"全画幅 36 mm","APS-C 23.5 mm","M4/3 17.3 mm"};
+    static final float[] WIDTHS={36,23.5f,17.3f};
+    int monitor,guide,sensor,tint,customK=5600;
+    boolean rgb;
+    void store(CameraMemory m){
+        m.put("monitor",monitor);m.put("guide",guide);m.put("sensor",sensor);m.put("tint",tint);m.put("customK",customK);m.put("rgb",rgb);
+    }
+    void restore(CameraMemory m){
+        monitor=m.get("monitor",0,0,MONITORS.length-1);guide=m.get("guide",0,0,GUIDES.length-1);
+        sensor=m.get("sensor",0,0,WIDTHS.length-1);tint=m.get("tint",0,-15,15);customK=m.get("customK",5600,2000,12000);rgb=m.flag("rgb");
+    }
     float lockedMeter;
     boolean fixedTime() { return mode==Mode.M || mode==Mode.S; }
     boolean fixedIris() { return mode==Mode.M || mode==Mode.A; }

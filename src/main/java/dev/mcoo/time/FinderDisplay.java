@@ -107,6 +107,8 @@ final class FinderDisplay {
                 Math.round(af.frameW*w),Math.round(af.frameH*h),af.holdingPoint(),
                 Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture(),v.iso(),v.ae.mode,v.ae.locked,v.ae.zebra,v.timing.aspect);
         if(v.kit.body==CameraKit.Body.INSTANT)hash=31*hash+InstantPrint.frame(now);
+        if(v.kit.digital())hash=Objects.hash(hash,v.ae.monitor,v.ae.guide,v.ae.rgb,v.ae.sensor,v.white,v.ae.tint,v.pass.rawGuide);
+        if(v.kit.action())hash=Objects.hash(hash,v.actionRig.horizon,v.actionRig.mount,v.actionRig.field,v.timing.stabilization);
         if(v.kit.body==CameraKit.Body.FILM)hash=Objects.hash(hash,v.kit.needsWind(),v.mechanism.winding(now)?now/25_000_000L:0,v.parallax());
         if (dirty || hash != state) {
             g = surface.createGraphics();
@@ -128,6 +130,7 @@ final class FinderDisplay {
                 frame(v,now);
                 if (v.display < 2) instruments(v,rec,hover);
                 if (v.display == 1 && !v.menu) metering(v);
+                if(v.kit.digital() && !v.menu && !v.help && v.ae.monitor!=0)monitor(v);
             }
             if (rec != null) {
                 int x = w/2;
@@ -182,12 +185,37 @@ final class FinderDisplay {
         if (color != BLACK) { g.setColor(new Color(0,0,0,190)); g.drawString(s,left+1,baseline+1); }
         g.setColor(color); g.drawString(s,left,baseline);
     }
+    private void monitor(Viewfinder v){
+        if(v.ae.monitor==1){
+            int[] palette={0x5c0aac,0x1242f0,0x1fc751,0xff82ab,0xffd605,0xfa0f08};
+            String[] labels={"0–5","5–15","42–49","61–70","90–97","97+"};
+            int x=w/2-157;box(x-6,101,324,35,PANEL);
+            for(int i=0;i<palette.length;i++){
+                g.setColor(new Color(palette[i]));g.fillRect(x+i*52,106,50,7);
+                text(labels[i],x+i*52+25,124,12,WHITE);
+            }
+        }else {
+            String label=v.ae.monitor==3?"阴影 < 7.5%":!v.pass.rawGuide?"RAW 监看暂停":"RAW 溢出 · 品红";
+            box(w/2-95,104,190,27,PANEL);text(label,w/2,118,14,WHITE);
+        }
+    }
     private void frame(Viewfinder v,long now) {
         if (v.grid) {
             g.setColor(new Color(255,255,255,83));
             g.setStroke(new BasicStroke(1));
-            for (int i=1;i<=2;i++) {
-                g.drawLine(w*i/3,0,w*i/3,h); g.drawLine(0,h*i/3,w,h*i/3);
+            int fw=(int)Math.min(w,h*v.cropRatio()),fh=(int)Math.min(h,w/v.cropRatio());
+            int l=(w-fw)/2,t=(h-fh)/2;
+            switch(v.ae.guide){
+                case 2 -> {g.drawLine(l,t,l+fw,t+fh);g.drawLine(l,t+fh,l+fw,t);}
+                case 3 -> {g.drawLine(w/2,t,w/2,t+fh);g.drawLine(l,h/2,l+fw,h/2);}
+                case 4 -> g.drawRect(l+fw/20,t+fh/20,fw-fw/10,fh-fh/10);
+                default -> {
+                    double fraction=v.ae.guide==1?.381966:1./3;
+                    for(double f:new double[]{fraction,1-fraction}){
+                        int px=l+(int)(f*fw),py=t+(int)(f*fh);
+                        g.drawLine(px,t,px,t+fh);g.drawLine(l,py,l+fw,py);
+                    }
+                }
             }
         }
         Focus af=v.af;
@@ -314,6 +342,8 @@ final class FinderDisplay {
         if(v.kit.action() && !v.menu){
             g.fillRect(0,0,w,88);
             text("ACTION   /   "+v.dial.title,112,31,17,AMBER);
+            var rig=v.actionRig;
+            text(ActionRig.FIELD[rig.field]+"   ·   "+ActionRig.STEADY[v.timing.stabilization]+"   ·   "+(rig.horizon?"水平锁定":"自由")+"   ·   "+ActionRig.MOUNTS[rig.mount],172,60,14,WHITE);
             text(v.focalLabel()+" mm    "+v.value(APERTURE)+"    "+v.value(SHUTTER)+"    ISO "+v.iso(),w/2,h-32,18,WHITE);
             text("Tab 控制中心    X PRO    B 机身",w-150,31,15,WHITE);return;
         }
@@ -375,11 +405,20 @@ final class FinderDisplay {
         g.setStroke(new BasicStroke(1));
         g.setColor(new Color(255,255,255,68));
         for (int i=0;i<5;i++) g.drawLine(x+6+i*48,y+6,x+6+i*48,y+71);
-        int[] bins = v.histogram.bins;
-        double peak = Math.sqrt(Math.max(1,Arrays.stream(bins).max().orElse(1)));
-        for (int i=0;i<64;i++) {
-            int bar=(int)(Math.sqrt(bins[i])*64/peak);
-            g.setColor(i==63?RED:WHITE); g.fillRect(x+6+3*i,y+71-bar,3,bar);
+        if(v.ae.rgb && v.kit.digital()){
+            Color[] colors={RED,GREEN,new Color(96,168,255)};
+            for(int c=0;c<3;c++){
+                int[] bins=v.histogram.rgb[c];double peak=Math.sqrt(Math.max(1,Arrays.stream(bins).max().orElse(1)));
+                g.setColor(colors[c]);
+                for(int i=0;i<64;i++){int bar=(int)(Math.sqrt(bins[i])*21/peak);g.fillRect(x+6+3*i,y+24+c*24-bar,3,bar);}
+            }
+        }else {
+            int[] bins = v.histogram.bins;
+            double peak = Math.sqrt(Math.max(1,Arrays.stream(bins).max().orElse(1)));
+            for (int i=0;i<64;i++) {
+                int bar=(int)(Math.sqrt(bins[i])*64/peak);
+                g.setColor(i==63?RED:WHITE); g.fillRect(x+6+3*i,y+71-bar,3,bar);
+            }
         }
         g.setColor(WHITE);g.drawLine(w/2-143,h/2,w/2-65,h/2);g.drawLine(w/2+65,h/2,w/2+143,h/2);
         var old=g.getTransform();
@@ -448,7 +487,8 @@ final class FinderDisplay {
             text("运动相机    /    ACTION",x,y-90,20,WHITE);
             text("鼠标转向   WASD 移动   空格跳跃   滚轮变焦",x,y-35,17,WHITE);
             text("左键或 Enter 拍摄   右键中央对焦   V 录像",x,y+10,17,WHITE);
-            text("Tab 控制中心    X PRO    B 机身    Esc 退出",x,y+55,17,WHITE);
+            text("G 视角    K 防抖    H 地平线    P 载具机位",x,y+55,17,WHITE);
+            text("Tab 控制中心    X PRO    B 机身    Esc 退出",x,y+97,17,WHITE);
             text("按任意键返回",x,y+156,15,DIM);return;
         }
         if(!v.kit.digital()) {

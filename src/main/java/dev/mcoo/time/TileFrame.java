@@ -14,6 +14,7 @@ final class TileFrame {
     private long fence;
     private int[] printTile;
     private float[] rawTile;
+    private static final int FEATHER=24;
     TileFrame(int windowW,int windowH) {
         double factor=1920./Math.max(1,Math.max(windowW,windowH));
         tw=Math.max(2,2*(int)Math.round(windowW*factor/2));
@@ -82,10 +83,33 @@ final class TileFrame {
             glBindBuffer(GL_PIXEL_PACK_BUFFER,previous);
             glDeleteSync(fence);fence=0;
         }
-        for(int row=0;row<th;row++) {
+        int x=destination%width,y=destination/width;
+        int feather=Math.min(FEATHER,Math.min(tw,th)/2);
+        int right=tw+(x+tw<width?feather:0),bottom=th+(y+th<height?feather:0);
+        for(int row=y==0?0:-feather;row<bottom;row++) {
             int src=(row+PAD)*renderW()+PAD,dst=row*width+destination;
-            if(print!=null)System.arraycopy(printTile,src,print,dst,tw);
-            if(raw!=null)System.arraycopy(rawTile,3*src,raw,3*dst,3*tw);
+            for(int col=x==0?0:-feather;col<right;col++){
+                float wx=x==0?1:Math.clamp(.5f+(col+.5f)/(2*feather),0,1);
+                float wy=y==0?1:Math.clamp(.5f+(row+.5f)/(2*feather),0,1);
+                // Row-major processing: where four guards meet, prior rows already
+                // contribute (1-wy); the right neighbour has not been submitted yet.
+                float weight=wx*wy;
+                if(x+tw<width && col>=tw-feather){
+                    float left=.5f-(col-tw+.5f)/(2*feather);
+                    weight=left*wy/(1-wy+left*wy);
+                }
+                int to=dst+col,from=src+col;
+                if(print!=null){
+                    int old=print[to],pixel=printTile[from];
+                    if(weight<1){
+                        int mixed=0xff000000;
+                        for(int c=0;c<24;c+=8)mixed|=Math.round((old>>c&255)*(1-weight)+(pixel>>c&255)*weight)<<c;
+                        pixel=mixed;
+                    }
+                    print[to]=pixel;
+                }
+                if(raw!=null)for(int c=0;c<3;c++)raw[3*to+c]=raw[3*to+c]*(1-weight)+rawTile[3*from+c]*weight;
+            }
         }
     }
     void close() {
