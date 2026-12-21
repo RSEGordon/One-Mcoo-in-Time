@@ -98,7 +98,8 @@ def main():
         for _,path in IMAGE.findall(md):common[path]=(DOC/path).read_bytes()
     jars={}
     for kind,base in [('摄影客户端','one-mcoo-in-time'),('可选服务端','one-mcoo-map-server')]:
-        path=ROOT/'build/libs'/(base+'-'+VERSION+'.jar');data=path.read_bytes()
+        artifactVersion=VERSION if base=='one-mcoo-in-time' else '0.1.1+mc26.2'
+        path=ROOT/'build/libs'/(base+'-'+artifactVersion+'.jar');data=path.read_bytes()
         assert sha256(data).hexdigest() in common['验收报告.md']
         jars['附件/'+kind+'/'+path.name]=data
     for blog,slug,name in [(True,'blog','博客文章'),(False,'forum','论坛项目帖')]:

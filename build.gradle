@@ -34,8 +34,10 @@ tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
 def mapServer = tasks.register('mapServerJar', Jar) {
     archiveBaseName = 'one-mcoo-map-server'
+    archiveVersion = '0.1.1+mc26.2'
     from(sourceSets.main.output) { include 'dev/mcoo/time/maps/**' }
-    from('src/mapServer') { expand(version: project.version) }
+    // The map protocol and server implementation did not change in 0.1.2.
+    from('src/mapServer') { expand(version: '0.1.1+mc26.2') }
 }
 tasks.named('assemble') { dependsOn mapServer }
 
