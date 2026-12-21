@@ -1,0 +1,88 @@
+package dev.mcoo.time;
+
+import java.util.Arrays;
+import java.util.Properties;
+import java.nio.file.Files;
+import dev.mcoo.time.render.ShaderSource;
+
+/** Numerical and persistence contracts from 0.1.9, run by Gradle test and check. */
+public final class CameraRegression {
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+    }
+
+    private static void exposure() {
+        var meter = new Exposure();
+        float[] stops = {0, 2, 2.8f, 4, 5.6f, 8, 16};
+        double[] speeds = {0, 1, 15, 30, 60, 125, 250, 500, 1000};
+        check(meter.solve(stops,speeds,1,3,1,50,100,0).speed()==6,"reference f/4 ISO100");
+        check(meter.solve(stops,speeds,1,3,1,50,100,1).speed()==5,"+1 EV doubles exposure");
+        meter.mode=Exposure.Mode.M;
+        check(meter.solve(stops,speeds,1,4,5,50,320,-4).equals(new Exposure.Reading(4,5,320)),"manual exposure drift");
+        meter.autoIso=true;meter.maxIso=Exposure.BASE+3;
+        check(meter.solve(stops,speeds,1,6,8,50,320,3).iso()==200,"auto ISO ceiling");
+    }
+
+    private static void memory() {
+        var p=new Properties();
+        p.setProperty("memory.PHOTO.customK","3200");
+        p.setProperty("memory.PHOTO.tint","-99");
+        p.setProperty("memory.PHOTO.sensor","obsolete");
+        var photo=new CameraMemory(p,"PHOTO");
+        var movie=new CameraMemory(p,"MOVIE");
+        var ae=new Exposure();ae.restore(photo);
+        check(ae.customK==3200 && ae.tint==-15 && ae.sensor==0,"field-level config recovery");
+        ae.customK=6500;ae.store(movie);ae.restore(photo);
+        check(ae.customK==3200 && movie.get("customK",0,2000,12000)==6500,"independent banks");
+    }
+
+    private static void crop() {
+        var frame=StillFrame.of(6,4,1,1);
+        int[] pixels=java.util.stream.IntStream.range(0,24).toArray();
+        check(Arrays.equals(frame.resolve(pixels),new int[]{1,2,3,4,7,8,9,10,13,14,15,16,19,20,21,22}),"center crop");
+        var reduced=StillFrame.of(2,2,0,2);
+        check(Arrays.equals(reduced.resolve(new float[]{8,0,0,0,4,0,0,0,2,0,0,0}),new float[]{2,1,.5f}),"HDR linear downsample");
+        int gray=reduced.resolve(new int[]{0,0xffffff,0,0xffffff})[0]&255;
+        check(gray==186,"sRGB must be linearized before averaging");
+    }
+
+    private static void gallery() throws Exception {
+        var root=Files.createTempDirectory("camera-catalog");
+        try {
+            var current=Files.createDirectory(root.resolve("Photos"));
+            var previous=Files.createDirectory(root.resolve("legacy"));
+            var a=current.resolve("same_DIGITAL");
+            var b=previous.resolve("same_DIGITAL");
+            var library=new Library(current);
+            library.load(current);library.load(previous);
+            library.mark(a,5,true);library.annotate(b,"previous");
+            var reopened=new Library(current);
+            reopened.load(previous);reopened.load(current);
+            check(reopened.favorite(a) && reopened.rating(a)==5 && reopened.note(a).isEmpty(),"current catalog");
+            check(!reopened.favorite(b) && reopened.note(b).equals("previous"),"legacy catalog");
+            check(!reopened.sequence(b) && reopened.sequence(previous.resolve("BURST_DIGITAL/000001")),"sequence owner");
+        } finally {
+            try(var paths=Files.walk(root)){
+                for(var path:paths.sorted(java.util.Comparator.reverseOrder()).toList())Files.delete(path);
+            }
+        }
+    }
+
+    private static void assets(){
+        for(var gate:Gate.values())check(gate.frames*gate.pitch()==gate.length(),"film pitch "+gate);
+        check(Gate.FULL.length()==252 && Gate.M66.length()==720,"legacy roll units");
+        check(LensSpec.TRAVEL.maximum(28)==4 && LensSpec.TRAVEL.maximum(220)==8,"zoom aperture limits");
+        check(Stock.VELVIA.iso==50 && Stock.COLOR.capacity==8,"film and paper metadata");
+        for(var shader:ShaderSource.values()){
+            String text=shader.text();
+            check(text.startsWith("#version 330 core") && text.contains("void main(") && !text.contains("#include"),shader.name());
+        }
+        check(SettingId.PHOTO.get(5)==SettingId.WB && SettingId.PHOTO.get(10)==SettingId.FOCUS,"legacy Fn map");
+        check(SettingId.PHOTO.get(18)==SettingId.ASPECT && !SettingId.VIDEO.contains(SettingId.ASPECT),"video Fn bank");
+    }
+
+    public static void main(String[] args) throws Exception {
+        exposure(); memory(); crop(); gallery(); assets();
+        System.out.println("Camera regression passed");
+    }
+}
