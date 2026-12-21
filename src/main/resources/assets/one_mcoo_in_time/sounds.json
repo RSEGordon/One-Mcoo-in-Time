@@ -1,4 +1,5 @@
 {
+  "focus": {"sounds":["one_mcoo_in_time:focus"]},
   "mirror": {"sounds":["one_mcoo_in_time:mirror"]},
   "slr_open": {"sounds":["one_mcoo_in_time:slr_open"]},
   "slr_close": {"sounds":["one_mcoo_in_time:slr_close"]},

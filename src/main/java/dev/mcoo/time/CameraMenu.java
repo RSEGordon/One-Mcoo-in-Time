@@ -164,9 +164,10 @@ final class CameraMenu {
                     group("监看与色彩",monitor.children().subList(0,4).toArray(Item[]::new)),
                     group("色温与片幅",monitor.children().subList(4,8).toArray(Item[]::new)));
             var af=v.af;
+            Item beep=toggle("合焦提示音",k.focusSound,i->k.focusSound=i!=0);
             var focusGroups=List.of(group("AF/MF",choice("对焦模式",af.mode.ordinal(),0,Focus.Mode.values().length-1,
                     i->Focus.Mode.values()[i].label,i->af.select(Focus.Mode.values()[i])),
-                    choice("AF跟踪灵敏度",af.sensitivity,0,4,i->Integer.toString(i+1),i->af.sensitivity=i)),
+                    choice("AF跟踪灵敏度",af.sensitivity,0,4,i->Integer.toString(i+1),i->af.sensitivity=i),beep),
                     group("对焦区域",choice("对焦区域",af.area.ordinal(),0,Focus.Area.values().length-1,
                             i->Focus.Area.values()[i].label,i->af.cycleArea(i-af.area.ordinal()))),
                     group("被摄体识别",choice("识别目标",af.target.ordinal(),0,Focus.Target.values().length-1,
@@ -195,7 +196,7 @@ final class CameraMenu {
                         action("滤镜与 ND","F10",()->{close();v.filters.show(v);}),monitor.children.get(4),monitor.children.get(5));
                 groups=List.of(still?frame.named("静帧与画幅"):group("视频录制",movie,rate(k),withMode(speed,true),withMode(lapse,false)),
                         still?group("定时与慢门",delay,interval,slow,bulb,withMode(lapse,false),withMode(speed,true)):group("延时与慢动作",withMode(lapse,false),withMode(speed,true)),
-                        color,group("对焦与监看",first(focusGroups,0),first(focusGroups,1),first(focusGroups,2),focusGroups.get(3),monitor,auto));
+                        color,group("对焦与监看",first(focusGroups,0),first(focusGroups,1),first(focusGroups,2),beep,focusGroups.get(3),monitor,auto));
                 return;
             }
             Item user=alternate()?group("回放与记忆",playback,memory(1,false),memory(2,false),memory(3,false),
@@ -234,20 +235,20 @@ final class CameraMenu {
                     }));
             groups=switch(k.layout) {
                 case DJI -> List.of(
-                        group("控制中心",dial,actionRig,playback,bag,grid,peak,scale,monitor,layout,grade,auto,frame),
+                        group("控制中心",dial,actionRig,playback,bag,grid,peak,scale,monitor,layout,grade,auto,frame,beep),
                         group("拍摄参数",dial,still?photo:movie,still?delay.named("快门释放"):fps,interval,lapse,speed,bulb,slow,buttons),
                         group("PRO",exposure,shutter,aperture,iso,ev,wb,look,focus,area,target,meter,assist));
                 case NIKON -> List.of(
                         group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式"),frame),
                         group("视频录制菜单",movie.named("视频文件类型"),fps,wb,look.named("设定优化校准"),speed,focus,area),
-                        group("自定义设定",group("a  自动对焦",focus,area,target,focusGroups.get(0).children.get(1)),group("b  测光 / 曝光",meter,ev,exposure,auto),
+                        group("自定义设定",group("a  自动对焦",focus,area,target,focusGroups.get(0).children.get(1),beep),group("b  测光 / 曝光",meter,ev,exposure,auto),
                                 group("d  拍摄 / 显示",grid,peak,bulb,slow,monitor,steady)),system.named("设定菜单"),
                         group("i",look.named("优化校准"),wb,still?photo.named("图像品质"):movie.named("视频格式"),still?delay.named("释放模式"):fps,meter,grid,
                                 focus,area,target,iso,ev,dial));
                 case ARRI -> List.of(
                         group("HOME",fps.named("FPS"),shutter.named("SHUTTER"),iso.named("EI"),slow.children.get(1).named("ND"),look.named("LOOK"),wb.named("WB")),
                         group("Recording",dial,movie,fps,photo,interval,lapse,speed,steady),
-                        group("Monitoring",look,grid,peak,assist,focus,area,target,monitor),
+                        group("Monitoring",look,grid,peak,assist,focus,area,target,monitor,beep),
                         group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",scale,layout,bulb,delay,bag,user,group("按键与镜头",buttons,lens,optics),frame));
                 default -> throw new IllegalStateException();
             };

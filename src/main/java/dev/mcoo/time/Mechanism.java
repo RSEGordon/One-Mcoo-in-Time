@@ -10,9 +10,12 @@ final class Mechanism {
     private long mirrorUntil,windUntil;
     private boolean delayedReturn;
     private static void sound(String cue){
-        if(!CameraKit.INSTANCE.sounds)return;
+        if(CameraKit.INSTANCE.sounds)play(cue,.7f);
+    }
+    static void focus(){if(CameraKit.INSTANCE.focusSound)play("focus",.45f);}
+    private static void play(String cue,float volume){
         var id=Identifier.fromNamespaceAndPath("one_mcoo_in_time",cue);
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(id),1,.7f));
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(id),1,volume));
     }
     static void eject(){Minecraft.getInstance().execute(()->sound("eject"));}
     void release(CameraKit kit,double shutter){

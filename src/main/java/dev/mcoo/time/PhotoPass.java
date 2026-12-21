@@ -16,6 +16,7 @@ final class PhotoPass {
     boolean focusPending;
     private int probe, focusTexture, magnifier;
     private int flashProgram,flashLens,flashScene,flashLayer;
+    private int mistProgram,mistTemp,mistNear,mistWide;
     boolean flashed;
     static final String VERTEX = """
             #version 330 core
@@ -23,6 +24,33 @@ final class PhotoPass {
             void main() {
                 uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
                 gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+            }
+            """;
+    // Two separable Gaussian lobes. Accumulate in linear light before exposure;
+    // fetch the full kernel, including its tails, rather than interpolating nine distant taps.
+    private static final String MIST = """
+            #version 330 core
+            uniform sampler2D source;
+            uniform int level;
+            uniform ivec2 axis;
+            uniform float sigma;
+            uniform bool decodeInput;
+            out vec4 result;
+            vec3 readLight(ivec2 p) {
+                vec3 c=texelFetch(source,p,level).rgb;
+                return decodeInput?pow(max(c,vec3(0)),vec3(2.2)):c;
+            }
+            void main(){
+                ivec2 p=ivec2(gl_FragCoord.xy),last=textureSize(source,level)-1;
+                vec3 sum=readLight(p);
+                float total=1.,w=1.,ratio=exp(-.5/(sigma*sigma)),decay=ratio*ratio;
+                int radius=int(ceil(3.75*sigma));
+                for(int i=1;i<=radius;i++){
+                    w*=ratio;ratio*=decay;
+                    sum+=w*(readLight(max(p-i*axis,ivec2(0)))+readLight(min(p+i*axis,last)));
+                    total+=2.*w;
+                }
+                result=vec4(sum/total,1.);
             }
             """;
     private static final String MERGE = """
@@ -435,17 +463,7 @@ final class PhotoPass {
             uniform bool scatterOn;
             vec3 decode(vec3 c) { return sensorPath ? c : pow(max(c,vec3(0)),vec3(2.2)); }
             vec3 sampleColor(vec2 p) { return decode(texture(scene,p).rgb); }
-            // Sample a finer mip around the optical centre. A single coarse texel
-            // makes the halo square and shifts it as the lamp crosses a mip cell.
-            vec3 diffusionField(vec2 p,vec2 size,float lod) {
-                vec2 stepUV=.44*exp2(lod)/size;
-                vec3 sum=vec3(0.);
-                for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
-                    float w=(i==0?2.:1.)*(j==0?2.:1.);
-                    sum+=w*decode(textureLod(scene,p+vec2(i,j)*stepUV,max(0.,lod-1.25)).rgb);
-                }
-                return sum/16.;
-            }
+            uniform sampler2D mistNear,mistWide;
             // Integrate compact, bright sources as areas. Using the 4x4 peak sprites here
             // previously produced a comb of parallel lines on textured emissive blocks.
             vec3 cylinderFlare(vec2 p,vec2 size) {
@@ -604,11 +622,12 @@ final class PhotoPass {
                     color=mix(color,wide,veiling);
                 }
                 if (halo>0.0) {
-                    float lod=max(1.0,log2(size.y/110.0));
-                    vec3 closeGlow=diffusionField(p0,size,lod);
-                    vec3 wideGlow=diffusionField(p0,size,lod+2.0);
-                    vec3 soft=mix(closeGlow,wideGlow,.35);
-                    vec3 bright=max(soft-(sensorPath?.42:.22),vec3(0));
+                    vec3 closeGlow=textureLod(mistNear,p0,0.).rgb;
+                    vec3 wideGlow=textureLod(mistWide,p0,0.).rgb;
+                    vec3 soft=mix(closeGlow,wideGlow,diffuser==2?.52:.28);
+                    // A smooth knee avoids a contour where dim spill crosses the cutoff.
+                    float knee=sensorPath?.42:.22;
+                    vec3 bright=soft*soft/(max(soft,vec3(0.))+knee)*smoothstep(vec3(0.),vec3(knee*2.),soft);
                     if (diffuser==1) color=mix(color,soft,.055*diffusion)+bright*.19*diffusion;
                     if (diffuser==2) color=mix(color,soft,.19*diffusion)+(.009+.13*wideGlow)*diffusion;
                     color+=halo*bright*vec3(.75,.63,.49);
@@ -1110,6 +1129,43 @@ final class PhotoPass {
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,output,0);
         glBindTexture(GL_TEXTURE_2D,original);
     }
+    private int mistTexture(int w,int h){
+        int id=glGenTextures();glBindTexture(GL_TEXTURE_2D,id);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA16F,w,h,0,GL_RGBA,GL_FLOAT,0L);
+        return id;
+    }
+    private void blurMist(int source,int target,int level,boolean horizontal,float sigma,boolean decode){
+        glUniform1i(glGetUniformLocation(mistProgram,"source"),source);
+        glUniform1i(glGetUniformLocation(mistProgram,"level"),level);
+        glUniform2i(glGetUniformLocation(mistProgram,"axis"),horizontal?1:0,horizontal?0:1);
+        glUniform1f(glGetUniformLocation(mistProgram,"sigma"),sigma);
+        glUniform1i(glGetUniformLocation(mistProgram,"decodeInput"),decode?1:0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target,0);
+        glDrawArrays(GL_TRIANGLES,0,3);
+    }
+    private void diffuse(boolean linearInput,int output){
+        if(mistProgram==0)mistProgram=screenProgram(MIST);
+        int level=0;
+        while((height>>level)>540 && (width>>level)>1)level++;
+        int w=width>>level,h=height>>level;
+        glActiveTexture(GL_TEXTURE12);glBindSampler(12,0);
+        if(mistTemp==0){mistTemp=mistTexture(w,h);mistNear=mistTexture(w,h);mistWide=mistTexture(w,h);}
+        glBindTexture(GL_TEXTURE_2D,mistTemp);
+        glActiveTexture(GL_TEXTURE13);glBindSampler(13,0);glBindTexture(GL_TEXTURE_2D,mistNear);
+        glViewport(0,0,w,h);glUseProgram(mistProgram);
+        float narrow=Math.max(.8f,h/160f),broad=Math.max(1.5f,h/45f);
+        blurMist(0,mistTemp,level,true,narrow,!linearInput);
+        blurMist(12,mistNear,0,false,narrow,false);
+        blurMist(13,mistTemp,0,true,broad,false);
+        blurMist(12,mistWide,0,false,broad,false);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,output,0);
+        glViewport(0,0,width,height);
+        glActiveTexture(GL_TEXTURE12);glBindTexture(GL_TEXTURE_2D,mistWide);
+    }
     private void render(Viewfinder v, FrameInput targets, Exposure exposure,boolean aid) {
         boolean raw = exposure != null;
         boolean stacking=!aid && !opticalFinder && Capture.stacking();
@@ -1134,6 +1190,10 @@ final class PhotoPass {
         int srcA=glGetInteger(GL_BLEND_SRC_ALPHA), dstA=glGetInteger(GL_BLEND_DST_ALPHA);
         int eq=glGetInteger(GL_BLEND_EQUATION_RGB), eqA=glGetInteger(GL_BLEND_EQUATION_ALPHA);
         boolean scissor = glIsEnabled(GL_SCISSOR_TEST), cull = glIsEnabled(GL_CULL_FACE);
+        glActiveTexture(GL_TEXTURE13);
+        int tex13=glGetInteger(GL_TEXTURE_BINDING_2D),sampler13=glGetInteger(GL_SAMPLER_BINDING);
+        glActiveTexture(GL_TEXTURE12);
+        int tex12=glGetInteger(GL_TEXTURE_BINDING_2D),sampler12=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE11);
         int tex11=glGetInteger(GL_TEXTURE_BINDING_2D),sampler11=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE10);
@@ -1275,6 +1335,7 @@ final class PhotoPass {
                 }
             }
             Optics o = v.optics;
+            if(o.halo()>0)diffuse(linearInput,output);
             // Never fill gaps in Clair's layer: area and occluded lamps are deliberately dark.
             float stars = Capture.hasClair() ? 0f : v.diffraction();
             boolean lights = v.kit.lens.squeeze>1 || o.arc>0 || stars>0 || (o.bokeh>0 && v.aperture()>0);
@@ -1319,6 +1380,8 @@ final class PhotoPass {
             glUniform1i(uniform("diffuser"),o.diffuser);
             glUniform1f(uniform("diffusion"),o.diffusion());
             glUniform1f(uniform("halo"),o.halo());
+            glUniform1i(uniform("mistWide"),12);
+            glUniform1i(uniform("mistNear"),13);
             glUniform1i(uniform("scatterOn"),lights?1:0);
             glUniform1i(uniform("grade"),3);
             glUniform1f(uniform("vignette"),o.shade(v));
@@ -1377,6 +1440,8 @@ final class PhotoPass {
             if (z) glEnable(GL_DEPTH_TEST);
             if (scissor) glEnable(GL_SCISSOR_TEST);
             if (cull) glEnable(GL_CULL_FACE);
+            glActiveTexture(GL_TEXTURE13);glBindTexture(GL_TEXTURE_2D,tex13);glBindSampler(13,sampler13);
+            glActiveTexture(GL_TEXTURE12);glBindTexture(GL_TEXTURE_2D,tex12);glBindSampler(12,sampler12);
             glActiveTexture(GL_TEXTURE11);glBindTexture(GL_TEXTURE_2D,tex11);glBindSampler(11,sampler11);
             glActiveTexture(GL_TEXTURE10);glBindTexture(GL_TEXTURE_2D,tex10);glBindSampler(10,sampler10);
             glActiveTexture(GL_TEXTURE8);
@@ -1584,6 +1649,10 @@ final class PhotoPass {
     }
 
     private void releaseSensor() {
+        if(mistTemp!=0)glDeleteTextures(mistTemp);
+        if(mistNear!=0)glDeleteTextures(mistNear);
+        if(mistWide!=0)glDeleteTextures(mistWide);
+        mistTemp=mistNear=mistWide=0;
         if(flashScene!=0)glDeleteTextures(flashScene);
         if(flashLayer!=0)glDeleteTextures(flashLayer);
         flashScene=flashLayer=0;
@@ -1599,6 +1668,8 @@ final class PhotoPass {
     }
 
     void close() {
+        if(mistProgram!=0)glDeleteProgram(mistProgram);
+        mistProgram=0;
         if(flashProgram!=0)glDeleteProgram(flashProgram);
         if(flashLens!=0)glDeleteProgram(flashLens);
         flashProgram=flashLens=0;

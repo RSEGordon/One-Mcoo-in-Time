@@ -194,7 +194,7 @@ final class CameraKit {
     static final String[] FILM_METERS={"平均测光","中央重点","点测光","高光优先","五区测光"};
     boolean filmManual,filmAutoMeter=true;
     boolean imageCircle;
-    boolean manualWind=true,sounds=true,stampDate;
+    boolean manualWind=true,sounds=true,focusSound=true,stampDate;
     int border;
     String signature="";
     private boolean windRequired;
@@ -341,6 +341,7 @@ final class CameraKit {
             imageCircle=Boolean.parseBoolean(p.getProperty("imageCircle","false"));
             manualWind=Boolean.parseBoolean(p.getProperty("manualWind","true"));
             sounds=Boolean.parseBoolean(p.getProperty("sounds","true"));
+            focusSound=Boolean.parseBoolean(p.getProperty("focusSound","true"));
             stampDate=Boolean.parseBoolean(p.getProperty("stampDate","false"));
             signature=p.getProperty("signature","");border=Math.clamp(Integer.parseInt(p.getProperty("border","0")),0,4);
             screen=Math.clamp(Integer.parseInt(p.getProperty("filmScreen","0")),0,3);
@@ -410,6 +411,7 @@ final class CameraKit {
         p.setProperty("loadedFilm",loadedFilm==null?"":loadedFilm.name());
         p.setProperty("manualWind",Boolean.toString(manualWind));p.setProperty("windRequired",Boolean.toString(windRequired));
         p.setProperty("sounds",Boolean.toString(sounds));p.setProperty("signature",signature);
+        p.setProperty("focusSound",Boolean.toString(focusSound));
         p.setProperty("stampDate",Boolean.toString(stampDate));p.setProperty("border",Integer.toString(border));
         for(Stock s:Stock.values()){
             if(s.medium==Medium.PAPER)p.setProperty(s.name(),Integer.toString(used[0][s.ordinal()]));

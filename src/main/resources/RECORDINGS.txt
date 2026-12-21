@@ -9,6 +9,8 @@ slr_open / slr_close: https://freesound.org/people/keverlyhills/sounds/585476/ 6
 wind: https://freesound.org/people/keverlyhills/sounds/585475/ 4.395–4.940 s
 Contax 1935 rangefinder — animationIsaac
 curtain: https://freesound.org/people/animationIsaac/sounds/234118/ 6.370–6.697 s
+Canon EOS 550D — akonze, DSLR Camera Click
+focus: https://freesound.org/people/akonze/sounds/157812/ 0.240–0.440 s (original double beep only)
 Canon T50 — Fission9
 motor: https://freesound.org/people/Fission9/sounds/693867/ 0.241–0.795 s
 Polaroid 650 Land Camera — larspriebe

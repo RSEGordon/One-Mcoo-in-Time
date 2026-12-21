@@ -66,6 +66,14 @@ final class Focus {
     int zoom, motor=1;
     private float goal;
     private boolean acquire=true, touched, picking, fine;
+    private boolean confirmPending;
+    // One confirmation per explicit request, never on automatic AF-C reacquisition.
+    boolean consumeConfirmation(){
+        if(!confirmPending)return false;
+        if(state==State.SEEK || state==State.MOVING)return false;
+        confirmPending=false;
+        return state==State.LOCK;
+    }
     private long lastUpdate, nextProbe, nextSearch, lostSince;
     private Entity subject;
     float expected, tolerance;
@@ -86,6 +94,7 @@ final class Focus {
         subject=null; kind=""; frameW=frameH=expected=tolerance=0; lostSince=0;
     }
     private void acquire() {
+        confirmPending=false;
         acquire=true; fine=false; nextProbe=nextSearch=0; state=State.SEEK;
     }
     void select(Mode next) {
@@ -108,13 +117,14 @@ final class Focus {
         if(area==Area.CENTER && mode!=Mode.MANUAL) u=v=.5f;
         anchorX=x=u; anchorY=y=v; touched=true; picking=true; forget();
         // MF moves the inspection point without changing the focusing ring.
-        if(mode!=Mode.MANUAL) acquire();
+        if(mode!=Mode.MANUAL){acquire();confirmPending=true;}
     }
     void refocus() {
         if(mode==Mode.MANUAL) mode=Mode.DMF;
         touch(x,y);
     }
     void manualDistance(float distance) {
+        confirmPending=false;
         forget();
         fine=mode==Mode.DMF;
         if(!fine) mode=Mode.MANUAL;
@@ -193,6 +203,7 @@ final class Focus {
         return best;
     }
     private void lost(long now) {
+        confirmPending=false;
         state=State.LOST;
         if(lostSince==0) lostSince=now;
         if(now-lostSince>(5L-sensitivity)*180_000_000L) {
@@ -236,12 +247,13 @@ final class Focus {
         return false;
     }
     void measured(float z) {
-        if(!Float.isFinite(z) || z<=0) { state=State.LOST; return; }
+        if(!Float.isFinite(z) || z<=0) { confirmPending=false;state=State.LOST; return; }
         if(subject!=null) {
             if(z<expected-tolerance) { lost(System.nanoTime()); return; }
             z=Math.min(z,expected);
         }
         lostSince=0;
+        if(z<minimum)confirmPending=false;
         goal=Math.clamp(z,minimum,FAR);
         if(plane<=0 || motor==0) plane=goal;
         state=Math.abs(plane-goal)<Math.max(.005f,goal*.008f)?State.LOCK:State.MOVING;

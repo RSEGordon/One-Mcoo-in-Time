@@ -284,6 +284,10 @@ public final class Viewfinder extends Screen {
     void notify(String text) { notice = text; noticeUntil = System.nanoTime() + 1_600_000_000L;overlay.invalidate(); }
     @Override public void tick() {
         mechanism.tick();
+        if(!touching && af.consumeConfirmation() && kit.digital() && dial==CameraMenu.Dial.PHOTO
+                && Capture.recordingLabel()==null && Capture.drive()==null && !album.open && !equipment.open
+                && !settings.open && !menu && !help && !folders.open && !colorPanel.open && !filters.open && !flash.open)
+            Mechanism.focus();
         action.sync(actionLive());
         Capture.expire();
         String status = Capture.status;
