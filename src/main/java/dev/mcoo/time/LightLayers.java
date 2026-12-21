@@ -1,5 +1,7 @@
 package dev.mcoo.time;
 
+import static dev.mcoo.time.render.ShaderSource.*;
+import static dev.mcoo.time.render.GpuPrograms.*;
 import static org.lwjgl.opengl.GL33C.*;
 
 /** Owned GPU copies: accumulated HDR and a quarter-resolution nearest-visible-emitter depth map. */
@@ -10,62 +12,12 @@ final class LightLayers {
     boolean mipsReady;
     private boolean failed;
 
-    private static final String SUM="""
-            #version 330 core
-            uniform sampler2D base, sceneLight, bloomLight, starLight;
-            uniform float bloomGain;
-            out vec4 result;
-            void main() {
-                ivec2 p=ivec2(gl_FragCoord.xy);
-                vec3 rgb=texelFetch(base,p,0).rgb;
-                rgb+=texelFetch(sceneLight,p,0).rgb;
-                // Preserve the luminous core while suppressing the broad veil on dark pixels.
-                vec3 bloom=texelFetch(bloomLight,p,0).rgb;
-                float peak=max(rgb.r,max(rgb.g,rgb.b));
-                float core=smoothstep(.12,.62,peak)*smoothstep(.025,.25,max(bloom.r,max(bloom.g,bloom.b)));
-                rgb+=bloom*mix(bloomGain,1.0,core);
-                // Clair owns diffraction, including the decision to omit rays.
-                result=vec4(rgb+texelFetch(starLight,p,0).rgb,1.);
-            }
-            """;
-    private static final String SOURCES="""
-            #version 330 core
-            layout(location=0) in vec4 pointData;
-            uniform sampler2D visibility;
-            flat out float inverseZ;
-            void main() {
-                float visible=texelFetch(visibility,ivec2(gl_VertexID,0),0).r;
-                gl_Position=vec4(pointData.xy*2.0-1.0,0,1);
-                gl_PointSize=clamp(pointData.w*.5+1.0,1.5,16.0);
-                inverseZ=visible>.01 && pointData.z>0.0 ? 1.0/pointData.z : 0.0;
-            }
-            """;
-    private static final String DISTANCE="""
-            #version 330 core
-            flat in float inverseZ;
-            out float result;
-            void main() {
-                if(length(gl_PointCoord-.5)>.5 || inverseZ<=0.0) discard;
-                result=inverseZ;
-            }
-            """;
-
     float[] points(int count) {
         if(points.length<count*4) points=new float[count*4];
         return points;
     }
     void reset() { combined=depth=0; mipsReady=false; }
 
-    private static int program(String vertex,String fragment) {
-        int id=glCreateProgram();
-        try {
-            PhotoPass.attach(id,GL_VERTEX_SHADER,vertex);
-            PhotoPass.attach(id,GL_FRAGMENT_SHADER,fragment);
-            glLinkProgram(id);
-            if(glGetProgrami(id,GL_LINK_STATUS)==0) throw new IllegalStateException(glGetProgramInfoLog(id));
-            return id;
-        } catch (RuntimeException e) { glDeleteProgram(id); throw e; }
-    }
     private static int texture(int w,int h,int format) {
         int id=glGenTextures();
         glBindTexture(GL_TEXTURE_2D,id);
@@ -111,7 +63,7 @@ final class LightLayers {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
             glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST); glDisablei(GL_BLEND,0);
             if(base!=0) {
-                if(combine==0) combine=program(PhotoPass.VERTEX,SUM);
+                if(combine==0) combine=screenProgram(SUM);
                 if(image==0) image=texture(w,h,GL_RGBA32F);
                 target(image,w,h);
                 glUseProgram(combine);
@@ -125,7 +77,7 @@ final class LightLayers {
             }
             if(count>0) {
                 int mw=(w+3)/4,mh=(h+3)/4;
-                if(locate==0) locate=program(SOURCES,DISTANCE);
+                if(locate==0) locate=link(SOURCES,null,DISTANCE);
                 if(map==0) map=texture(mw,mh,GL_R32F);
                 target(map,mw,mh);
                 glClearBufferfv(GL_COLOR,0,new float[4]);

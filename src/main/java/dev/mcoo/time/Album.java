@@ -69,36 +69,11 @@ final class Album {
         page=new Page(null,"","正在读取照片…");
         reader.execute(()->{
             try {
-                Files.createDirectories(folder);
-                Map<Path,Long> shots=new HashMap<>();
-                Set<Path> rawFiles=new HashSet<>();
-                for(Path source:MediaFolders.sources(camera)){
-                if(!Files.isDirectory(source,LinkOption.NOFOLLOW_LINKS))continue;
-                catalog.load(source);
-                try(var paths=Files.walk(source,2)) {
-                    paths.filter(p->Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)).forEach(p->{
-                        String n=p.getFileName().toString();
-                        if(n.matches(".+\\.(png|jpg|dng|exr)")){
-                            var base=p.resolveSibling(n.substring(0,n.length()-4));
-                            shots.merge(base,p.toFile().lastModified(),Math::max);
-                            if(n.endsWith(".dng") || n.endsWith(".exr"))rawFiles.add(base);
-                        }
-                    });
-                }
-                }
-                var ordered=shots.keySet().stream().sorted(Comparator.<Path>comparingLong(shots::get).reversed()).toList();
-                var list=new ArrayList<Path>();var unknown=new ArrayList<Path>();
-                var expected=Library.Source.valueOf(camera.name());
-                for(var path:ordered){
-                    if(ticket!=revision)return;
-                    if(FilmRoll.published(path.getParent())!=(camera==CameraKit.Body.FILM))continue;
-                    var source=Library.source(path);
-                    if(source==expected)list.add(path);
-                    else if(source==Library.Source.LEGACY && camera==CameraKit.Body.DIGITAL)unknown.add(path);
-                }
+                var index=AlbumIndex.scan(folder,camera,catalog,()->ticket!=revision);
+                if(index==null)return;
                 net.minecraft.client.Minecraft.getInstance().execute(()->{
                     if(ticket!=revision)return;
-                    loading=false;all=list;legacy=unknown;raws=rawFiles;rolls=list.stream().map(Path::getParent).filter(FilmRoll::published).distinct().toList();
+                    loading=false;all=index.shots();legacy=index.legacy();raws=index.raws();rolls=index.rolls();
                     if(filmOnly){roll=rolls.isEmpty()?-1:0;page=new Page(null,"","");return;}
                     filter();
                 });

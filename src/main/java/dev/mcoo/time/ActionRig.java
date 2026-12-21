@@ -84,14 +84,14 @@ final class ActionRig {
             q.set(attitude);if(aircraft)q.mul(axis);else if(mount!=4)q.rotateY((float)Math.PI);
         }
         long now=System.nanoTime();float dt=(now-last)*1e-9f;
-        int level=view.timing.stabilization;
+        int level=view.session.timing.stabilization;
         if(level==0 || last==0 || dt>.25 || previous!=vehicle || wasAircraft!=aircraft || lastMount!=selected || Math.abs(filtered.dot(q))<.65f)filtered.set(q);
         else filtered.slerp(q,(float)-Math.expm1(-dt/(level==1?.065:.155)));
         last=now;previous=vehicle;lastMount=selected;wasAircraft=aircraft;q.set(filtered);
         var up=q.transformInverse(new Vector3f(0,1,0));
         float roll=(float)Math.atan2(up.x,up.y);
         if(horizon && up.x*up.x+up.y*up.y>.0004f){q.rotateZ(-roll);roll=0;}
-        view.bank=(float)Math.toDegrees(roll);
+        view.mount.bank=(float)Math.toDegrees(roll);
         return pos;
     }
 }

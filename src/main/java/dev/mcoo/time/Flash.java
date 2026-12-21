@@ -29,7 +29,7 @@ final class Flash {
         beam=memory.get("beam",1,0,3);gel=memory.option("gel",Gel.CLEAR);open=false;
     }
     private void save(){memory.put("on",enabled);memory.put("thirds",steps);memory.put("beam",beam);memory.put("gel",gel);}
-    boolean available(Viewfinder v){return !v.kit.action() && v.dial==CameraMenu.Dial.PHOTO && Capture.recordingLabel()==null;}
+    boolean available(Viewfinder v){return !v.kit.action() && v.session.dial==CameraMenu.Dial.PHOTO && Capture.recordingLabel()==null;}
     boolean fires(Viewfinder v){
         var job=Capture.drive();
         return enabled && available(v) && (job==null || job.mode==TimedDrive.Mode.LONG && job.frames==1 && job.stack==TimedDrive.Stack.OFF);
@@ -40,8 +40,8 @@ final class Flash {
     private double sync(Viewfinder v){return v.kit.body==CameraKit.Body.INSTANT?1:Math.min(1,250./Math.max(1,v.shutter()));}
     float strength(Viewfinder v){
         double t=v.aperture()*v.kit.lens.transmission;
-        double nd=v.timing.fixedNd();
-        if(v.timing.nd==TimedDrive.AUTO_ND){
+        double nd=v.session.timing.fixedNd();
+        if(v.session.timing.nd==TimedDrive.AUTO_ND){
             double base=4000*v.iso()/(100*t*t*(v.shutter()==0?1:v.shutter()));
             nd=Math.max(0,Math.log(base)/Math.log(2)-v.exposure());
         }

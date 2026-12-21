@@ -28,7 +28,7 @@ public final class CameraScreen extends Screen {
     }
 
     @Override protected void init() {
-        Capture.connectClair();
+        finder.capture.clair.connect(finder.capture);
         if (host != null && host.isMounted()) host.unmount();
         host = HiOreHost.mount(this, new SceneModel(SizeToken.MODAL_W_MD, SizeToken.TOOLTIP_MAX_WIDTH,
                 OreTokens.DARK, Space.SM, Space.XS, List.of(this::panel)));
@@ -38,13 +38,13 @@ public final class CameraScreen extends Screen {
         var root = new OreBox(ctx);
         root.style().width(300).height(180).direction(LayoutStyle.Direction.COLUMN).gap(3);
         root.addChild(label(ctx, "ONE MCOO IN TIME", TypeRole.TITLE));
-        root.addChild(label(ctx, Capture.profile(), TypeRole.CAPTION));
+        root.addChild(label(ctx, finder.capture.clair.profile(), TypeRole.CAPTION));
         root.addChild(button(ctx, "进入取景器  /  LIVE VIEW", ButtonVariant.PRIMARY,
                 () -> minecraft.setScreenAndShow(finder)));
-        root.addChild(button(ctx, "拍摄 PNG", ButtonVariant.SECONDARY, () -> Capture.request(Capture.Format.PNG)));
-        root.addChild(button(ctx, "Linear DNG + PNG", ButtonVariant.SECONDARY, () -> Capture.request(Capture.Format.DNG)));
-        root.addChild(button(ctx, "EXR + PNG", ButtonVariant.SECONDARY, () -> Capture.request(Capture.Format.EXR)));
-        root.addChild(button(ctx, "DNG + EXR + PNG", ButtonVariant.SECONDARY, () -> Capture.request(Capture.Format.BOTH)));
+        root.addChild(button(ctx, "拍摄 PNG", ButtonVariant.SECONDARY, () -> finder.capture.request(Capture.Format.PNG)));
+        root.addChild(button(ctx, "Linear DNG + PNG", ButtonVariant.SECONDARY, () -> finder.capture.request(Capture.Format.DNG)));
+        root.addChild(button(ctx, "EXR + PNG", ButtonVariant.SECONDARY, () -> finder.capture.request(Capture.Format.EXR)));
+        root.addChild(button(ctx, "DNG + EXR + PNG", ButtonVariant.SECONDARY, () -> finder.capture.request(Capture.Format.BOTH)));
         previous = Capture.status;
         status = label(ctx, previous, TypeRole.BODY);
         root.addChild(status);
@@ -67,7 +67,7 @@ public final class CameraScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
 
     @Override public void tick() {
-        Capture.expire();
+        finder.capture.expire();
         if (status != null && !Capture.status.equals(previous)) {
             previous = Capture.status;
             status.setText(new LiteralText(previous));
@@ -78,7 +78,7 @@ public final class CameraScreen extends Screen {
         finder.layers.close();
         finder.histogram.close();
         finder.pass.close();
-        Capture.closeCamera();
+        finder.capture.close();
         super.removed();
     }
 }

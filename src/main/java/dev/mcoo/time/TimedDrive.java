@@ -64,8 +64,8 @@ final class TimedDrive {
         volatile boolean writeFailed;
 
         Run(Viewfinder v,boolean lapse,long now) {
-            var settings=v.timing;
-            minimum=v.af.minimum;
+            var settings=v.session.timing;
+            minimum=v.session.af.minimum;
             var kit=v.kit;
             stack=kit.digital() && !lapse && !settings.intervalPhotos && settings.burst==0?settings.stack:Stack.OFF;
             step=settings.step;planes=settings.planes;span=settings.span;
@@ -86,7 +86,7 @@ final class TimedDrive {
             trails=settings.trails && duration!=0 && v.shutter()<=4;
             continuous=tiles==null && stack==Stack.OFF && (mode==Mode.BURST || settings.continuous);
             autoMeter=mode==Mode.BURST || settings.ae!=0 && !single && mode!=Mode.LONG;
-            lockedPlane=v.af.plane; lockedEv=v.exposure();
+            lockedPlane=v.session.af.plane; lockedEv=v.exposure();
             output=mode==Mode.LAPSE?(kit.log?Capture.Format.EXR_ONLY:Capture.Format.PNG):kit.selected();
             String prefix=switch(mode){case INTERVAL->"INT_";case BURST->"BURST_";case BRACKET->stack.focus()?"FOCUS_":"EV_";default->null;};
             folder=prefix==null?null:prefix+LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"));

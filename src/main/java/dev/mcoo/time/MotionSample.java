@@ -26,7 +26,7 @@ final class MotionSample {
     boolean upload(int program,Viewfinder view,boolean first) {
         var mc=Minecraft.getInstance();var camera=mc.gameRenderer.mainCamera();
         var current=camera.position();var q=camera.rotation();
-        var tracked=view.af.movingSubject();
+        var tracked=view.session.af.movingSubject();
         var point=tracked==null?null:tracked.getPosition(camera.getCameraEntityPartialTicks(mc.getDeltaTracker()));
         boolean moving=false;
         if(!first && eye!=null) {
@@ -42,8 +42,8 @@ final class MotionSample {
                 glUniform4f(glGetUniformLocation(program,"rotationDelta"),rotation.x,rotation.y,rotation.z,rotation.w);
                 glUniform3f(glGetUniformLocation(program,"eyeDelta"),shift.x,shift.y,shift.z);
                 glUniform3f(glGetUniformLocation(program,"subjectDelta"),travel.x,travel.y,travel.z);
-                glUniform2f(glGetUniformLocation(program,"subjectDepth"),view.af.expected,view.af.tolerance);
-                glUniform2f(glGetUniformLocation(program,"subjectSize"),view.af.frameW,view.af.frameH);
+                glUniform2f(glGetUniformLocation(program,"subjectDepth"),view.session.af.expected,view.session.af.tolerance);
+                glUniform2f(glGetUniformLocation(program,"subjectSize"),view.session.af.frameW,view.session.af.frameH);
             }
         }
         eye=current;orientation.set(q);subject=tracked;position=point;

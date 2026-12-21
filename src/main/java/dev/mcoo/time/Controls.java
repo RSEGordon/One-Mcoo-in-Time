@@ -4,7 +4,6 @@ import static org.lwjgl.glfw.GLFW.*;
 
 /** Fn slots are positions, not Setting ordinals. Photo and movie banks are independent. */
 final class Controls {
-    static final String[] EXTRA={"对焦模式","对焦区域","峰值显示","斑马线","防抖","摄影配方","测光方式","对焦目标","画幅"};
     static final String[] BUTTONS={"未分配","测光锁定","峰值显示","放大检查","快捷菜单","照片回放","镜头","构图线","对焦回中","斑马线","感光度","白平衡","器材库","菜单"};
     private static final int[] KEYS={0,GLFW_KEY_U,GLFW_KEY_K,GLFW_KEY_Z,GLFW_KEY_X,GLFW_KEY_BACKSPACE,GLFW_KEY_L,GLFW_KEY_G,GLFW_KEY_HOME,GLFW_KEY_GRAVE_ACCENT,GLFW_KEY_I,GLFW_KEY_W,GLFW_KEY_B,GLFW_KEY_TAB};
     private final CameraMemory store;
@@ -22,10 +21,10 @@ final class Controls {
         int index=key==GLFW_KEY_0?4:key-GLFW_KEY_6;
         int code=KEYS[buttons[index]];return code==0?key:code;
     }
-    private int bank(Viewfinder v){return v.dial==CameraMenu.Dial.PHOTO?0:1;}
-    // The last option, still aspect ratio, does not apply to video.
-    private int itemCount(int bank){return 10+EXTRA.length-(bank==1?1:0);}
-    int item(Viewfinder v,int i){return slots[bank(v)][i];}
+    private int bank(Viewfinder v){return v.session.dial==CameraMenu.Dial.PHOTO?0:1;}
+    private java.util.List<SettingId> options(int bank){return bank==0?SettingId.PHOTO:SettingId.VIDEO;}
+    private int itemCount(int bank){return options(bank).size();}
+    SettingId item(Viewfinder v,int i){int b=bank(v);return options(b).get(slots[b][i]);}
     void edit(Viewfinder v,int delta){
         int b=bank(v),i=v.selected;
         int next=Math.floorMod(slots[b][i]+delta,itemCount(b));
@@ -39,15 +38,16 @@ final class Controls {
         for(int j=0;j<12;j++){slots[b][j]=j;store.put("fn"+b+"."+j,j);}
         v.overlay.invalidate();
     }
-    String value(Viewfinder v,int item){return switch(item){
-        case 10 -> v.af.mode.label;
-        case 11 -> v.af.area.label;
-        case 12 -> v.af.peaking?"开":"关";
-        case 13 -> v.ae.zebra==0?"关":Exposure.ZEBRA[v.ae.zebra]+"%";
-        case 14 -> new String[]{"关","标准","仅俯仰"}[v.timing.stabilization];
-        case 15 -> v.recipe.name();
-        case 16 -> v.kit.meterName();
-        case 17 -> v.af.target.label;
-        default -> TimedDrive.ASPECTS[v.timing.aspect];
+    String value(Viewfinder v,SettingId item){return switch(item){
+        case FOCUS -> v.session.af.mode.label;
+        case AREA -> v.session.af.area.label;
+        case PEAKING -> v.session.af.peaking?"开":"关";
+        case ZEBRA -> v.session.ae.zebra==0?"关":Exposure.ZEBRA[v.session.ae.zebra]+"%";
+        case STABILIZATION -> new String[]{"关","标准","仅俯仰"}[v.session.timing.stabilization];
+        case RECIPE -> v.session.recipe.name();
+        case METER -> v.kit.meterName();
+        case TARGET -> v.session.af.target.label;
+        case ASPECT -> TimedDrive.ASPECTS[v.session.timing.aspect];
+        default -> v.value(item.dial());
     };}
 }

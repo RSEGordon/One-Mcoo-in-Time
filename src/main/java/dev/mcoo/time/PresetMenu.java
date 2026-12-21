@@ -27,7 +27,7 @@ final class PresetMenu {
         view=v; layout=v.kit.layout; groups=entries;
         accent=layout==NIKON?YELLOW:layout==DJI?CYAN:BLUE;
         group=switch(layout) {
-            case NIKON -> quick?4:v.dial==CameraMenu.Dial.PHOTO?0:1;
+            case NIKON -> quick?4:v.session.dial==CameraMenu.Dial.PHOTO?0:1;
             case DJI -> page>=0?page:quick?2:0;
             case ARRI -> quick?0:1;
             default -> throw new IllegalStateException();
@@ -179,16 +179,16 @@ final class PresetMenu {
             }
         } else {
             String title=layout==ARRI?(grid()?"HOME    /    "+view.kit.body.label:"MENU    /    "+current().name()):
-                    info?"i    /    "+view.dial.title:current().name();
+                    info?"i    /    "+view.session.dial.title:current().name();
             text(g,title,17,info?239:40,21,accent,false);
             g.setColor(accent);g.fillRect(12,info?248:54,714,2);
         }
         if(!info) text(g,depth>0?"‹ 返回":"× 关闭",680,38,15,GRAY,true);
         if(layout==ARRI && grid()) {
             text(g,"STBY",48,206,22,new Color(82,224,141),false);
-            text(g,view.dial.title+"   /   "+(view.dial==CameraMenu.Dial.PHOTO?view.value(FORMAT):view.kit.log?"ProRes 422 HQ   S-Log3":"H.264   MP4"),370,207,20,WHITE,true);
-            text(g,view.focalLabel()+" mm     "+view.value(APERTURE)+"     "+view.af.distance(),370,260,31,WHITE,true);
-            text(g,"FOCUS    /    "+view.af.mode.label,370,301,14,GRAY,true);
+            text(g,view.session.dial.title+"   /   "+(view.session.dial==CameraMenu.Dial.PHOTO?view.value(FORMAT):view.kit.log?"ProRes 422 HQ   S-Log3":"H.264   MP4"),370,207,20,WHITE,true);
+            text(g,view.focalLabel()+" mm     "+view.value(APERTURE)+"     "+view.session.af.distance(),370,260,31,WHITE,true);
+            text(g,"FOCUS    /    "+view.session.af.mode.label,370,301,14,GRAY,true);
         }
         if(grid()) paintTiles(g); else paintList(g);
         String hint=info?"选择项目    Enter 确认    X 返回":layout==DJI?"点选参数    PgUp / PgDn 切换    右键返回":

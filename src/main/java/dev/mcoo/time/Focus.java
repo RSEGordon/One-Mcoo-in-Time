@@ -167,11 +167,11 @@ final class Focus {
         float aspect=(float)mc.getWindow().getWidth()/Math.max(1,mc.getWindow().getHeight());
         float dx=local.x*k/aspect-view.shiftU(),dy=local.y*k-view.shiftV();
         // Invert PhotoPass.sourceUV so a tracked point follows barrel/pincushion and breathing.
-        float warp=view.optics.warp(view);
-        float expand=(1+view.optics.breath(view)*Math.min(.15f,view.mm()*.001f/Math.max(minimum,plane)))*(1+Math.max(-warp,0));
+        float warp=view.session.optics.warp(view);
+        float expand=(1+view.session.optics.breath(view)*Math.min(.15f,view.mm()*.001f/Math.max(minimum,plane)))*(1+Math.max(-warp,0));
         float r2=4*(dx*dx*aspect*aspect+dy*dy)/(aspect*aspect+1),factor=expand;
         for(int i=0;i<3;i++) factor=expand/(1-warp*r2*factor*factor);
-        if(view.kit.lens==CameraKit.Lens.FISH)factor*=4f/(1+(float)Math.sqrt(1+8*r2*factor*factor));
+        if(view.kit.lens==LensSpec.FISH)factor*=4f/(1+(float)Math.sqrt(1+8*r2*factor*factor));
         float u=.5f+dx*factor,v=.5f+dy*factor;
         if(!view.inFrame(u,v)) return null;
         float radius=(float)Math.max(box.getXsize(),box.getZsize());

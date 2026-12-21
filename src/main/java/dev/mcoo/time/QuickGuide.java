@@ -77,7 +77,7 @@ final class QuickGuide {
                 var r=cell(i);var e=items[i];boolean hot=r.contains(mx,my);
                 g.setColor(hot?amber:normal);g.fillRoundRect(r.x,r.y,r.width,r.height,8,8);
                 if(i==selected){g.setColor(amber);g.drawRoundRect(r.x,r.y,r.width,r.height,8,8);}
-                boolean movie=v.dial!=CameraMenu.Dial.PHOTO;
+                boolean movie=v.session.dial!=CameraMenu.Dial.PHOTO;
                 String title=e==QUALITY && movie?"视频录制":e==TIMING && movie?"延时与慢动作":e.title;
                 String hint=e==STAR?Optics.STARS[v.starLevel()]+" · Shift+O":e==QUALITY && movie?"帧率 / 格式":e==FLASH && movie?"限静帧":e.hint;
                 if(e==WB && v.kit.action())hint="F5 → 白平衡";

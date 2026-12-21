@@ -114,11 +114,11 @@ final class FinderDisplay {
             if (Math.abs(y-h/2+132) < 19) return BAG;
         }
         if (y < 54 && x < 65) return MODE.ordinal();
-        if (y < 54 && x<145) return x>=109 && v.dial==CameraMenu.Dial.PHOTO?DRIVE.ordinal():DIAL;
-        if(y>=54 && y<80 && x>=w-217 && x<w-126 && v.dial==CameraMenu.Dial.PHOTO)return PORTRAIT;
+        if (y < 54 && x<145) return x>=109 && v.session.dial==CameraMenu.Dial.PHOTO?DRIVE.ordinal():DIAL;
+        if(y>=54 && y<80 && x>=w-217 && x<w-126 && v.session.dial==CameraMenu.Dial.PHOTO)return PORTRAIT;
         if (y<54 && x>=152 && x<256) return AF;
         if(y<54 && w>850 && x>=256 && x<355)return WB.ordinal();
-        if(y<54 && x>=w-180 && v.dial==CameraMenu.Dial.PHOTO)return FORMAT.ordinal();
+        if(y<54 && x>=w-180 && v.session.dial==CameraMenu.Dial.PHOTO)return FORMAT.ordinal();
         if(y<54 && x>=w-290 && x<w-180)return LOOK.ordinal();
         if(y>h-56 && x>=w*.85)return LENS;
         if (y > h-56) {
@@ -153,20 +153,20 @@ final class FinderDisplay {
             w = (int)Math.round(width/scale); h = (int)Math.round(height/scale);
         }
         int hover = hit(v,mx,my);
-        Focus af=v.af;
-        int hash = v.album.open?System.identityHashCode(v.album.state()):Objects.hash(v.kit.layout,v.settings.open,v.dial,v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),Math.round(af.x*w),Math.round(af.y*h),af.mode,af.state,af.area,af.target,af.kind,af.zoom,af.peaking,af.distance(),v.optics.blades,
+        Focus af=v.session.af;
+        int hash = v.album.open?System.identityHashCode(v.album.state()):Objects.hash(v.kit.layout,v.settings.open,v.session.dial,v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),Math.round(af.x*w),Math.round(af.y*h),af.mode,af.state,af.area,af.target,af.kind,af.zoom,af.peaking,af.distance(),v.session.optics.blades,
                 Math.round(af.frameW*w),Math.round(af.frameH*h),af.holdingPoint(),
-                Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture(),v.iso(),v.ae.mode,v.ae.locked,v.ae.zebra,v.timing.aspect);
+                Math.round(v.mount.bank),v.mount.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.session.grid,v.session.look,v.aperture(),v.iso(),v.session.ae.mode,v.session.ae.locked,v.session.ae.zebra,v.session.timing.aspect);
         if(v.kit.body==CameraKit.Body.INSTANT)hash=31*hash+InstantPrint.frame(now);
-        if(v.kit.digital())hash=Objects.hash(hash,v.ae.monitor,v.ae.guide,v.ae.rgb,v.ae.sensor,v.white,v.ae.tint,v.pass.rawGuide,v.focusBand);
-        if(v.shiftLens())hash=Objects.hash(hash,v.optics.tiltX,v.optics.tiltY,v.optics.shiftX,v.optics.shiftY);
-        if(v.kit.action())hash=Objects.hash(hash,v.actionRig.horizon,v.actionRig.label(),v.actionRig.field,v.timing.stabilization);
+        if(v.kit.digital())hash=Objects.hash(hash,v.session.ae.monitor,v.session.ae.guide,v.session.ae.rgb,v.session.ae.sensor,v.session.white,v.session.ae.tint,v.pass.rawGuide,v.focusBand);
+        if(v.shiftLens())hash=Objects.hash(hash,v.session.optics.tiltX,v.session.optics.tiltY,v.session.optics.shiftX,v.session.optics.shiftY);
+        if(v.kit.action())hash=Objects.hash(hash,v.actionRig.horizon,v.actionRig.label(),v.actionRig.field,v.session.timing.stabilization);
         if(v.kit.body==CameraKit.Body.FILM)hash=Objects.hash(hash,v.kit.needsWind(),v.mechanism.winding(now)?now/25_000_000L:0,v.rf());
         int next=v.folders.open?13:v.colorPanel.open?12:v.flash.open?11:v.filters.open?10:v.hub?9:v.handMeter.open?8:v.picker!=null?7:v.menu?1+v.page:v.equipment.open?5:v.settings.open?6:0;
         if(next!=panel){panel=next;opened=now;dirty=true;}
         float fade=panel==0?1:Math.clamp((now-opened)/125_000_000f,0,1);
         if(fade<1 || v.album.animating())dirty=true;
-        hash=Objects.hash(hash,panel,fade==1,v.draft,Math.round(v.bank*10));
+        hash=Objects.hash(hash,panel,fade==1,v.draft,Math.round(v.mount.bank*10));
         if(v.hub)hash=Objects.hash(hash,mx,my,v.kit.uiScale());
         if (dirty || hash != state) {
             g = surface.createGraphics();
@@ -202,12 +202,12 @@ final class FinderDisplay {
                     box(16,h-111,121,35,hover==PLAY?AMBER:PANEL);
                     text(v.film()?"▶   胶卷暗盒":"▶   照片回放",76,h-94,15,hover==PLAY?BLACK:WHITE);
                 }
-                if(v.display<2 && !v.menu && !v.help && (v.timing.nd!=0 || v.optics.diffuser!=0 || v.optics.lut!=null)){
-                    String active=(v.timing.nd==0?"":TimedDrive.ndLabel(v.timing.nd)+"   ")+(v.optics.diffuser==0?"":v.optics.filterName()+" "+v.optics.filterSpec())+(v.optics.lut==null?"":"  LUT");
+                if(v.display<2 && !v.menu && !v.help && (v.session.timing.nd!=0 || v.session.optics.diffuser!=0 || v.session.optics.lut!=null)){
+                    String active=(v.session.timing.nd==0?"":TimedDrive.ndLabel(v.session.timing.nd)+"   ")+(v.session.optics.diffuser==0?"":v.session.optics.filterName()+" "+v.session.optics.filterSpec())+(v.session.optics.lut==null?"":"  LUT");
                     box(w/2-126,75,252,25,PANEL);text(active,w/2,88,14,AMBER);
                 }
                 if (v.kit.digital() && v.display == 1 && !v.menu) metering(v);
-                if(v.kit.digital() && !v.menu && !v.help && v.ae.monitor!=0)monitor(v);
+                if(v.kit.digital() && !v.menu && !v.help && v.session.ae.monitor!=0)monitor(v);
             }
             if (rec != null) {
                 int x = w/2;
@@ -219,7 +219,7 @@ final class FinderDisplay {
                 text(progress,w/2,67,16,AMBER);
                 if(v.display!=3) text(job.mode==TimedDrive.Mode.BURST?"松开快门结束连拍":job.duration<0?"松开快门结束曝光    Esc 取消":job.video()?"V 停止":"空格停止",w/2,94,13,WHITE);
             }
-            if (v.playing != 0 && progress==null) text("A   →   B",w/2,70,16,AMBER);
+            if (v.mount.playing != 0 && progress==null) text("A   →   B",w/2,70,16,AMBER);
             if (timer > 0) text(Integer.toString(timer),w/2,h/2-75,48,WHITE);
             if (note != null && !(v.kit.body==CameraKit.Body.INSTANT && InstantPrint.frame(now)>=0))text(note,w/2,v.menu?78:af.manual()||v.display==1?h-125:h-88,17,WHITE);
             if(panel!=0)g.setComposite(AlphaComposite.SrcOver.derive(1-.75f*(1-fade)*(1-fade)));
@@ -272,7 +272,7 @@ final class FinderDisplay {
         g.setColor(color); g.drawString(s,left,baseline);
     }
     private void monitor(Viewfinder v){
-        if(v.ae.monitor==1){
+        if(v.session.ae.monitor==1){
             int[] palette={0x5c0aac,0x1242f0,0x1fc751,0xff82ab,0xffd605,0xfa0f08};
             String[] labels={"0–5","5–15","42–49","61–70","90–97","97+"};
             int x=w/2-157;box(x-6,101,324,35,PANEL);
@@ -281,22 +281,22 @@ final class FinderDisplay {
                 text(labels[i],x+i*52+25,124,12,WHITE);
             }
         }else {
-            String label=v.ae.monitor==3?"阴影 < 7.5%":!v.pass.rawGuide?"RAW 监看暂停":"RAW 溢出 · 品红";
+            String label=v.session.ae.monitor==3?"阴影 < 7.5%":!v.pass.rawGuide?"RAW 监看暂停":"RAW 溢出 · 品红";
             box(w/2-95,104,190,27,PANEL);text(label,w/2,118,14,WHITE);
         }
     }
     private void frame(Viewfinder v,long now) {
-        if (v.grid && v.kit.digital()) {
+        if (v.session.grid && v.kit.digital()) {
             g.setColor(new Color(255,255,255,83));
             g.setStroke(new BasicStroke(1));
             int fw=(int)Math.min(w,h*v.cropRatio()),fh=(int)Math.min(h,w/v.cropRatio());
             int l=(w-fw)/2,t=(h-fh)/2;
-            switch(v.ae.guide){
+            switch(v.session.ae.guide){
                 case 2 -> {g.drawLine(l,t,l+fw,t+fh);g.drawLine(l,t+fh,l+fw,t);}
                 case 3 -> {g.drawLine(w/2,t,w/2,t+fh);g.drawLine(l,h/2,l+fw,h/2);}
                 case 4 -> g.drawRect(l+fw/20,t+fh/20,fw-fw/10,fh-fh/10);
                 default -> {
-                    double fraction=v.ae.guide==1?.381966:1./3;
+                    double fraction=v.session.ae.guide==1?.381966:1./3;
                     for(double f:new double[]{fraction,1-fraction}){
                         int px=l+(int)(f*fw),py=t+(int)(f*fh);
                         g.drawLine(px,t,px,t+fh);g.drawLine(l,py,l+fw,py);
@@ -304,7 +304,7 @@ final class FinderDisplay {
                 }
             }
         }
-        Focus af=v.af;
+        Focus af=v.session.af;
         boolean zoom=af.zoom!=0 && !v.menu && !v.help;
         int x=Math.round((zoom?af.screen(af.x):af.x)*w), y=Math.round((1-(zoom?af.screen(af.y):af.y))*h);
         if(v.waist())x=w-x;
@@ -356,13 +356,13 @@ final class FinderDisplay {
         box(center-146,y-21,292,36,PANEL);
         float[] marks={.2f,1,3,10,30,100,10000};
         String[] labels={".2","1","3","10","30","100","∞"};
-        double d=Math.max(v.af.minimum,v.af.plane);
+        double d=Math.max(v.session.af.minimum,v.session.af.plane);
         double f=v.mm()/1000., hyper=f*f/(v.aperture()*v.sensorWidth()/1_200_000.);
         double near=hyper*d/(hyper+d-f), far=d>=hyper+f?10000:hyper*d/(hyper-d+f);
         g.setColor(new Color(100,228,154,145));
         int a=scaleX(center,near),b=scaleX(center,far);
         // A horizontal distance scale cannot represent the wedge of a tilted focal plane.
-        if(!v.shiftLens() || v.optics.tiltX==0 && v.optics.tiltY==0)g.fillRect(a,y,Math.max(2,b-a),5);
+        if(!v.shiftLens() || v.session.optics.tiltX==0 && v.session.optics.tiltY==0)g.fillRect(a,y,Math.max(2,b-a),5);
         for(int i=0;i<marks.length;i++) {
             int p=scaleX(center,marks[i]);
             g.setColor(DIM);g.drawLine(p,y,p,y+6);text(labels[i],p,y-10,12,DIM);
@@ -381,9 +381,9 @@ final class FinderDisplay {
             text(v.kit.stock().name+"    ISO "+v.iso(),166,33,16,accent);
             if(!instant && !v.menu){
                 box(16,57,300,34,PANEL);
-                String meter=v.kit.filmAutoMeter?v.kit.meterName()+(v.ae.locked?"  AE-L":"")+"   J 测光表":"机内表关闭   ·   J 取出测光表";
+                String meter=v.kit.filmAutoMeter?v.kit.meterName()+(v.session.ae.locked?"  AE-L":"")+"   J 测光表":"机内表关闭   ·   J 取出测光表";
                 text(meter,166,74,15,hover==METER?WHITE:accent);
-                text(CameraKit.SCREENS[v.kit.screen]+"    "+v.af.distance()+"    滚轮调焦",w/2,h-75,14,accent);
+                text(CameraKit.SCREENS[v.kit.screen]+"    "+v.session.af.distance()+"    滚轮调焦",w/2,h-75,14,accent);
                 text(v.kit.rangefinder?"旁轴  /  RF":v.waist()?"腰平   /   左右反像":"单反  /  SLR",w/2,32,16,AMBER);
             }
             box(w-228,14,212,37,PANEL);
@@ -415,35 +415,35 @@ final class FinderDisplay {
         g.setPaint(new GradientPaint(0,0,new Color(0,0,0,175),0,88,new Color(0,0,0,0)));
         if(v.kit.action() && !v.menu){
             g.fillRect(0,0,w,88);
-            text("ACTION   /   "+v.dial.title,112,31,17,AMBER);
+            text("ACTION   /   "+v.session.dial.title,112,31,17,AMBER);
             var rig=v.actionRig;
-            text(ActionRig.FIELD[rig.field]+"   ·   "+ActionRig.STEADY[v.timing.stabilization]+"   ·   "+(rig.horizon?"水平锁定":"自由")+"   ·   "+rig.label(),172,60,14,WHITE);
+            text(ActionRig.FIELD[rig.field]+"   ·   "+ActionRig.STEADY[v.session.timing.stabilization]+"   ·   "+(rig.horizon?"水平锁定":"自由")+"   ·   "+rig.label(),172,60,14,WHITE);
             text(v.focalLabel()+" mm    "+v.value(APERTURE)+"    "+v.value(SHUTTER)+"    ISO "+v.iso(),w/2,h-32,18,WHITE);
             text("/ 常用    Tab 控制中心    X PRO    B 机身",w-177,31,15,WHITE);return;
         }
         g.fillRect(0,0,w,88);
         box(18,12,40,34,hover==MODE.ordinal()?AMBER:WHITE);
-        text(v.value(MODE),38,29,v.ae.mode==Exposure.Mode.AUTO?12:25,BLACK);
-        if(v.ae.locked) text("AE-L",120,67,15,AMBER);
-        if(v.shiftLens() && !v.menu)text(v.optics.movements()+"     Shift+K 景深",w/2,116,14,AMBER);
-        if(v.ae.zebra!=0) text("ZEBRA "+Exposure.ZEBRA[v.ae.zebra],208,67,14,AMBER);
+        text(v.value(MODE),38,29,v.session.ae.mode==Exposure.Mode.AUTO?12:25,BLACK);
+        if(v.session.ae.locked) text("AE-L",120,67,15,AMBER);
+        if(v.shiftLens() && !v.menu)text(v.session.optics.movements()+"     Shift+K 景深",w/2,116,14,AMBER);
+        if(v.session.ae.zebra!=0) text("ZEBRA "+Exposure.ZEBRA[v.session.ae.zebra],208,67,14,AMBER);
         g.setStroke(new BasicStroke(2));
-        if(v.dial==CameraMenu.Dial.PHOTO) {
+        if(v.session.dial==CameraMenu.Dial.PHOTO) {
             g.setColor(WHITE); g.drawRoundRect(73,21,29,18,4,4); g.fillRect(79,16,13,6); g.drawOval(82,24,10,10);
             text(v.value(DRIVE),123,29,17,WHITE);
-        } else text(v.dial==CameraMenu.Dial.MOVIE?"MOVIE":v.timing.slowQuick?"S&Q":"S&Q TL",103,29,15,AMBER);
+        } else text(v.session.dial==CameraMenu.Dial.MOVIE?"MOVIE":v.session.timing.slowQuick?"S&Q":"S&Q TL",103,29,15,AMBER);
         g.drawLine(145,18,145,40);
-        text(v.af.mode.label,185,29,18,hover==AF?AMBER:WHITE);
+        text(v.session.af.mode.label,185,29,18,hover==AF?AMBER:WHITE);
         g.drawRect(222,19,29,20); g.fillRect(232,25,9,8);
         if (w>850) text("W  "+v.value(WB),302,29,16,hover==WB.ordinal()?AMBER:WHITE);
         if(v.focusBand && !v.menu)text("DOF",55,67,14,GREEN);
-        else if(v.af.peaking && !v.menu) text("PEAK",55,67,14,RED);
-        String file = rec==null && v.dial==CameraMenu.Dial.PHOTO?v.value(FORMAT):(v.kit.log?"422 HQ   ":"H.264   ")+v.kit.fps+"p";
+        else if(v.session.af.peaking && !v.menu) text("PEAK",55,67,14,RED);
+        String file = rec==null && v.session.dial==CameraMenu.Dial.PHOTO?v.value(FORMAT):(v.kit.log?"422 HQ   ":"H.264   ")+v.kit.fps+"p";
         box(w-180,15,160,29,PANEL); text(file,w-100,29,file.length()>12?14:17,WHITE);
         text("F5  "+v.value(LOOK),w-235,29,15,hover==LOOK.ordinal()?AMBER:WHITE);
         if(!v.menu && !v.help && v.display==0){
-            String framing=v.dial==CameraMenu.Dial.PHOTO?"   F9 "+TimedDrive.ASPECTS[v.timing.aspect]:"";
-            text("Q/E 横滚  "+String.format(java.util.Locale.ROOT,"%+.1f°",v.bank)+framing+"   Z 放大",w-171,66,13,hover==PORTRAIT?AMBER:DIM);
+            String framing=v.session.dial==CameraMenu.Dial.PHOTO?"   F9 "+TimedDrive.ASPECTS[v.session.timing.aspect]:"";
+            text("Q/E 横滚  "+String.format(java.util.Locale.ROOT,"%+.1f°",v.mount.bank)+framing+"   Z 放大",w-171,66,13,hover==PORTRAIT?AMBER:DIM);
         }
         if (rec != null) { g.setColor(RED); g.setStroke(new BasicStroke(5)); g.drawRect(2,2,w-4,h-4); }
         if (!v.menu) {
@@ -461,7 +461,7 @@ final class FinderDisplay {
         g.fillRect(0,h-78,w,78);
         int y=h-29;
         text(v.value(SHUTTER),w/10,y,27,hover==1?AMBER:WHITE);
-        text(v.value(APERTURE),w/4,y,25,v.ae.fixedIris()||hover==2?AMBER:WHITE);
+        text(v.value(APERTURE),w/4,y,25,v.session.ae.fixedIris()||hover==2?AMBER:WHITE);
         int pitch=Math.min(13,w/90), center=w/2;
         for(int i=-9;i<=9;i++) {
             int x=center+i*pitch;
@@ -478,13 +478,13 @@ final class FinderDisplay {
 
     private void metering(Viewfinder v) {
         int x=24,y=h-148;
-        String signal=v.histogram.linear?(v.ae.signal==2?"高光":"线性"):"显示";
-        text((v.kit.meter==3 && v.ae.mode!=Exposure.Mode.AUTO?"":signal+" · ")+(v.kit.meter==3 && v.ae.mode==Exposure.Mode.AUTO?"平均测光":v.kit.meterName()),x+100,y-14,16,WHITE);
+        String signal=v.histogram.linear?(v.session.ae.signal==2?"高光":"线性"):"显示";
+        text((v.kit.meter==3 && v.session.ae.mode!=Exposure.Mode.AUTO?"":signal+" · ")+(v.kit.meter==3 && v.session.ae.mode==Exposure.Mode.AUTO?"平均测光":v.kit.meterName()),x+100,y-14,16,WHITE);
         box(x,y,204,78,PANEL);
         g.setStroke(new BasicStroke(1));
         g.setColor(new Color(255,255,255,68));
         for (int i=0;i<5;i++) g.drawLine(x+6+i*48,y+6,x+6+i*48,y+71);
-        if(v.ae.rgb && v.kit.digital()){
+        if(v.session.ae.rgb && v.kit.digital()){
             Color[] colors={RED,GREEN,new Color(96,168,255)};
             for(int c=0;c<3;c++){
                 int[] bins=v.histogram.rgb[c];double peak=Math.sqrt(Math.max(1,Arrays.stream(bins).max().orElse(1)));
@@ -501,11 +501,11 @@ final class FinderDisplay {
         }
         g.setColor(WHITE);g.drawLine(w/2-143,h/2,w/2-65,h/2);g.drawLine(w/2+65,h/2,w/2+143,h/2);
         var old=g.getTransform();
-        g.rotate(Math.toRadians(v.bank),w/2,h/2);
-        g.setStroke(new BasicStroke(3));g.setColor(Math.abs(v.bank)<1?GREEN:AMBER);
+        g.rotate(Math.toRadians(v.mount.bank),w/2,h/2);
+        g.setStroke(new BasicStroke(3));g.setColor(Math.abs(v.mount.bank)<1?GREEN:AMBER);
         g.drawLine(w/2-119,h/2,w/2-45,h/2);g.drawLine(w/2+45,h/2,w/2+119,h/2);
         g.setTransform(old);
-        text(Math.round(v.bank)+"°",w/2,h/2+50,17,WHITE);
+        text(Math.round(v.mount.bank)+"°",w/2,h/2+50,17,WHITE);
     }
 
     private void picker(Viewfinder v,int hover){
@@ -531,14 +531,14 @@ final class FinderDisplay {
             for(int i=0;i<12;i++) {
                 int l=x+i%6*116,top=y+i/6*80;
                 boolean active=(hover>=0?hover:v.selected)==i;
-                int item=v.controls.item(v,i);
-                var s=item<10?values()[item]:null;
-                String title=s==null?Controls.EXTRA[item-10]:s.title;
-                String value=s==null?v.controls.value(v,item):v.value(s);
-                if(v.dial!=CameraMenu.Dial.PHOTO) {
+                var item=v.controls.item(v,i);
+                var s=item.dial();
+                String title=s==null?item.title:s.title;
+                String value=v.controls.value(v,item);
+                if(v.session.dial!=CameraMenu.Dial.PHOTO) {
                     if(s==DRIVE) {title="记录帧速率";value=v.kit.fps+"p";}
                     if(s==FORMAT) {title="文件格式";value=v.kit.log?"S-Log3":"MP4";}
-                } else if(s==DRIVE) value=v.timing.stack!=TimedDrive.Stack.OFF?v.timing.stack.title:v.timing.intervalPhotos?"INT":v.timing.burst!=0?"连拍 "+value:v.drive==0?"单张":"自拍 "+value;
+                } else if(s==DRIVE) value=v.session.timing.stack!=TimedDrive.Stack.OFF?v.session.timing.stack.title:v.session.timing.intervalPhotos?"INT":v.session.timing.burst!=0?"连拍 "+value:v.session.drive==0?"单张":"自拍 "+value;
                 box(l+1,top+1,114,78,active?AMBER:new Color(41,45,50,225));
                 text(title,l+58,top+21,14,active?BLACK:DIM);
                 text(value,l+58,top+53,value.length()>9?12:value.length()>5?16:20,active?BLACK:WHITE);
@@ -553,18 +553,18 @@ final class FinderDisplay {
             text("O  光学", x+264,y-25,15,v.page==2?BLACK:WHITE);
         } else text(v.kit.body.label,x+82,y-25,16,WHITE);
         text("J  对焦", x+370,y-25,15,v.page==3?BLACK:WHITE);
-        text(v.page==1 || v.page==2 ? v.optics.spikes()+" 道衍射芒    R 重置    Tab 菜单" : "触控选焦    R 重置    Tab 菜单", x+565,y-25,14,DIM);
+        text(v.page==1 || v.page==2 ? v.session.optics.spikes()+" 道衍射芒    R 重置    Tab 菜单" : "触控选焦    R 重置    Tab 菜单", x+565,y-25,14,DIM);
         box(x-6,y-6,712,172,new Color(4,6,8,213));
         for (var s : values()) {
             int i=s.ordinal(), l=x+i%5*140, top=y+i/5*80;
             boolean active = (hover>=0 ? hover : v.selected)==i;
             box(l+1,top+1,138,78,active?AMBER:new Color(41,45,50,225));
             String title = v.page==2 ? Optics.Glass.values()[i].title : v.page==1 ? Optics.Control.values()[i].title : s.title;
-            String value = v.page==2 ? v.optics.glassValue(i) : v.page==1 ? v.optics.value(i,v) : v.value(s);
+            String value = v.page==2 ? v.session.optics.glassValue(i) : v.page==1 ? v.session.optics.value(i,v) : v.value(s);
             if(v.page==3) {
                 title=new String[]{"对焦模式","对焦区域","识别目标","跟踪灵敏度","AF 过渡速度","手动对焦环","峰值对焦","放大检查","焦点位置","重新对焦"}[i];
-                value=new String[]{v.af.mode.label,v.af.area.label,v.af.target.label,new String[]{"1 锁定","2","3 标准","4","5 灵敏"}[v.af.sensitivity],
-                        new String[]{"即时","标准","平滑"}[v.af.motor],v.af.distance(),v.af.peaking?"红色":"OFF",v.af.magnification()+"×","回中","AF-ON"}[i];
+                value=new String[]{v.session.af.mode.label,v.session.af.area.label,v.session.af.target.label,new String[]{"1 锁定","2","3 标准","4","5 灵敏"}[v.session.af.sensitivity],
+                        new String[]{"即时","标准","平滑"}[v.session.af.motor],v.session.af.distance(),v.session.af.peaking?"红色":"OFF",v.session.af.magnification()+"×","回中","AF-ON"}[i];
             }
             if (value.length()>13) value = value.substring(0,12)+"…";
             text(title,l+70,top+21,15,active?BLACK:DIM);

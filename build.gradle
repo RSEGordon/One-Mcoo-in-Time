@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'dev.mcoo'
-version = '0.1.9+mc26.2'
+version = '1.0.0+mc26.2'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 def mods = file(findProperty('modsDir') ?: 'libs')
@@ -25,6 +25,21 @@ processResources {
     filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+// Offline, headless regression suite. Never start Fabric or require a GL context here.
+sourceSets {
+    regression {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+tasks.register('cameraRegression', JavaExec) {
+    dependsOn regressionClasses
+    classpath = sourceSets.regression.runtimeClasspath
+    mainClass = 'dev.mcoo.time.CameraRegression'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+}
+test.dependsOn cameraRegression
 
 
 tasks.matching { it.name == 'runClient' }.configureEach {

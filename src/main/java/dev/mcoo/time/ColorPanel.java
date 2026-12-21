@@ -12,15 +12,15 @@ final class ColorPanel {
     private int savedLook,savedWhite;
     void show(Viewfinder v,boolean wb){
         if(Capture.recordingLabel()!=null){v.notify("请先停止录制");return;}
-        savedLook=v.look;savedWhite=v.white;open=true;white=wb;v.overlay.invalidate();
+        savedLook=v.session.look;savedWhite=v.session.white;open=true;white=wb;v.overlay.invalidate();
     }
-    void cancel(Viewfinder v){if(open){v.look=savedLook;v.white=savedWhite;open=false;}}
-    private int current(Viewfinder v){return white?v.white:v.look;}
-    private int count(){return white?Viewfinder.TEMPS.length:Viewfinder.LOOKS.length;}
+    void cancel(Viewfinder v){if(open){v.session.look=savedLook;v.session.white=savedWhite;open=false;}}
+    private int current(Viewfinder v){return white?v.session.white:v.session.look;}
+    private int count(){return white?CameraSession.TEMPS.length:CameraSession.LOOKS.length;}
     private int first(Viewfinder v){return Math.clamp(current(v)-3,0,count()-7);}
     void step(Viewfinder v,int d){
         int i=Math.clamp(current(v)+d,0,count()-1);
-        if(!white)v.look=i;else if(v.ae.mode!=Exposure.Mode.AUTO)v.white=i;
+        if(!white)v.session.look=i;else if(v.session.ae.mode!=Exposure.Mode.AUTO)v.session.white=i;
         v.overlay.invalidate();
     }
     void key(Viewfinder v,int k){
@@ -55,11 +55,11 @@ final class ColorPanel {
             for(int n=0;n<7;n++){
                 int i=first+n,y=60+42*n;boolean active=i==current(v);
                 g.setColor(active?GOLD:new Color(37,42,48));g.fillRoundRect(11,y,320,38,6,6);
-                g.setColor(active?INK:Color.WHITE);g.drawString(white?v.whiteName(i):Viewfinder.LOOKS[i],26,y+25);
+                g.setColor(active?INK:Color.WHITE);g.drawString(white?v.whiteName(i):CameraSession.LOOKS[i],26,y+25);
                 if(i==(white?savedWhite:savedLook))g.drawString("✓",294,y+25);
             }
             g.setFont(new Font("SansSerif",Font.PLAIN,14));g.setColor(DIM);
-            String detail=white?(v.ae.mode==Exposure.Mode.AUTO?"AUTO 档锁定自动白平衡":"当前 "+v.kelvin()+" K    ·    取景时 Shift + W 灰卡"):NOTES[v.look];
+            String detail=white?(v.session.ae.mode==Exposure.Mode.AUTO?"AUTO 档锁定自动白平衡":"当前 "+v.kelvin()+" K    ·    取景时 Shift + W 灰卡"):NOTES[v.session.look];
             g.drawString(detail,15,374);g.drawString((current(v)+1)+" / "+count()+"    滚轮预览    ← → 切页",15,396);
             g.setColor(Color.WHITE);g.drawString("Esc   取消",43,434);g.setColor(GOLD);g.drawString("Enter   确定",219,434);
         }finally{g.dispose();}

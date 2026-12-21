@@ -16,7 +16,7 @@ final class FilterTray {
     void stars(Viewfinder v){show(v);row=3;}
     void show(Viewfinder v){
         open=true;row=0;message="";
-        if(v.kit.digital())try{v.optics.scan();}catch(IOException e){message="无法读取 LUT 目录";}
+        if(v.kit.digital())try{v.session.optics.scan();}catch(IOException e){message="无法读取 LUT 目录";}
         v.overlay.invalidate();
     }
     void key(Viewfinder v,int key){
@@ -25,8 +25,8 @@ final class FilterTray {
             case GLFW_KEY_UP,GLFW_KEY_DOWN -> row=Math.floorMod(row+(key==GLFW_KEY_UP?-1:1),count(v));
             case GLFW_KEY_LEFT,GLFW_KEY_RIGHT -> step(v,key==GLFW_KEY_LEFT?-1:1);
             case GLFW_KEY_R -> {
-                v.optics.diffuser=v.timing.nd=0;v.optics.grade=1;
-                if(v.kit.digital()){v.recipe=Recipe.PRESETS[0];v.optics.removeLut();}
+                v.session.optics.diffuser=v.session.timing.nd=0;v.session.optics.grade=1;
+                if(v.kit.digital()){v.session.recipe=Recipe.PRESETS[0];v.session.optics.removeLut();}
                 message="已卸下滤镜";
             }
         }
@@ -42,13 +42,13 @@ final class FilterTray {
         else if(x<0 || x>380 || y<0 || y>=height(v))open=false;
     }
     private void step(Viewfinder v,int delta){
-        Optics o=v.optics;message="";
+        Optics o=v.session.optics;message="";
         switch(row){
             case 0 -> {o.diffuser=Math.floorMod(o.diffuser+delta,4);if(o.diffuser==3)o.grade=Math.min(o.grade,2);}
             case 1 -> {if(o.diffuser==0)message="先选择黑柔、白柔或星光镜";else o.grade=Math.clamp(o.grade+delta,0,o.diffuser==3?2:3);}
-            case 2 -> v.timing.nd=Math.clamp(v.timing.nd+delta,0,v.film()?16:TimedDrive.AUTO_ND);
+            case 2 -> v.session.timing.nd=Math.clamp(v.session.timing.nd+delta,0,v.film()?16:TimedDrive.AUTO_ND);
             case 3 -> v.starLevel(Math.clamp(v.starLevel()+delta,0,Optics.STARS.length-1));
-            case 4 -> v.recipe=Recipe.PRESETS[Math.floorMod(Arrays.asList(Recipe.PRESETS).indexOf(v.recipe)+delta,Recipe.PRESETS.length)];
+            case 4 -> v.session.recipe=Recipe.PRESETS[Math.floorMod(Arrays.asList(Recipe.PRESETS).indexOf(v.session.recipe)+delta,Recipe.PRESETS.length)];
             case 5 -> {try{o.adjust(Optics.Control.FILTER.ordinal(),delta);}catch(IOException e){message=e.getMessage();}}
             case 6 -> o.mix=Math.clamp(o.mix+delta,0,10);
         }
@@ -60,14 +60,14 @@ final class FilterTray {
     void paint(Graphics2D target,Viewfinder v,int w,int h){
         var g=(Graphics2D)target.create();
         try{
-            g.translate(16,h/2-247);int total=height(v);Optics o=v.optics;
+            g.translate(16,h/2-247);int total=height(v);Optics o=v.session.optics;
             g.setColor(new Color(15,18,22,242));g.fillRoundRect(0,0,380,total,17,17);
             label(g,"滤镜   /   FILTERS",18,34,18,AMBER);label(g,"F10    右键返回",251,34,14,DIM);
             for(int i=0;i<count(v);i++){
                 String value=switch(i){
-                    case 0 -> o.filterName();case 1 -> o.filterSpec();case 2 -> TimedDrive.ndLabel(v.timing.nd);
+                    case 0 -> o.filterName();case 1 -> o.filterSpec();case 2 -> TimedDrive.ndLabel(v.session.timing.nd);
                     case 3 -> Optics.STARS[v.starLevel()]+"   /   "+o.spikes()+" 芒";
-                    case 4 -> v.recipe.name();case 5 -> o.hasLuts()?o.value(Optics.Control.FILTER.ordinal(),v):"未导入";
+                    case 4 -> v.session.recipe.name();case 5 -> o.hasLuts()?o.value(Optics.Control.FILTER.ordinal(),v):"未导入";
                     default -> o.mix*10+"%";
                 };
                 int y=58+i*46;Color fg=i==row?INK:Color.WHITE;

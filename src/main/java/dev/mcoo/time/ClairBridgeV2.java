@@ -20,11 +20,11 @@ final class ClairBridgeV2 implements Listener {
     @Override public Request request(int width,int height) {
         owner=Viewfinder.active();
         requested=null;
-        if(owner==null || !Capture.layered()) return null;
-        var o=owner.optics;
+        if(owner==null || !owner.capture.clair.layered()) return null;
+        var o=owner.session.optics;
         int mask=sources && owner.aperture()>0 ? SOURCES : 0;
         Lens lens=null;
-        if (Capture.base(width,height)!=0) {
+        if (owner.capture.base(width,height)!=0) {
             mask|=SCENE|BLOOM|STARS;
             float intensity=owner.diffraction();
             lens=new Lens(Math.max(3,o.diffractionBlades()),intensity,Math.min(2f,.55f+.7f*intensity));
@@ -36,10 +36,10 @@ final class ClairBridgeV2 implements Listener {
     @Override public void onFrame(Frame frame) {
         var req=requested;
         requested=null;
-        if(req==null || owner!=Viewfinder.active() || !Capture.layered()) return;
+        if(req==null || owner!=Viewfinder.active() || !owner.capture.clair.layered()) return;
         int w=frame.width(), h=frame.height();
         var layers=owner.layers;
-        int base=Capture.base(w,h);
+        int base=owner.capture.base(w,h);
         boolean complete=(!req.wants(SCENE) || frame.scene()!=0) && (!req.wants(BLOOM) || frame.bloom()!=0)
                 && (!req.wants(STARS) || frame.stars()!=0);
         boolean compose=base!=0 && complete && (req.layers() & (SCENE|BLOOM|STARS))!=0;
@@ -51,6 +51,6 @@ final class ClairBridgeV2 implements Listener {
             points[i*4]=s.u(); points[i*4+1]=s.v();
             points[i*4+2]=s.depthBlocks(); points[i*4+3]=s.radiusPixels();
         }
-        layers.consume(w,h,compose?base:0,frame.scene(),frame.bloom(),frame.stars(),frame.visibility(),count,owner.optics);
+        layers.consume(w,h,compose?base:0,frame.scene(),frame.bloom(),frame.stars(),frame.visibility(),count,owner.session.optics);
     }
 }

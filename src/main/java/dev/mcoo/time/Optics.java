@@ -59,7 +59,7 @@ final class Optics {
         return vignette*.1f+design.shade*(.15f+.85f*r*r)*.1824f;
     }
     float lateral(Viewfinder v){return fringe*.1f+(automatic && v.kit.digital() && !correctColor?design.lateral:0);}
-    void profile(CameraKit.Lens lens, boolean instant) {
+    void profile(LensSpec lens, boolean instant) {
         design=switch(lens) {
             case FREE -> new Design(0,0,.86f,.35f);
             case WIDE -> new Design(1.8f,.22f,.78f,.35f);
@@ -138,7 +138,7 @@ final class Optics {
             case BUBBLE -> {cat=1;axial=1;sphere=6;coating=1;}
             case MIRROR -> {cat=0;breath=3;}
             case MACRO -> {cat=2;breath=8;}
-            case LUX28,LUX35,LUX50 -> {cat=4;axial=1;breath=2;warp=lens==CameraKit.Lens.LUX28?-2:-1;}
+            case LUX28,LUX35,LUX50 -> {cat=4;axial=1;breath=2;warp=lens==LensSpec.LUX28?-2:-1;}
             case NOX35 -> {cat=5;axial=1;sphere=-2;breath=2;}
             case NOX50 -> {cat=9;axial=3;sphere=-4;breath=5;}
             case NOX75 -> {cat=5;axial=1;sphere=-5;breath=3;}
@@ -241,8 +241,8 @@ final class Optics {
     int spikes() { int n=diffractionBlades(); return n%2==0?n:2*n; }
     String value(int index,Viewfinder view) {
         return switch (Control.values()[index]) {
-            case FOCUS -> view.af.mode.label;
-            case BLADES -> blades==0?(view.kit.lens==CameraKit.Lens.PIPE?"固定圆孔":"固定环形"):blades+" 片";
+            case FOCUS -> view.session.af.mode.label;
+            case BLADES -> blades==0?(view.kit.lens==LensSpec.PIPE?"固定圆孔":"固定环形"):blades+" 片";
             case APERTURE -> view.iris(view.aperture());
             case BOKEH -> bokeh*10+"%";
             case ARC -> arc*10+"%";

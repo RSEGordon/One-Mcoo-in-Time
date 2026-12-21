@@ -49,9 +49,9 @@ final class Histogram {
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
             for (int key : keys) glPixelStorei(key, 0);
             glReadPixels(0,0,128,72,GL_RGBA,GL_UNSIGNED_INT_8_8_8_8_REV,pixels);
-            int source=v.layers.combined!=0?v.layers.combined:Capture.base(main.width,main.height);
+            int source=v.layers.combined!=0?v.layers.combined:v.capture.base(main.width,main.height);
             boolean film=v.kit.body==CameraKit.Body.FILM;
-            linear=(v.ae.signal!=0 || !v.kit.digital()) && source!=0 && Capture.supportsHdr();
+            linear=(v.session.ae.signal!=0 || !v.kit.digital()) && source!=0 && Capture.supportsHdr();
             if(linear) {
                 glBindFramebuffer(GL_READ_FRAMEBUFFER,input);
                 glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,source,0);
@@ -78,14 +78,14 @@ final class Histogram {
                 int red=p&255, green=(p>>8)&255, blue=(p>>16)&255;
                 int hi=Math.max(red,Math.max(green,blue)),lo=Math.min(red,Math.min(green,blue));
                 rgb[0][red>>2]++;rgb[1][green>>2]++;rgb[2][blue>>2]++;
-                if(Math.abs(x-v.af.x)*aspect<.055 && Math.abs(y-v.af.y)<.055 && lo>10 && hi<249){
+                if(Math.abs(x-v.session.af.x)*aspect<.055 && Math.abs(y-v.session.af.y)<.055 && lo>10 && hi<249){
                     patchR+=red;patchG+=green;patchB+=blue;patchCount++;
                 }
                 if(level>45 && hi<245 && hi-lo<level*.36) {
                     cast+=Math.log((blue+1.)/(red+1.))/Math.log(2);
                     neutrals++;
                 }
-                double dx=(x-(mode==2?v.af.x:.5))*aspect, dy=y-(mode==2?v.af.y:.5);
+                double dx=(x-(mode==2?v.session.af.x:.5))*aspect, dy=y-(mode==2?v.session.af.y:.5);
                 double r=dx*dx+dy*dy;
                 float radius=film?SPOT[v.kit.spot]:.05f;
                 double frameHeight=Math.min(1,aspect/ratio);
@@ -124,14 +124,14 @@ final class Histogram {
                     if(mode==4)target=-.5f*zones[0]-.125f*(zones[1]+zones[2]+zones[3]+zones[4]);
                     target=Math.clamp(target,-8f,8f);
                 }
-                if(linear && v.ae.signal==2 && count>0) {
+                if(linear && v.session.ae.signal==2 && count>0) {
                     Arrays.sort(peaks,0,count);
                     double high=peaks[(int)((count-1)*.995)];
                     target=(float)Math.min(target,Math.clamp(Math.log(.95/Math.max(.0001,high))/Math.log(2),-4,4));
                 }
                 if(linear && v.kit.digital())target=Math.clamp(target-v.calibration()/3f,-4,4);
-                var job=Capture.drive();
-                float response=job!=null && job.autoMeter ? switch(v.timing.ae) {case 1 -> .08f; case 3 -> .75f; default -> .35f;} : .35f;
+                var job=v.capture.drive();
+                float response=job!=null && job.autoMeter ? switch(v.session.timing.ae) {case 1 -> .08f; case 3 -> .75f; default -> .35f;} : .35f;
                 correction=film && v.handMeter.requested?target:correction+response*(target-correction);
             }
         } finally {
