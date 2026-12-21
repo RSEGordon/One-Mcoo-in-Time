@@ -31,7 +31,7 @@ final class FilmShelf {
             text(g,Medium.values()[i].label,x+41,127,16,active?INK:WHITE);
         }
         g.setColor(hover==83?new Color(80,76,64):new Color(41,44,52));g.fillRoundRect(495,104,225,34,7,7);
-        text(g,k.gate.title+"    /    "+k.capacity()+" EXP    ›",508,126,15,GOLD);
+        text(g,k.gate.title+"    /    "+k.capacity()+" EXP    "+(k.locked()?"锁定":"›"),508,126,14,GOLD);
         boolean spool=k.gate.roll120();
         for(int i=0;i<rolls.length;i++) {
             Stock film=rolls[i];boolean chosen=film==k.film;
@@ -50,7 +50,7 @@ final class FilmShelf {
             g.setColor(k.left(film)==0?Color.RED:GOLD);g.fillRect(x+100,y+110,Math.round(110*k.fraction(film)),3);
             if(chosen)text(g,"✓",x+201,y+103,16,GOLD);
         }
-        text(g,"PgUp / PgDn 切组    Y 换画幅",22,443,14,new Color(180,187,198));
+        text(g,k.locked()?"已装卷 · "+k.film.name+"    拍完后可更换":"PgUp / PgDn 切组    Y 换画幅",22,443,14,new Color(180,187,198));
     }
     private static void cartridge(Graphics2D target,int x,int y,Stock film,boolean spool){
         var g=(Graphics2D)target.create();

@@ -1,0 +1,35 @@
+package dev.mcoo.time;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.resources.Identifier;
+import net.minecraft.sounds.SoundEvent;
+
+/** Mechanical feedback is display-only; film consumption belongs to the writer. */
+final class Mechanism {
+    private long mirrorUntil,windUntil;
+    private static void sound(String cue){
+        if(!CameraKit.INSTANCE.sounds)return;
+        var id=Identifier.fromNamespaceAndPath("one_mcoo_in_time",cue);
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(id),1,.7f));
+    }
+    static void eject(){Minecraft.getInstance().execute(()->sound("eject"));}
+    void release(CameraKit kit){
+        if(kit.body!=CameraKit.Body.FILM)return;
+        if(kit.rangefinder)sound("curtain");
+        else {mirrorUntil=System.nanoTime()+115_000_000L;sound("mirror");}
+    }
+    boolean black(long now){return mirrorUntil!=0 && (now<mirrorUntil || Capture.drive()!=null || Capture.exposing());}
+    boolean winding(long now){return now<windUntil;}
+    float progress(long now){return Math.clamp(1-(windUntil-now)/380_000_000f,0f,1f);}
+    void tick(){if(mirrorUntil!=0 && !black(System.nanoTime())){mirrorUntil=0;sound("curtain");}}
+    void wind(){windUntil=System.nanoTime()+380_000_000L;sound("wind");}
+    String blocked(CameraKit kit){
+        if(kit.body!=CameraKit.Body.FILM)return null;
+        long now=System.nanoTime();
+        if(black(now) || Capture.busy())return "快门忙";
+        if(winding(now))return "正在过片";
+        if(kit.needsWind())return "按 V 过片上弦";
+        return null;
+    }
+}

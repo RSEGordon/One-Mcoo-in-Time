@@ -169,6 +169,7 @@ public final class Capture {
         }
         if(!IrisApi.getInstance().isShaderPackInUse()) { status="请先开启 Iris 光影"; return false; }
         var kit=CameraKit.INSTANCE;
+        if(kit.needsWind()){status="按 V 过片上弦";return false;}
         var job=new TimedDrive.Run(view,lapse,System.nanoTime());
         if(job.stack!=TimedDrive.Stack.OFF) {
             if(job.tiles!=null || job.duration!=0 || view.playing!=0) {status="包围与合成需要固定机位、普通快门和 4K 以内分辨率";return false;}
@@ -258,6 +259,7 @@ public final class Capture {
     }
 
     static boolean request(Format requested) {
+        if(CameraKit.INSTANCE.needsWind()){status="按 V 过片上弦";return false;}
         if(run!=null) {status="定时拍摄中";return false;}
         if (recorder != null || LogRecorder.finishing) { status = "请先完成录制"; return false; }
         if (pending || writing()) return false;
@@ -537,6 +539,7 @@ public final class Capture {
         var gate=CameraKit.INSTANCE.loadedGate();
         var view=Viewfinder.active();
         var metadata=Shot.from(view,shot,job);
+        var imprint=InstantPrint.imprint(CameraKit.INSTANCE,shot);
         double ratio=stock==null && view!=null?view.photoRatio(width,height):0;
         int scale=job==null?1:job.scale;
         queued.incrementAndGet();
@@ -550,14 +553,14 @@ public final class Capture {
                     var image = new BufferedImage(cw,ch,BufferedImage.TYPE_INT_RGB);
                     image.setRGB(0,0,cw,ch,frame.resolve(pixels),cw*(ch-1),-cw);
                     String ext=output==Format.JPEG?"jpg":"png";
-                    var print=CameraKit.print(image,stock,gate);
+                    var print=CameraKit.print(image,stock,gate,imprint);
                     if(stock!=null && stock.medium!=CameraKit.Medium.PAPER){
                         status=FilmRoll.write(root,CameraKit.INSTANCE,stock,gate,name,metadata,print);return;
                     }
                     try (var out = Files.newOutputStream(dir.resolve(name + "."+ext), StandardOpenOption.CREATE_NEW)) {
                         metadata.print(print,ext,out);
                     }
-                    if(stock!=null && stock.medium==CameraKit.Medium.PAPER)InstantPrint.present(print,stock.name);
+                    if(stock!=null && stock.medium==CameraKit.Medium.PAPER){InstantPrint.present(print,stock.name);Mechanism.eject();}
                 }
                 CameraKit.INSTANCE.expose(stock,gate);
                 if (data != null) {

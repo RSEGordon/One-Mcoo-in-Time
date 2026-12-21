@@ -76,6 +76,9 @@ public final class Viewfinder extends Screen {
     final Controls controls=new Controls(kit);
     final Equipment equipment = new Equipment();
     final ActionInput action=new ActionInput();
+    final Mechanism mechanism=new Mechanism();
+    String signing;
+    void editSignature(){signing=kit.signature;overlay.invalidate();}
     private boolean actionLive(){return kit.action() && !menu && !settings.open && !album.open && !help && !equipment.open;}
     public boolean actionMove(double x,double y){return actionLive() && action.move(x,y);}
     public boolean actionClick(int button,int state){
@@ -114,13 +117,18 @@ public final class Viewfinder extends Screen {
         if(kit.body==CameraKit.Body.FILM && kit.screen!=0)af.select(Focus.Mode.MANUAL);
     }
     boolean waist(){return kit.body==CameraKit.Body.FILM && kit.waist && !kit.rangefinder;}
+    boolean rf(){return kit.body==CameraKit.Body.FILM && kit.rangefinder && af.zoom==0 && display!=3 && !menu && !help && !settings.open && !equipment.open;}
+    float parallax(){return rf() && af.plane>0?Math.min(.09f,.036f/(horizontalSpan()*af.plane)):0;}
+    float parallaxY(){return -parallax()*22/36*width/Math.max(1,height);}
     void finder(int i){
         kit.waist=i==1;kit.rangefinder=i==2;
         if(kit.rangefinder)screen(2);else if(kit.screen==2)screen(1);
         af.center();overlay.invalidate();
     }
     void filmGate(int index){
+        if(!kit.canChange()){notify(kit.blockedChange());return;}
         kit.gate=CameraKit.Gate.values()[index];ae.locked=false;histogram.sampled=0;af.center();
+        kit.resumeLegacy();
         notify(kit.gate.title+"    "+kit.gate.specs());overlay.invalidate();
     }
     int focusScreen(){return kit.body==CameraKit.Body.FILM && af.manual()?kit.screen:0;}
@@ -223,8 +231,9 @@ public final class Viewfinder extends Screen {
     @Override protected void init() { Capture.recoverRolls();Capture.connectClair(); previousStatus = Capture.status; overlay.invalidate();action.sync(actionLive()); }
     @Override public boolean isPauseScreen() { return false; }
     @Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float partial) {}
-    private void notify(String text) { notice = text; noticeUntil = System.nanoTime() + 1_600_000_000L; }
+    void notify(String text) { notice = text; noticeUntil = System.nanoTime() + 1_600_000_000L;overlay.invalidate(); }
     @Override public void tick() {
+        mechanism.tick();
         action.sync(actionLive());
         Capture.expire();
         String status = Capture.status;
@@ -302,8 +311,8 @@ public final class Viewfinder extends Screen {
         return Math.abs(x-.5)<=.5*Math.min(1,ratio/aspect) && Math.abs(y-.5)<=.5*Math.min(1,aspect/ratio);
     }
     private void touch(double mx,double my) {
-        float x=touchLeft+(float)(waist()?1-mx/width:mx/width)/af.magnification();
-        float y=touchBottom+(1-(float)(my/height))/af.magnification();
+        float x=touchLeft+(float)(waist()?1-mx/width:mx/width)/af.magnification()-parallax();
+        float y=touchBottom+(1-(float)(my/height))/af.magnification()-parallaxY();
         if(!inFrame(x,y)) return;
         af.touch(x,y);
         overlay.invalidate();
@@ -315,7 +324,7 @@ public final class Viewfinder extends Screen {
     }
     public void assist(net.irisshaders.iris.targets.RenderTargets targets) {
         if(minecraft.gui.screen()==this && !album.open && !settings.open && !equipment.open && !help &&
-                (waist() || !menu && display!=3 && (focusScreen()!=0 || af.peaking || af.zoom!=0 || ae.zebra!=0)))
+                (waist() || rf() || !menu && display!=3 && (focusScreen()!=0 || af.peaking || af.zoom!=0 || ae.zebra!=0)))
             pass.assist(this,targets);
     }
     int sampleSeed;
@@ -561,16 +570,22 @@ public final class Viewfinder extends Screen {
     }
     private void shoot() {
         countdown = 0;
+        String blocked=mechanism.blocked(kit);
+        if(blocked!=null){notify(blocked);return;}
         if (delayedMovie || timing.intervalPhotos || timing.burst!=0 || durationNs()!=0 || timing.processed()) {
             boolean lapse=delayedMovie;
             delayedMovie=false;
-            if(!Capture.startDrive(this,lapse)) notify(Capture.status);
+            if(!Capture.startDrive(this,lapse)) notify(Capture.status);else mechanism.release(kit);
             return;
         }
-        if (Capture.request(kit.selected())) flashUntil = System.nanoTime()+100_000_000L;
+        if (Capture.request(kit.selected())) {
+            if(kit.body==CameraKit.Body.FILM)mechanism.release(kit);
+            else flashUntil = System.nanoTime()+100_000_000L;
+        }
         else notify(Capture.status);
     }
     private void shutterButton() {
+        if(kit.needsWind()){notify("按 V 过片上弦");return;}
         if(kit.body==CameraKit.Body.INSTANT && InstantPrint.waiting()){notify("相纸显影中…");return;}
         menu = false;
         if(Capture.drive()!=null) {Capture.stopDrive(true);return;}
@@ -583,6 +598,7 @@ public final class Viewfinder extends Screen {
         else countdown = System.nanoTime() + (drive == 1 ? 2L : 10L)*1_000_000_000L;
     }
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        if(signing!=null)return true;
         if(Capture.drive()!=null || countdown!=0) return true;
         if(actionLive()){zoom(dy);return true;}
         if(album.open) {album.key(dy>0?GLFW_KEY_LEFT:GLFW_KEY_RIGHT);overlay.invalidate();return true;}
@@ -604,7 +620,7 @@ public final class Viewfinder extends Screen {
         return true;
     }
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
-        if(Capture.exposing())return true;
+        if(signing!=null || Capture.exposing())return true;
         if(album.open) {overlay.albumClick(this,e.x(),e.y(),e.button()==1);return true;}
         if(Capture.drive()!=null || countdown!=0) return true;
         if(settings.open) {overlay.clickMenu(this,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
@@ -643,6 +659,7 @@ public final class Viewfinder extends Screen {
         return true;
     }
     @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
+        if(signing!=null)return true;
         if(equipment.open && equipment.rotating){equipment.rotate(dx/width);overlay.invalidate();return true;}
         if(Capture.drive()!=null && (Capture.tiles()!=null || Capture.drive().stack!=TimedDrive.Stack.OFF))return true;
         if (menu || help || equipment.open || settings.open || album.open) return true;
@@ -695,6 +712,10 @@ public final class Viewfinder extends Screen {
         return super.keyReleased(event);
     }
     @Override public boolean charTyped(net.minecraft.client.input.CharacterEvent event){
+        if(signing!=null){
+            if(!Character.isISOControl(event.codepoint()) && signing.codePointCount(0,signing.length())<18)signing+=event.codepointAsString();
+            overlay.invalidate();return true;
+        }
         if(album.open && album.typing()){album.type(event.codepoint());overlay.invalidate();return true;}
         return super.charTyped(event);
     }
@@ -702,6 +723,12 @@ public final class Viewfinder extends Screen {
         try {return handleKey(event);}finally{if(minecraft.gui.screen()==this)action.sync(actionLive());}
     }
     private boolean handleKey(KeyEvent event) {
+        if(signing!=null){
+            if(event.key()==GLFW_KEY_ESCAPE)signing=null;
+            else if(event.key()==GLFW_KEY_ENTER){kit.signature=signing.strip();signing=null;kit.save();}
+            else if(event.key()==GLFW_KEY_BACKSPACE && !signing.isEmpty())signing=signing.substring(0,signing.offsetByCodePoints(signing.length(),-1));
+            overlay.invalidate();return true;
+        }
         if(Capture.exposing() && event.key()!=GLFW_KEY_ESCAPE)return true;
         if(actionLive() && action.press(event))return true;
         if(album.open) {album.key(event.key());overlay.invalidate();return true;}
@@ -731,7 +758,13 @@ public final class Viewfinder extends Screen {
                 case GLFW_KEY_MINUS,GLFW_KEY_EQUAL -> {if(kit.body==CameraKit.Body.FILM && !menu)adjust(Setting.SHUTTER,event.key()==GLFW_KEY_MINUS?-1:1);return true;}
                 case GLFW_KEY_X, GLFW_KEY_F -> {bag();equipment.show(kit.body==CameraKit.Body.FILM?2:5);return true;}
                 case GLFW_KEY_Y -> {if(kit.body==CameraKit.Body.FILM)filmGate(Math.floorMod(kit.gate.ordinal()+((event.modifiers()&GLFW_MOD_SHIFT)!=0?-1:1),CameraKit.Gate.values().length));return true;}
-                case GLFW_KEY_V,GLFW_KEY_C -> {return true;}
+                case GLFW_KEY_V -> {
+                    if(kit.needsWind() && !Capture.busy() && !mechanism.black(System.nanoTime())){
+                        kit.wind();mechanism.wind();notify("已上弦");
+                    } else if(kit.body==CameraKit.Body.FILM)notify(kit.remaining()==0?"请换卷":Capture.busy()?"正在曝光或写入":"无需过片");
+                    return true;
+                }
+                case GLFW_KEY_C -> {return true;}
                 case GLFW_KEY_M,GLFW_KEY_A -> {if(kit.body==CameraKit.Body.INSTANT)return true;}
             }
         }

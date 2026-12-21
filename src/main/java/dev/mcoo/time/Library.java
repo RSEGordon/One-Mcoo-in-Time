@@ -50,6 +50,30 @@ final class Library {
             throw error;
         }
     }
+    Path contactSheet(Path folder,List<Path> frames)throws IOException {
+        int columns=Math.min(6,Math.max(2,(int)Math.ceil(Math.sqrt(frames.size()))));
+        int rows=(frames.size()+columns-1)/columns;
+        var sheet=new BufferedImage(48+columns*360,96+rows*276,BufferedImage.TYPE_INT_RGB);
+        var g=sheet.createGraphics();
+        try {
+            g.setColor(new java.awt.Color(22,21,19));g.fillRect(0,0,sheet.getWidth(),sheet.getHeight());
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.setColor(new java.awt.Color(255,192,100));g.setFont(new java.awt.Font("Monospaced",1,18));
+            g.drawString(folder.getFileName().toString(),28,40);
+            for(int i=0;i<frames.size();i++) {
+                var base=frames.get(i);var image=thumbnail(base);
+                double scale=Math.min(340./image.getWidth(),228./image.getHeight());
+                int w=(int)(scale*image.getWidth()),h=(int)(scale*image.getHeight());
+                int x=24+i%columns*360,y=72+i/columns*276;
+                g.drawImage(image,x+(360-w)/2,y+(228-h)/2,w,h,null);
+                g.drawString(base.getFileName().toString().split("_")[0]+"   "+badge(base),x+10,y+254);
+            }
+        }finally{g.dispose();}
+        Path dir=root.resolve("contact-sheets").resolve(folder.getFileName());Files.createDirectories(dir);
+        Path result=dir.resolve("sheet-"+System.currentTimeMillis()+".png");
+        try(var out=Files.newOutputStream(result,StandardOpenOption.CREATE_NEW)){ImageIO.write(sheet,"png",out);}
+        return result;
+    }
     BufferedImage thumbnail(Path base) throws IOException {
         var image=thumbs.get(base);if(image!=null)return image;
         Path print=Album.find(base,"png","jpg");

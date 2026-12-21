@@ -107,6 +107,7 @@ final class FinderDisplay {
                 Math.round(af.frameW*w),Math.round(af.frameH*h),af.holdingPoint(),
                 Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture(),v.iso(),v.ae.mode,v.ae.locked,v.ae.zebra,v.timing.aspect);
         if(v.kit.body==CameraKit.Body.INSTANT)hash=31*hash+InstantPrint.frame(now);
+        if(v.kit.body==CameraKit.Body.FILM)hash=Objects.hash(hash,v.kit.needsWind(),v.mechanism.winding(now)?now/25_000_000L:0,v.parallax());
         if (dirty || hash != state) {
             g = surface.createGraphics();
             g.setComposite(AlphaComposite.Clear);
@@ -153,6 +154,12 @@ final class FinderDisplay {
                 v.equipment.paint(g,hover,v);
             }
             if(v.album.open)v.album.paint(g,w,h);
+            if(v.signing!=null){
+                box(w/2-265,h/2-70,530,140,new Color(38,36,32,250));
+                text("相纸签名    /    最多 18 字",w/2,h/2-41,16,AMBER);
+                text(v.signing+"_",w/2,h/2,22,WHITE);
+                text("Enter 保存    Esc 取消    清空后保存可移除签名",w/2,h/2+44,14,DIM);
+            }
             g.dispose();
             int[] pixels = ((DataBufferInt)surface.getRaster().getDataBuffer()).getData();
             var dest = texture.getPixels().getPixelBytes().order(java.nio.ByteOrder.nativeOrder()).asIntBuffer();
@@ -161,7 +168,8 @@ final class FinderDisplay {
             state = hash; dirty = false;
         }
         gui.blit(RenderPipelines.GUI_TEXTURED,ID,0,0,0f,0f,v.width,v.height,v.width,v.height);
-        if (v.flashUntil > now) gui.fill(0,0,v.width,v.height,0x99000000);
+        if(v.kit.body==CameraKit.Body.FILM && v.mechanism.black(now))gui.fill(0,0,v.width,v.height,0xff030303);
+        else if (v.flashUntil > now) gui.fill(0,0,v.width,v.height,0x99000000);
     }
 
     private void box(int x,int y,int width,int height,Color color) {
@@ -186,6 +194,16 @@ final class FinderDisplay {
         boolean zoom=af.zoom!=0 && !v.menu && !v.help;
         int x=Math.round((zoom?af.screen(af.x):af.x)*w), y=Math.round((1-(zoom?af.screen(af.y):af.y))*h);
         if(v.waist())x=w-x;
+        if(v.rf()) {
+            int dx=Math.round(v.parallax()*w),dy=-Math.round(v.parallaxY()*h);
+            x+=dx;y+=dy;
+            int fw=(int)Math.min(w,h*v.cropRatio()),fh=(int)Math.min(h,w/v.cropRatio());
+            g.setColor(new Color(255,247,201,210));g.setStroke(new BasicStroke(1.6f));
+            for(int sx:new int[]{-1,1})for(int sy:new int[]{-1,1}){
+                int cx=w/2+dx+sx*(fw/2-5),cy=h/2+dy+sy*(fh/2-5);
+                g.drawLine(cx,cy,cx-30*sx,cy);g.drawLine(cx,cy,cx,cy-30*sy);
+            }
+        }
         if(v.focusScreen()!=0 && !v.menu && !v.help){
             text(CameraKit.SCREENS[v.focusScreen()]+"   "+af.distance(),Math.clamp(x,105,w-105),Math.clamp(y+(int)(.1*h)+18,70,h-110),15,AMBER);
             if(v.display<2)distanceScale(v);
@@ -263,11 +281,21 @@ final class FinderDisplay {
                     text(String.format(java.util.Locale.ROOT,"中 %+.1f   左上 %+.1f   右上 %+.1f",hist.zones[0],hist.zones[3],hist.zones[4]),166,144,13,DIM);
                     text(String.format(java.util.Locale.ROOT,"左下 %+.1f   右下 %+.1f",hist.zones[1],hist.zones[2]),166,162,13,DIM);
                 }
-                if(v.kit.meter==2 && v.af.zoom==0){int r=(int)Math.round(Math.min(h,w/v.cropRatio())*Histogram.SPOT[v.kit.spot]);g.setColor(AMBER);g.drawOval(Math.round(w*(v.waist()?1-v.af.x:v.af.x))-r,Math.round(h*(1-v.af.y))-r,2*r,2*r);}
+                if(v.kit.meter==2 && v.af.zoom==0){int r=(int)Math.round(Math.min(h,w/v.cropRatio())*Histogram.SPOT[v.kit.spot]);g.setColor(AMBER);g.drawOval(Math.round(w*(v.waist()?1-v.af.x:v.af.x+v.parallax()))-r,Math.round(h*(1-v.af.y-v.parallaxY()))-r,2*r,2*r);}
                 text(v.kit.rangefinder?"旁轴  /  RF":v.waist()?"腰平   /   左右反像":"单反  /  SLR",w/2,32,16,AMBER);
             }
             box(w-228,14,212,37,PANEL);
             text((instant?"相纸  ":v.kit.gate.title+"   ")+v.kit.remaining()+" / "+v.kit.capacity(),w-122,33,16,accent);
+            if(!instant && !v.menu){
+                long now=System.nanoTime();boolean winding=v.mechanism.winding(now);
+                boolean needs=v.kit.needsWind();
+                box(w-228,56,212,38,PANEL);
+                String state=v.kit.remaining()==0?"卷尾 · X 换卷":winding?"过片中":needs?"V   过片上弦":v.kit.manualWind?"已上弦":"自动过片";
+                text(state,w-144,75,15,needs?AMBER:WHITE);
+                g.setColor(needs?AMBER:DIM);g.setStroke(new BasicStroke(3));
+                double a=winding?Math.sin(v.mechanism.progress(now)*Math.PI)*1.85-.8:-.8;
+                g.fillOval(w-61,71,8,8);g.drawLine(w-57,75,w-57+(int)(18*Math.cos(a)),75+(int)(18*Math.sin(a)));
+            }
             box(w/2-180,h-53,360,39,PANEL);
             text(instant?"65mm  F8":v.value(MODE)+"   "+v.value(SHUTTER),w/2-118,h-33,17,WHITE);
             text("EV  "+v.value(EV),w/2,h-33,17,hover==EV.ordinal()?GREEN:accent);

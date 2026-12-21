@@ -24,18 +24,19 @@ final class FilmRoll {
     private static int length(List<Path> files){
         return files.isEmpty()?0:Integer.parseInt(files.getLast().getFileName().toString().substring(4,7));
     }
-    private static boolean full(List<Path> files,Gate gate) {
-        int used=length(files);if(used==0)return false;
+    private static Gate lastGate(List<Path> files){
         String last=files.getLast().getFileName().toString();
-        Gate previous=Gate.valueOf(last.substring(last.lastIndexOf('_')+1,last.lastIndexOf('.')));
-        return used+previous.pitch()>gate.length();
+        return Gate.valueOf(last.substring(last.lastIndexOf('_')+1,last.lastIndexOf('.')));
+    }
+    private static boolean full(List<Path> files,Gate gate) {
+        return !files.isEmpty() && length(files)+lastGate(files).pitch()>gate.length();
     }
     static void recover(Path root,CameraKit kit)throws IOException {
         for(Stock stock:Stock.values())if(stock.medium!=Medium.PAPER)for(Gate gate:List.of(Gate.FULL,Gate.M66)) {
             Path dir=pending(root,stock,gate);var files=frames(dir);
             if(files.isEmpty())continue;
             int consumed=full(files,gate)?gate.length():length(files);
-            if(kit.length(stock,gate)!=consumed)kit.setLength(stock,gate,consumed);
+            kit.recoverFilm(stock,lastGate(files),consumed);
             if(full(files,gate))publish(root,dir,files,stock,gate);
         }
     }
@@ -48,8 +49,10 @@ final class FilmRoll {
         return "整卷完成 · "+files.size()+" 张 · Backspace 查看";
     }
     static String write(Path root,CameraKit kit,Stock stock,Gate gate,String time,Shot shot,BufferedImage image)throws IOException {
+        if(!kit.canExpose(stock,gate))throw new IOException("Loaded roll mismatch");
         Path dir=pending(root,stock,gate);Files.createDirectories(dir);
         var files=frames(dir);
+        if(!files.isEmpty() && lastGate(files)!=gate)throw new IOException("Film gate mismatch");
         int used=Math.max(length(files),kit.length(stock,gate));
         int next=used+gate.pitch();
         if(next>gate.length() || full(files,gate))throw new IOException("Roll is full");
@@ -58,9 +61,9 @@ final class FilmRoll {
         try(var out=Files.newOutputStream(temporary)){shot.print(image,"png",out);}
         Files.move(temporary,dir.resolve(frame));
         boolean done=next+gate.pitch()>gate.length();
-        kit.setLength(stock,gate,done?gate.length():next);
+        kit.commitFilm(stock,gate,done?gate.length():next);
         if(done)return publish(root,dir,frames(dir),stock,gate);
-        return "已过片 · 余 "+((gate.length()-next)/gate.pitch())+" 张";
+        return (kit.manualWind?"V 过片上弦":"已过片")+" · 余 "+((gate.length()-next)/gate.pitch())+" 张";
     }
     static boolean hasFrames(Path root,Stock stock,Gate gate){return Files.isDirectory(pending(root,stock,gate));}
 }

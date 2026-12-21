@@ -155,6 +155,36 @@ final class CameraKit {
     private final int[] meters={3,1,0,0};
     static final String[] FILM_METERS={"平均测光","中央重点","点测光","高光优先","五区测光"};
     boolean filmManual;
+    boolean manualWind=true,sounds=true,stampDate;
+    int border;
+    String signature="";
+    private boolean windRequired;
+    private Gate loadedFilm;
+    private final Gate[][] pendingGates=new Gate[2][Stock.values().length];
+    private Stock loadedPaper;
+    synchronized boolean locked(){return body==Body.FILM?loadedFilm!=null:body==Body.INSTANT && loadedPaper!=null;}
+    synchronized boolean needsWind(){return body==Body.FILM && manualWind && windRequired && remaining()>0;}
+    synchronized void wind(){windRequired=false;save();}
+    synchronized boolean canChange(){return !locked() && !Capture.busy();}
+    synchronized void resumeLegacy(){
+        if(body==Body.INSTANT && left(instant)>0 && left(instant)<8)loadedPaper=instant;
+        if(body==Body.FILM && loadedFilm==null){
+            Gate previous=pendingGates[gate.roll120()?1:0][film.ordinal()];
+            if(previous!=null)gate=loadedFilm=previous;
+        }
+    }
+    String blockedChange(){return Capture.busy()?"正在写入，请稍候":body==Body.FILM?"已装卷 · 拍完整卷才能更换画幅或胶卷":"已装盒 · 用完本盒才能换相纸";}
+    synchronized boolean canExpose(Stock s,Gate g){
+        if(s.medium==Medium.PAPER)return loadedPaper==null || loadedPaper==s;
+        return loadedFilm==null || (s==film && loadedFilm==g);
+    }
+    synchronized void commitFilm(Stock s,Gate g,int units){
+        roll(g)[s.ordinal()]=units;
+        pendingGates[g.roll120()?1:0][s.ordinal()]=units<g.length()?g:null;
+        loadedFilm=units<g.length()?g:null;
+        windRequired=manualWind && loadedFilm!=null;
+        save();
+    }
     static final String[] SCREENS={"磨砂屏","水平裂像","黄斑叠影","微棱镜"};
     int screen;
     boolean waist;
@@ -167,6 +197,7 @@ final class CameraKit {
         lens=action()?Lens.WIDE:digital()?digitalLens:body==Body.FILM?filmLens:Lens.FREE;
         layout=action()?Layout.DJI:normalLayout;
         meter=meters[body.ordinal()];
+        resumeLegacy();
     }
     private void remember() {
         if(body==Body.DIGITAL){digitalLens=lens;normalLayout=layout;}
@@ -197,7 +228,18 @@ final class CameraKit {
     int capacity(){return body==Body.INSTANT?8:gate.frames;}
     private int[] roll(Gate g){return used[g.roll120()?1:0];}
     synchronized int length(Stock s,Gate g){return roll(g)[s.ordinal()];}
-    synchronized void setLength(Stock s,Gate g,int units){roll(g)[s.ordinal()]=units;save();}
+    synchronized void recoverFilm(Stock s,Gate g,int units){
+        boolean done=units>=g.length();
+        pendingGates[g.roll120()?1:0][s.ordinal()]=done?null:g;
+        boolean changed=length(s,g)!=units;
+        roll(g)[s.ordinal()]=units;
+        if(film==s && gate.roll120()==g.roll120()){
+            if(!done)gate=g;
+            loadedFilm=done?null:g;
+            if(changed)windRequired=!done && manualWind;
+        }
+        if(changed)save();
+    }
     synchronized int left(Stock s) {
         if(s==null)return -1;
         if(s.medium==Medium.PAPER)return 8-used[0][s.ordinal()];
@@ -207,16 +249,22 @@ final class CameraKit {
     synchronized void reload() {
         if(stock()==null || remaining()!=0 || Capture.busy())return;
         if(body==Body.FILM && FilmRoll.hasFrames(Capture.albumRoot(),film,gate)) {
-            Capture.status="卷尾不足当前画幅，请切换较短画幅拍完";return;
+            Capture.status="胶卷仍在暂存，请重新打开相机恢复归档";return;
         }
-        roll(loadedGate())[stock().ordinal()]=0;save();
+        roll(loadedGate())[stock().ordinal()]=0;
+        if(body==Body.FILM){loadedFilm=null;windRequired=false;}else loadedPaper=null;
+        save();
     }
     synchronized void expose(Stock s,Gate exposed) {
         if(s==null)return;
         boolean paper=s.medium==Medium.PAPER;
         int[] roll=roll(exposed);
         int cost=paper?1:exposed.pitch();
-        if(roll[s.ordinal()]+cost<=(paper?8:exposed.length())){roll[s.ordinal()]+=cost;save();}
+        if(roll[s.ordinal()]+cost<=(paper?8:exposed.length())){
+            roll[s.ordinal()]+=cost;
+            if(paper)loadedPaper=roll[s.ordinal()]<8?s:null;
+            save();
+        }
     }
     private CameraKit() {
         if (!Files.isRegularFile(path)) return;
@@ -231,6 +279,10 @@ final class CameraKit {
             if (b.capacity==8) instant=b;
             meter=Math.clamp(Integer.parseInt(p.getProperty("meter","3")),0,body==Body.FILM?4:3);
             filmManual=Boolean.parseBoolean(p.getProperty("filmManual","false"));
+            manualWind=Boolean.parseBoolean(p.getProperty("manualWind","true"));
+            sounds=Boolean.parseBoolean(p.getProperty("sounds","true"));
+            stampDate=Boolean.parseBoolean(p.getProperty("stampDate","false"));
+            signature=p.getProperty("signature","");border=Math.clamp(Integer.parseInt(p.getProperty("border","0")),0,4);
             screen=Math.clamp(Integer.parseInt(p.getProperty("filmScreen","0")),0,3);
             waist=Boolean.parseBoolean(p.getProperty("waist","false"));
             rangefinder=Boolean.parseBoolean(p.getProperty("rangefinder","false"));
@@ -247,6 +299,12 @@ final class CameraKit {
                     used[1][s.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty("roll.120."+s.name(),"0")),0,Gate.M66.length());
                 }
             }
+            if(p.containsKey("loadedFilm")) {
+                String loaded=p.getProperty("loadedFilm");
+                if(!loaded.isBlank())gate=loadedFilm=Gate.valueOf(loaded);
+            }
+            if(left(instant)>0 && left(instant)<8)loadedPaper=instant;
+            windRequired=loadedFilm!=null && Boolean.parseBoolean(p.getProperty("windRequired","false"));
             photo=Capture.Format.valueOf(p.getProperty("photo","PNG"));
             softness=Math.clamp(Integer.parseInt(p.getProperty("softness","1")),0,2);
             log=Boolean.parseBoolean(p.getProperty("log","false"));
@@ -280,6 +338,10 @@ final class CameraKit {
         p.setProperty("log",Boolean.toString(log));
         p.setProperty("fps",Integer.toString(fps));
         p.setProperty("gate",gate.name());
+        p.setProperty("loadedFilm",loadedFilm==null?"":loadedFilm.name());
+        p.setProperty("manualWind",Boolean.toString(manualWind));p.setProperty("windRequired",Boolean.toString(windRequired));
+        p.setProperty("sounds",Boolean.toString(sounds));p.setProperty("signature",signature);
+        p.setProperty("stampDate",Boolean.toString(stampDate));p.setProperty("border",Integer.toString(border));
         for(Stock s:Stock.values()){
             if(s.medium==Medium.PAPER)p.setProperty(s.name(),Integer.toString(used[0][s.ordinal()]));
             else {
@@ -294,7 +356,7 @@ final class CameraKit {
             Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) { LoggerFactory.getLogger("OneMcooInTime").warn("Cannot save kit",e); }
     }
-    static BufferedImage print(BufferedImage src, Stock stock,Gate gate) {
+    static BufferedImage print(BufferedImage src, Stock stock,Gate gate,InstantPrint.Imprint imprint) {
         if (stock==null) return src;
         boolean instant=stock.capacity==8;
         double ratio=instant?1:gate.ratio();
@@ -305,8 +367,9 @@ final class CameraKit {
         int edge=Math.max(1,w/16);
         var paper=new BufferedImage(w+2*edge,h+4*edge,BufferedImage.TYPE_INT_RGB);
         var g=paper.createGraphics();
-        g.setColor(stock.border());g.fillRect(0,0,paper.getWidth(),paper.getHeight());
-        g.drawImage(crop,edge,edge,null);g.dispose();
+        g.setColor(imprint.border());g.fillRect(0,0,paper.getWidth(),paper.getHeight());
+        g.drawImage(crop,edge,edge,null);
+        imprint.draw(g,edge,w);g.dispose();
         return paper;
     }
 }

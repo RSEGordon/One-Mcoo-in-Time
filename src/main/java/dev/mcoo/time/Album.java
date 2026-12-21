@@ -153,6 +153,22 @@ final class Album {
         int next=index/9*9+row*3+(int)(x*3);
         if(row>=0 && row<3 && next<photos.size()){index=next;grid=false;load();}
     }
+    private void contactSheet(){
+        Path folder=rolls.get(roll);
+        var frames=all.stream().filter(p->p.getParent().equals(folder)).sorted().toList();
+        if(frames.isEmpty())return;
+        int ticket=revision;var catalog=library;var before=page;
+        saving=true;
+        reader.execute(()->{
+            String status;
+            try {
+                Path result=catalog.contactSheet(folder,frames);
+                status="已导出接触表 · "+result.getFileName();
+            }catch(Exception e){status="接触表导出失败";}
+            if(ticket==revision)page=new Page(before.image,before.caption,status);
+            saving=false;
+        });
+    }
     private void export() {
         Path base=photos.get(index);int stops=ev,temp=kelvin,ticket=revision;
         Page before=page;saving=true;
@@ -191,6 +207,7 @@ final class Album {
         }
         if(k==GLFW_KEY_F && !develop && !saving && !all.isEmpty()){favorites=!favorites;index=0;filter();return;}
         if(photos.isEmpty() || saving)return;
+        if(k==GLFW_KEY_E && roll>=0 && !develop && (!grid || cells!=null)){contactSheet();return;}
         if(k==GLFW_KEY_F4 && !grid && !develop){draft=library.note(photos.get(index));return;}
         if(!develop && (k==GLFW_KEY_S || k==GLFW_KEY_DELETE || k>=GLFW_KEY_0 && k<=GLFW_KEY_5)){manage(k);return;}
         if(!develop && (k==GLFW_KEY_G || grid && k==GLFW_KEY_ENTER)){grid=!grid;reset();load();return;}
@@ -234,7 +251,7 @@ final class Album {
         if(!list.isEmpty())g.drawString((favorites?"收藏  ":"")+library.badge(list.get(index)),w-170,29);
         if(roll>=0)g.drawString("卷 "+(roll+1)+" / "+rolls.size()+"    "+rolls.get(roll).getFileName()+"    "+(list.isEmpty()?0:index+1)+" / "+list.size(),20,29);
         else if(!list.isEmpty())g.drawString((index+1)+" / "+list.size()+"     "+root.relativize(list.get(index))+"     ×"+zoom,20,29);
-        g.drawString(grid?"方向键 选择    Enter 查看    PgUp / PgDn 换卷":p.caption,20,h-56);
+        g.drawString(grid?"方向键 选择    Enter 查看    PgUp / PgDn 换卷"+(roll>=0?"    E 导出整卷接触表":""):p.caption,20,h-56);
         if(!grid && !list.isEmpty())g.drawString("F4 备注   "+library.note(list.get(index)),20,h-36);
         g.setColor(new Color(255,190,75));
         g.drawString(saving?"正在处理…":p.status,20,h/2);

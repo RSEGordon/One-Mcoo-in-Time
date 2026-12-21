@@ -55,13 +55,17 @@ final class CameraMenu {
         var v=view; var t=v.timing; var k=v.kit;
         if(!k.digital()) {
             boolean instant=k.body==CameraKit.Body.INSTANT;
-            Item media=action(instant?"更换相纸":"更换胶卷",k.stock().name,()->{close();v.bag();v.equipment.show(instant?5:2);});
+            Item media=action((instant?"相纸":"胶卷")+(k.locked()?" · 已锁定":" · 选择"),k.stock().name,()->{close();v.bag();v.equipment.show(instant?5:2);});
             Item timer=choices("自拍定时",v.drive,new String[]{"关","2 秒","10 秒"},i->v.drive=i);
             Item compensation=choice("曝光补偿",v.thirds,-12,12,i->String.format(java.util.Locale.ROOT,"%+.1f EV",i/3f),i->v.thirds=i);
             Item focus=action("对焦",v.af.mode.label,()->jump(3));
             Item change=action("更换机身",k.body.label,()->{close();v.bag();});
+            Item sound=toggle("机械音效",k.sounds,i->k.sounds=i!=0);
             if(instant) {
-                groups=List.of(group("拍立得",media,compensation,timer,focus,change));
+                Item border=choices("相纸边框",k.border,InstantPrint.BORDERS,i->k.border=i);
+                Item date=toggle("日期印记",k.stampDate,i->k.stampDate=i!=0);
+                Item signature=action("签名落款",k.signature.isEmpty()?"未设置":"已设置",()->{close();v.editSignature();});
+                groups=List.of(group("拍立得",media,compensation,timer,focus,border,date,signature,sound,change));
             } else {
                 Item filmLens=action("更换镜头",k.lens.name,()->{close();v.bag();v.equipment.show(1);});
                 Item meter=choices("测光方式",k.meter,CameraKit.FILM_METERS,v::meterMode);
@@ -70,9 +74,13 @@ final class CameraMenu {
                 Item lock=toggle("测光锁定",v.ae.locked,i->{if((i!=0)!=v.ae.locked)v.ae.lock(v.meter());});
                 Item screen=choices("对焦屏",k.screen,CameraKit.SCREENS,v::screen);
                 Item finder=choices("取景方式",k.rangefinder?2:k.waist?1:0,new String[]{"单反 · 眼平","单反 · 腰平","旁轴 · 黄斑"},v::finder);
-                Item gate=choice("胶片规格 / 画幅",k.gate.ordinal(),0,CameraKit.Gate.values().length-1,i->{var g=CameraKit.Gate.values()[i];return g.title+"   ·   "+g.frames+" 张";},v::filmGate);
+                Item gate=k.locked()?action("画幅 · 已锁定",k.gate.title,null):choice("胶片规格 / 画幅",k.gate.ordinal(),0,CameraKit.Gate.values().length-1,i->{var g=CameraKit.Gate.values()[i];return g.title+"   ·   "+g.frames+" 张";},v::filmGate);
                 Item rolls=action("已拍完的胶卷","Backspace",()->{close();v.playback();});
-                groups=List.of(group("胶片相机",media,filmLens,manual,v.apertureItem(),v.shutterItem(),compensation,meter,spot,lock,screen,finder,focus,timer,rolls,gate));
+                Item advance=choices("过片方式",k.manualWind?0:1,new String[]{"手动 · V","自动"},i->{
+                    if(i==1 && k.needsWind()){k.wind();v.mechanism.wind();}
+                    k.manualWind=i==0;
+                });
+                groups=List.of(group("胶片相机",media,filmLens,manual,v.apertureItem(),v.shutterItem(),compensation,meter,spot,lock,screen,finder,focus,timer,rolls,gate,advance,sound,change));
             }
             return;
         }
@@ -351,8 +359,8 @@ final class CameraMenu {
     }
 
     private Rectangle analogCell(int i) {
-        return view.kit.body==CameraKit.Body.INSTANT ? new Rectangle(324,76+i*66,386,58)
-                : new Rectangle(22+i%3*234,81+i/3*67,226,62);
+        return view.kit.body==CameraKit.Body.INSTANT ? new Rectangle(324,64+i*39,386,35)
+                : new Rectangle(22+i%3*234,78+i/3*56,226,52);
     }
     private int analogHit(int x,int y) {
         for(int i=0;i<items().size();i++) if(analogCell(i).contains(x,y)) return i;
@@ -366,14 +374,16 @@ final class CameraMenu {
         label(g,instant?"拍立得    /    INSTANT":"胶片相机    /    "+k.gate.title,24,43,22,instant?ink:amber);
         label(g,"ISO "+k.stock().iso+"      剩余 "+k.remaining()+" / "+k.capacity(),490,42,18,instant?ink:WHITE);
         if(instant) {
-            g.setColor(Color.WHITE);g.fillRect(25,76,267,326);
+            var imprint=InstantPrint.imprint(k,java.time.LocalDateTime.now());
+            g.setColor(imprint.border());g.fillRect(25,76,267,326);
             g.setColor(ink);g.fillRect(42,93,233,233);
             for(int i=0;i<5;i++) {
                 int shade=65+i*40;
                 g.setColor(k.stock().chroma==0?new Color(shade,shade,shade):new Color[]{new Color(214,77,60),new Color(242,151,54),amber,new Color(72,158,114),new Color(68,129,179)}[i]);
                 g.fillRect(42+i*46,93,47,233);
             }
-            label(g,"65 mm    F8    ·    1 : 1",58,369,18,ink);
+            var preview=(Graphics2D)g.create();preview.translate(25,76);imprint.draw(preview,17,233);preview.dispose();
+            label(g,"65 mm    F8    ·    1 : 1",66,390,15,imprint.border().getGreen()<100?WHITE:ink);
         } else {
             g.setColor(amber);for(int x=24;x<720;x+=26)g.fillRoundRect(x,63,14,10,3,3);
         }
@@ -382,8 +392,8 @@ final class CameraMenu {
             g.setColor(i==row?amber:instant?Color.WHITE:new Color(57,53,48));
             g.fillRoundRect(r.x,r.y,r.width,r.height,8,8);
             Color text=i==row||instant?ink:WHITE;
-            label(g,item.name,r.x+14,r.y+(instant?36:21),15,text);
-            label(g,item.value,r.x+(instant?192:14),r.y+(instant?36:49),instant?18:item.value.length()>13?16:18,text);
+            label(g,item.name,r.x+14,r.y+(instant?23:18),14,text);
+            label(g,item.value,r.x+(instant?179:14),r.y+(instant?23:42),instant?16:item.value.length()>13?15:17,text);
         }
     }
 }

@@ -124,6 +124,9 @@ final class Equipment {
         }
     }
     void choose(Viewfinder v,int hit) {
+        if((tab==2 || tab==5) && hit>=0 && hit<count() && media[hit]!=kit.stock() && !kit.canChange()){
+            v.notify(kit.blockedChange());return;
+        }
         if(hit==20) { open=false; kit.save(); }
         if(hit==21 && (tab==2 || tab==5) && kit.remaining()==0)kit.reload();
         if(kit.body==Body.DIGITAL && hit==22) dropdown=dropdown<0?styleIndex():-1;
@@ -140,8 +143,8 @@ final class Equipment {
             switch(tab) {
                 case 0 -> {v.changeBody(Body.values()[hit]);locate();loadMedia();}
                 case 1 -> { kit.lens=list[first+hit]; v.fitLens(); }
-                case 2 -> {kit.film=media[hit];v.ae.locked=false;}
-                case 5 -> kit.instant=media[hit];
+                case 2 -> {kit.film=media[hit];v.ae.locked=false;kit.resumeLegacy();}
+                case 5 -> {kit.instant=media[hit];kit.resumeLegacy();}
                 case 3 -> v.meterMode(hit);
                 case 4 -> {
                     row=hit;
@@ -195,7 +198,7 @@ final class Equipment {
             label(g,kit.body.label,26,366,20,WHITE);
             label(g,kit.body==Body.FILM?kit.gate.title+"   "+kit.gate.specs():kit.body.specs,26,390,14,DIM);
             label(g,kit.body==Body.INSTANT?"固定镜头   65mm  F8":kit.lens.name+"    "+kit.lens.label(),26,418,15,WHITE);
-            label(g,kit.stock()==null?kit.meterName():kit.stock().name+"    ISO "+kit.stock().iso+"    剩余 "+kit.remaining()+" 张",26,446,15,GOLD);
+            label(g,kit.stock()==null?kit.meterName():kit.stock().name+"    ISO "+kit.stock().iso+"    剩余 "+kit.remaining()+" 张"+(kit.locked()?" · 已锁定":""),26,446,15,GOLD);
         }
         if(tab==1){
             label(g,GROUPS[group]+"   /   "+list.length+" 支",397,129,16,GOLD);
