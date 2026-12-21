@@ -228,7 +228,7 @@ public final class Viewfinder extends Screen {
         }
         histogram.correction=0;histogram.sampled=0;overlay.invalidate();
     }
-    public boolean externalMount(){return kit.action() && actionRig.mount!=0;}
+    public boolean externalMount(){return kit.action() && actionRig.selected()!=0;}
     public static Viewfinder active() {
         var mc = Minecraft.getInstance();
         if (mc == null || mc.gui == null) return null;
@@ -824,8 +824,8 @@ public final class Viewfinder extends Screen {
                 case GLFW_KEY_H -> {actionRig.horizon=!actionRig.horizon;notify(actionRig.horizon?"地平线锁定":"地平线自由");return true;}
                 case GLFW_KEY_G -> {actionRig.field=(actionRig.field+1)%3;notify(ActionRig.FIELD[actionRig.field]);return true;}
                 case GLFW_KEY_K -> {timing.stabilization=(timing.stabilization+1)%3;notify("防抖 · "+ActionRig.STEADY[timing.stabilization]);return true;}
-                case GLFW_KEY_P -> {actionRig.mount=(actionRig.mount+1)%ActionRig.MOUNTS.length;notify(ActionRig.MOUNTS[actionRig.mount]);return true;}
-                case GLFW_KEY_R -> {actionRig.horizon=false;actionRig.field=actionRig.mount=0;actionRig.reset();}
+                case GLFW_KEY_P -> {actionRig.cycle((event.modifiers()&GLFW_MOD_SHIFT)!=0?-1:1);notify(actionRig.label());return true;}
+                case GLFW_KEY_R -> {actionRig.horizon=false;actionRig.field=0;actionRig.select(0);actionRig.reset();}
             }
         }
         if(shiftLens() && key>=GLFW_KEY_RIGHT && key<=GLFW_KEY_UP) {

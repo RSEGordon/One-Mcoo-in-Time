@@ -201,9 +201,13 @@ final class CameraMenu {
             Item focus=first(focusGroups,0),area=first(focusGroups,1),target=first(focusGroups,2),peak=first(focusGroups,3);
             Item ev=first(colorGroups,1), meter=colorGroups.get(2), wb=first(colorGroups,3),look=first(colorGroups,4);
             var rig=v.actionRig;
+            boolean airplane=rig.aircraft;
             Item actionRig=group("运动防抖",choices("电子防抖",t.stabilization,ActionRig.STEADY,i->t.stabilization=i),
                     toggle("地平线锁定",rig.horizon,i->rig.horizon=i!=0),choices("镜头视角",rig.field,ActionRig.FIELD,i->rig.field=i),
-                    choices("载具机位",rig.mount,ActionRig.MOUNTS,i->rig.mount=i));
+                    choices(airplane?"飞机机位":"载具机位",rig.selected(),rig.mounts(),i->{
+                        // The passenger may dismount while this picker is open.
+                        if(airplane)rig.airMount=i;else rig.mount=i;
+                    }));
             groups=switch(k.layout) {
                 case DJI -> List.of(
                         group("控制中心",dial,actionRig,monitor,bag,grid,peak,lens,optics,layout,user,auto,frame),

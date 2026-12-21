@@ -108,7 +108,7 @@ final class FinderDisplay {
                 Math.round(v.bank),v.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.grid,v.look,v.aperture(),v.iso(),v.ae.mode,v.ae.locked,v.ae.zebra,v.timing.aspect);
         if(v.kit.body==CameraKit.Body.INSTANT)hash=31*hash+InstantPrint.frame(now);
         if(v.kit.digital())hash=Objects.hash(hash,v.ae.monitor,v.ae.guide,v.ae.rgb,v.ae.sensor,v.white,v.ae.tint,v.pass.rawGuide);
-        if(v.kit.action())hash=Objects.hash(hash,v.actionRig.horizon,v.actionRig.mount,v.actionRig.field,v.timing.stabilization);
+        if(v.kit.action())hash=Objects.hash(hash,v.actionRig.horizon,v.actionRig.label(),v.actionRig.field,v.timing.stabilization);
         if(v.kit.body==CameraKit.Body.FILM)hash=Objects.hash(hash,v.kit.needsWind(),v.mechanism.winding(now)?now/25_000_000L:0,v.parallax());
         if (dirty || hash != state) {
             g = surface.createGraphics();
@@ -343,7 +343,7 @@ final class FinderDisplay {
             g.fillRect(0,0,w,88);
             text("ACTION   /   "+v.dial.title,112,31,17,AMBER);
             var rig=v.actionRig;
-            text(ActionRig.FIELD[rig.field]+"   ·   "+ActionRig.STEADY[v.timing.stabilization]+"   ·   "+(rig.horizon?"水平锁定":"自由")+"   ·   "+ActionRig.MOUNTS[rig.mount],172,60,14,WHITE);
+            text(ActionRig.FIELD[rig.field]+"   ·   "+ActionRig.STEADY[v.timing.stabilization]+"   ·   "+(rig.horizon?"水平锁定":"自由")+"   ·   "+rig.label(),172,60,14,WHITE);
             text(v.focalLabel()+" mm    "+v.value(APERTURE)+"    "+v.value(SHUTTER)+"    ISO "+v.iso(),w/2,h-32,18,WHITE);
             text("Tab 控制中心    X PRO    B 机身",w-150,31,15,WHITE);return;
         }
@@ -487,7 +487,7 @@ final class FinderDisplay {
             text("运动相机    /    ACTION",x,y-90,20,WHITE);
             text("鼠标转向   WASD 移动   空格跳跃   滚轮变焦",x,y-35,17,WHITE);
             text("左键或 Enter 拍摄   右键中央对焦   V 录像",x,y+10,17,WHITE);
-            text("G 视角    K 防抖    H 地平线    P 载具机位",x,y+55,17,WHITE);
+            text("G 视角    K 防抖    H 地平线    P / Shift+P 切机位",x,y+55,17,WHITE);
             text("Tab 控制中心    X PRO    B 机身    Esc 退出",x,y+97,17,WHITE);
             text("按任意键返回",x,y+156,15,DIM);return;
         }
