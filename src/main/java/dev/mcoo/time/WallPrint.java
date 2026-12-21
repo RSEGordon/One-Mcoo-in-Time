@@ -38,12 +38,7 @@ public final class WallPrint {
         if(prints.size()>=32)return "本次游戏已挂满 32 张，请先取下一张";
         var id=Identifier.fromNamespaceAndPath("one_mcoo_in_time","wall/"+frame.getUUID());
         int side=512;
-        var paper=new BufferedImage(side,side,BufferedImage.TYPE_INT_RGB);
-        var g=paper.createGraphics();g.setColor(java.awt.Color.WHITE);g.fillRect(0,0,side,side);
-        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        double scale=(side-20.)/Math.max(photo.getWidth(),photo.getHeight());
-        int w=Math.max(1,(int)(photo.getWidth()*scale)),h=Math.max(1,(int)(photo.getHeight()*scale));
-        g.drawImage(photo,(side-w)/2,(side-h)/2,w,h,null);g.dispose();
+        var paper=PrintMount.current().render(photo,side);
         var tex=new DynamicTexture("One Mcoo print",side,side,true);
         var dst=tex.getPixels().getPixelBytes().order(java.nio.ByteOrder.nativeOrder()).asIntBuffer();
         for(int p:paper.getRGB(0,0,side,side,null,0,side))dst.put((p&0xff00ff00)|(p&255)<<16|(p>>16&255));

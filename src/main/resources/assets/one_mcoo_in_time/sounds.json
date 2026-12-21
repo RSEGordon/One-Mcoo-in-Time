@@ -1,5 +1,8 @@
 {
   "mirror": {"sounds":["one_mcoo_in_time:mirror"]},
+  "slr_open": {"sounds":["one_mcoo_in_time:slr_open"]},
+  "slr_close": {"sounds":["one_mcoo_in_time:slr_close"]},
+  "motor": {"sounds":["one_mcoo_in_time:motor"]},
   "curtain": {"sounds":["one_mcoo_in_time:curtain"]},
   "wind": {"sounds":["one_mcoo_in_time:wind"]},
   "eject": {"sounds":["one_mcoo_in_time:eject"]}

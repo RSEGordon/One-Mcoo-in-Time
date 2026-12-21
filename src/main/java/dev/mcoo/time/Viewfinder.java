@@ -45,9 +45,9 @@ public final class Viewfinder extends Screen {
     final CameraMenu settings=new CameraMenu();
     final Album album=new Album();
     private record BodyState(float focal,int stop,int speed,int white,int look,int thirds,int drive,Exposure exposure,
-                             CameraMenu.Dial dial,Optics optics,Focus focus,TimedDrive timing) {}
+                             CameraMenu.Dial dial,Optics optics,Focus focus,TimedDrive timing,Recipe recipe,boolean grid) {}
     private final java.util.EnumMap<CameraKit.Body,BodyState> bodies=new java.util.EnumMap<>(CameraKit.Body.class);
-    boolean grid, menu, help;
+    boolean grid, menu, help,hub;
     CameraMenu.Item picker;
     int draft;
     private int rolling;
@@ -93,9 +93,25 @@ public final class Viewfinder extends Screen {
     final ActionInput action=new ActionInput();
     final ActionRig actionRig=new ActionRig();
     final Mechanism mechanism=new Mechanism();
+    final HandMeter handMeter=new HandMeter();
+    final FilterTray filters=new FilterTray();
+    boolean film(){return kit.body==CameraKit.Body.FILM;}
+    void autoMeter(boolean enabled){
+        kit.filmAutoMeter=enabled;
+        ae.locked=false;
+        mode(enabled?Exposure.Mode.A:Exposure.Mode.M);
+        histogram.sampled=0;
+        if(!enabled)histogram.correction=0;
+        kit.save();overlay.invalidate();
+    }
+    void showMeter(){
+        if(!film() || Capture.busy() || countdown!=0)return;
+        rolling=0;touching=middle=false;playing=0;
+        handMeter.show(this);overlay.invalidate();
+    }
     String signing;
     void editSignature(){signing=kit.signature;overlay.invalidate();}
-    private boolean actionLive(){return kit.action() && !menu && !settings.open && !album.open && !help && !equipment.open;}
+    private boolean actionLive(){return kit.action() && !menu && !settings.open && !album.open && !help && !equipment.open && !filters.open;}
     public boolean actionMove(double x,double y){return actionLive() && action.move(x,y);}
     public boolean actionClick(int button,int state){
         if(!actionLive() || !action.captured)return false;
@@ -130,10 +146,9 @@ public final class Viewfinder extends Screen {
         if(kit.digital())restore(bank());
         else if(kit.body==CameraKit.Body.FILM && kit.filmManual)ae.mode=Exposure.Mode.M;
         fitLens();
-        if(kit.body==CameraKit.Body.FILM && kit.screen!=0)af.select(Focus.Mode.MANUAL);
     }
     boolean waist(){return kit.body==CameraKit.Body.FILM && kit.waist && !kit.rangefinder;}
-    boolean rf(){return kit.body==CameraKit.Body.FILM && kit.rangefinder && af.zoom==0 && display!=3 && !menu && !help && !settings.open && !equipment.open;}
+    boolean rf(){return film() && kit.rangefinder && !menu && !help && !settings.open && !equipment.open;}
     float parallax(){return rf() && af.plane>0?Math.min(.09f,.036f/(horizontalSpan()*af.plane)):0;}
     float parallaxY(){return -parallax()*22/36*width/Math.max(1,height);}
     void finder(int i){
@@ -143,8 +158,7 @@ public final class Viewfinder extends Screen {
     }
     void filmGate(int index){
         if(!kit.canChange()){notify(kit.blockedChange());return;}
-        kit.gate=CameraKit.Gate.values()[index];ae.locked=false;histogram.sampled=0;af.center();
-        kit.resumeLegacy();
+        kit.changeGate(CameraKit.Gate.values()[index]);ae.locked=false;histogram.sampled=0;fitLens();
         notify(kit.gate.title+"    "+kit.gate.specs());overlay.invalidate();
     }
     int focusScreen(){return kit.body==CameraKit.Body.FILM && af.manual()?kit.screen:0;}
@@ -152,7 +166,7 @@ public final class Viewfinder extends Screen {
         kit.screen=i;
         kit.rangefinder=i==2;
         if(kit.rangefinder)kit.waist=false;
-        if(i!=0 && !af.manual())af.select(Focus.Mode.MANUAL);
+        af.center();
         overlay.invalidate();
     }
     private String bank(){return (kit.action()?"ACTION.":"")+dial.name();}
@@ -220,7 +234,7 @@ public final class Viewfinder extends Screen {
     }
     void memory(int index,boolean write) {
         if(!kit.digital() || Capture.recordingLabel()!=null)return;
-        String key="C"+index;
+        String key=(kit.action()?"ACTION.":"")+"C"+index;
         if(write) {store(key);kit.save();notify(key+"  已注册拍摄设置");}
         else if(restore(key)) notify(key+"  已调用拍摄设置");
         else notify(key+"  尚未注册");
@@ -228,21 +242,22 @@ public final class Viewfinder extends Screen {
     }
     void changeBody(CameraKit.Body next) {
         if(next==kit.body) return;
+        handMeter.close();touching=false;display=0;
         rolling=0;
         if(kit.digital())store(bank());
-        bodies.put(kit.body,new BodyState(focal,stop,speed,white,look,thirds,drive,ae,dial,optics,af,timing));
-        if(kit.action() || next==CameraKit.Body.ACTION){playing=0;rig=ZERO;steadyPan=steadyTilt=0;actionRig.reset();}
+        bodies.put(kit.body,new BodyState(focal,stop,speed,white,look,thirds,drive,ae,dial,optics,af,timing,recipe,grid));
+        playing=0;rig=ZERO;start=end=null;steadyPan=steadyTilt=0;actionRig.reset();grid=false;
         kit.switchBody(next);
         var state=bodies.get(next);
         if(state==null) {
             focal=next==CameraKit.Body.FILM?50:18;stop=F4;speed=DEFAULT_SPEED;white=look=thirds=drive=0;
-            ae=new Exposure();dial=CameraMenu.Dial.PHOTO;optics=new Optics();af=new Focus();timing=new TimedDrive();fitLens();
+            recipe=Recipe.PRESETS[0];ae=new Exposure();dial=CameraMenu.Dial.PHOTO;optics=new Optics();af=new Focus();timing=new TimedDrive();fitLens();
             if(kit.digital())restore(bank());
             else if(next==CameraKit.Body.FILM && kit.filmManual)ae.mode=Exposure.Mode.M;
-            if(next==CameraKit.Body.FILM && kit.screen!=0)af.select(Focus.Mode.MANUAL);
         } else {
             focal=zoomTarget=state.focal;stop=state.stop;speed=state.speed;white=state.white;look=state.look;thirds=state.thirds;drive=state.drive;
             ae=state.exposure;dial=state.dial;optics=state.optics;af=state.focus;timing=state.timing;
+            recipe=state.recipe;grid=state.grid;
         }
         histogram.correction=0;histogram.sampled=0;overlay.invalidate();
     }
@@ -274,6 +289,7 @@ public final class Viewfinder extends Screen {
         if (minecraft.player == null) onClose();
     }
     @Override public void removed() {
+        handMeter.close();
         rolling=0;picker=null;
         action.sync(false);
         if(kit.digital())store(bank());
@@ -288,10 +304,17 @@ public final class Viewfinder extends Screen {
         super.removed();
     }
     void fitLens() {
+        kit.fitMount();
         focal=zoomTarget=Math.clamp(focal,kit.lens.min,kit.lens.max);
         optics.blades=kit.body==CameraKit.Body.INSTANT || kit.lens==CameraKit.Lens.FREE?6:kit.lens.blades;
         optics.profile(kit.lens,kit.body==CameraKit.Body.INSTANT);
         af.minimum=optics.minimum();
+        if(!kit.digital()){
+            af.area=Focus.Area.CENTER;af.target=Focus.Target.OFF;af.peaking=false;af.zoom=0;
+            af.select(Focus.Mode.MANUAL);
+            // 65 mm at f/8, 0.10 mm acceptable circle on the instant print.
+            if(!film())af.manualDistance(65f*65/(8*0.10f)/1000+.065f);
+        }
         if(af.manual())af.manualDistance(af.plane);
         af.center();
         overlay.invalidate();
@@ -337,6 +360,7 @@ public final class Viewfinder extends Screen {
         return Math.abs(x-.5)<=.5*Math.min(1,ratio/aspect) && Math.abs(y-.5)<=.5*Math.min(1,aspect/ratio);
     }
     private void touch(double mx,double my) {
+        if(!kit.digital())return;
         float x=touchLeft+(float)(waist()?1-mx/width:mx/width)/af.magnification()-parallax();
         float y=touchBottom+(1-(float)(my/height))/af.magnification()-parallaxY();
         if(!inFrame(x,y)) return;
@@ -345,7 +369,9 @@ public final class Viewfinder extends Screen {
     }
     public void focusFrame() {
         if(album.open)return;
-        if (Capture.tiles()==null && (!kit.digital() || kit.meter!=3 || display==1 || awb() || measureWhite)) {
+        if(film() && handMeter.open){
+            if(handMeter.requested)handMeter.measure(this);
+        }else if (Capture.tiles()==null && (film()?kit.filmAutoMeter:!kit.digital() || kit.meter!=3 || display==1 || awb() || measureWhite)) {
             if(measureWhite)histogram.sampled=0;
             histogram.sample(this);
             if(measureWhite){
@@ -354,7 +380,7 @@ public final class Viewfinder extends Screen {
                 else {white=CUSTOM;ae.customK=histogram.neutralK;ae.tint=histogram.neutralTint;notify("灰卡  "+ae.customK+" K   G/M "+ae.tint);}
             }
         }
-        pass.focusPending=true;
+        pass.focusPending=kit.digital();
     }
     public void assist(FrameInput targets) {
         if(minecraft.gui.screen()==this && !album.open && !settings.open && !equipment.open && !help &&
@@ -371,7 +397,7 @@ public final class Viewfinder extends Screen {
     }
     float maxAperture() { return kit.body==CameraKit.Body.INSTANT?8f:kit.lens.maximum(mm()); }
     private boolean fixedIris(){return kit.body==CameraKit.Body.INSTANT || kit.lens==CameraKit.Lens.MIRROR || kit.lens==CameraKit.Lens.PIPE;}
-    private float[] stops(){
+    float[] stops(){
         if(kit.lens==CameraKit.Lens.PIPE)return PIPE_STOPS;
         if(fixedIris())return FIXED;
         if(!kit.lens.closesAt16())return STOPS;
@@ -388,7 +414,7 @@ public final class Viewfinder extends Screen {
         float loss=transmission()==1?0:(float)(2*Math.log(transmission())/Math.log(2));
         float[] dial=stops();
         return ae.solve(dial,SPEEDS,first,Math.clamp(stop,first,dial.length-1),Math.max(minSpeed(),speed),Math.round(mm()),
-                kit.digital()?Exposure.ISOS[sensitivity]:kit.stock().iso,meter()+thirds/3f+loss);
+                kit.digital()?Exposure.ISOS[sensitivity]:kit.stock().iso,meter()+thirds/3f+loss+timing.fixedNd());
     }
     float aperture() {return stops()[reading().stop()];}
     int iso() {return reading().iso();}
@@ -404,15 +430,15 @@ public final class Viewfinder extends Screen {
         return awb()?Math.round(histogram.temperature):white==CUSTOM?ae.customK:TEMPS[white];
     }
     float meter() {return ae.locked?ae.lockedMeter:kit.digital() && kit.meter==3 && ae.mode!=Exposure.Mode.AUTO?0:histogram.correction;}
-    float deviation(){return exposure()-meter()-thirds/3f;}
-    String recommended(){
-        double s=referenceSpeed()/Math.pow(2,meter()+thirds/3f);
+    String recommendation(float reading,float f){
+        double t=f*transmission();double s=4000.0*iso()/(100*t*t)/Math.pow(2,reading+thirds/3f+timing.fixedNd());
         return (s<1./30?">30s":s>8000?"<1/8000":shutterText(SPEEDS[Exposure.nearest(SPEEDS,s,1)]));
     }
     void meterMode(int mode){kit.meter=mode;ae.locked=false;histogram.sampled=0;overlay.invalidate();}
     private double referenceSpeed() {double t=aperture()*transmission();return 4000.0*iso()/(100*t*t);}
     double shutter() {return SPEEDS[reading().speed()];}
     void mode(Exposure.Mode next) {
+        if(film() && !kit.filmAutoMeter && next!=Exposure.Mode.M){notify("自动测光已关闭 · J 取出测光表");return;}
         if(ae.mode==next)return;
         var old=reading();
         if(kit.body==CameraKit.Body.FILM)kit.filmManual=next==Exposure.Mode.M;
@@ -442,13 +468,12 @@ public final class Viewfinder extends Screen {
     float exposure() {
         var run=Capture.drive();
         if(run!=null && !run.autoMeter) return run.lockedEv+run.offsetEV();
-        if(!kit.digital())return (float)(Math.log(referenceSpeed()/shutter())/Math.log(2));
-        // Auto-ND keeps the reference brightness while a slow shutter changes motion rendition.
-        if(durationNs()!=0 && shutter()<=4) {
-            double seconds=shutter()==0?1:1/shutter();
-            return timing.slowEv(referenceSpeed(),seconds,meter())+thirds/3f;
-        }
-        return (ae.mode==Exposure.Mode.M && !ae.automatic()?thirds/3f:0) + (float)(Math.log(referenceSpeed()/shutter())/Math.log(2));
+        // The time-weighted stack is a mean, so apply the shutter's full duration exactly once.
+        // Bulb starts at one second; Run.elapsedGain supplies the measured time on resolve.
+        double speed=shutter();
+        float ev=(float)(Math.log(referenceSpeed()/(speed==0?1:speed))/Math.log(2));
+        if(timing.nd==TimedDrive.AUTO_ND)return Math.min(ev,meter()+thirds/3f);
+        return ev-timing.fixedNd();
     }
     public void preview(FrameInput targets) {
         if(pass.stackDrawn || album.open) return;
@@ -595,6 +620,7 @@ public final class Viewfinder extends Screen {
         stop=Math.clamp(Math.clamp(stop,first,length-1)+delta,first,length-1);
     }
     void openMenu(int next) {
+        if(film() && next==3){showMeter();return;}
         if(!kit.digital() && next!=3) {
             if(next==0) {bag();equipment.show(kit.body==CameraKit.Body.FILM?2:5);}
             else if(next==1 && kit.body==CameraKit.Body.FILM) {bag();equipment.show(1);}
@@ -627,11 +653,11 @@ public final class Viewfinder extends Screen {
         if (delayedMovie || timing.intervalPhotos || timing.burst!=0 || durationNs()!=0 || timing.processed()) {
             boolean lapse=delayedMovie;
             delayedMovie=false;
-            if(!Capture.startDrive(this,lapse)) notify(Capture.status);else mechanism.release(kit);
+            if(!Capture.startDrive(this,lapse)) notify(Capture.status);else mechanism.release(kit,shutter());
             return;
         }
         if (Capture.request(kit.selected())) {
-            if(kit.body==CameraKit.Body.FILM)mechanism.release(kit);
+            if(film())mechanism.release(kit,shutter());
             else flashUntil = System.nanoTime()+100_000_000L;
         }
         else notify(Capture.status);
@@ -651,6 +677,8 @@ public final class Viewfinder extends Screen {
     }
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
         if(signing!=null || dy==0)return true;
+        if(filters.open){overlay.filterClick(this,x,y,dy>0?1:-1,false);return true;}
+        if(handMeter.open){handMeter.step(dy>0?1:-1);overlay.invalidate();return true;}
         if(picker!=null){pickStep(dy>0?-1:1);return true;}
         if(Capture.drive()!=null || countdown!=0) return true;
         if(actionLive()){zoom(dy);return true;}
@@ -673,12 +701,15 @@ public final class Viewfinder extends Screen {
         } else if (middle) {
             playing = 0;
             rig = new Pose(rig.pan,rig.tilt,rig.roll,rig.x,rig.y,Math.clamp(rig.z-d*.25f,-6,6));
-        } else if ((af.manual() || af.mode==Focus.Mode.DMF) && !minecraft.hasControlDown()) af.ring(dy);
+        } else if (kit.body==CameraKit.Body.INSTANT)return true;
+        else if ((af.manual() || af.mode==Focus.Mode.DMF) && !minecraft.hasControlDown()) af.ring(dy*(minecraft.hasShiftDown()?.15:1));
         else zoom(dy*(minecraft.hasShiftDown()?.12:1));
         return true;
     }
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
         if(signing!=null || Capture.exposing())return true;
+        if(filters.open){overlay.filterClick(this,e.x(),e.y(),0,e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
+        if(handMeter.open){overlay.meterClick(this,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if(picker!=null){
             int index=overlay.pickHit(this,e.x(),e.y());
             if(e.button()==GLFW_MOUSE_BUTTON_LEFT && index>=picker.min() && index<=picker.max()) {draft=index;acceptPick();}
@@ -688,9 +719,12 @@ public final class Viewfinder extends Screen {
         if(album.open) {overlay.albumClick(this,e.x(),e.y(),e.button()==1);return true;}
         if(Capture.drive()!=null || countdown!=0) return true;
         if(settings.open) {overlay.clickMenu(this,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
-        if (help) { help = false; return true; }
+        if (help) {overlay.hubClick(this,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         int hit = overlay.hit(this, e.x(), e.y());
         if (equipment.open) { equipment.choose(this,hit); return true; }
+        if(hit==FinderDisplay.PLAY){playback();return true;}
+        if(hit==FinderDisplay.FILTER){filters.show(this);return true;}
+        if(hit==FinderDisplay.SHORTCUTS){hub=help=true;overlay.invalidate();return true;}
         if(menu && e.button()==GLFW_MOUSE_BUTTON_RIGHT){menu=false;overlay.invalidate();return true;}
         if (hit >= 0) {
             selected = hit;
@@ -699,6 +733,8 @@ public final class Viewfinder extends Screen {
             quickAdjust(delta);
         } else if(hit==FinderDisplay.MENU) {
             if(Capture.recordingLabel()==null) settings.show(this);
+        } else if(hit==FinderDisplay.METER) {
+            showMeter();
         } else if(hit==FinderDisplay.DIAL) {
             cycleDial(e.button()==GLFW_MOUSE_BUTTON_RIGHT?-1:1);
         } else if (hit == FinderDisplay.AF) openMenu(3);
@@ -713,7 +749,7 @@ public final class Viewfinder extends Screen {
         else if (hit == FinderDisplay.HELP) help = true;
         else if (menu) menu = false;
         else if (e.button() == GLFW_MOUSE_BUTTON_MIDDLE) middle = true;
-        else if (e.button() == GLFW_MOUSE_BUTTON_LEFT) {
+        else if (e.button() == GLFW_MOUSE_BUTTON_LEFT && kit.digital()) {
             touching=true;
             touchLeft=af.origin(af.x);
             touchBottom=af.origin(af.y);
@@ -731,7 +767,7 @@ public final class Viewfinder extends Screen {
         if(signing!=null)return true;
         if(equipment.open && equipment.rotating){equipment.rotate(dx/width);overlay.invalidate();return true;}
         if(Capture.drive()!=null && (Capture.tiles()!=null || Capture.drive().stack!=TimedDrive.Stack.OFF))return true;
-        if (menu || help || equipment.open || settings.open || album.open) return true;
+        if (menu || help || equipment.open || settings.open || album.open || handMeter.open || filters.open) return true;
         if (e.button() == GLFW_MOUSE_BUTTON_LEFT) { if(touching) touch(e.x(),e.y()); return true; }
         playing = 0;
         float scale = verticalFov()/height;
@@ -752,9 +788,9 @@ public final class Viewfinder extends Screen {
     }
     void hiore() { minecraft.setScreenAndShow(new CameraScreen(this)); }
     void playback() {
-        if(kit.body==CameraKit.Body.INSTANT || Capture.recordingLabel()!=null)return;
+        if(Capture.recordingLabel()!=null)return;
         touching=middle=false;
-        album.show(Capture.albumRoot(),recipe,kit.body==CameraKit.Body.FILM);
+        album.show(Capture.albumRoot(),recipe,kit.body);
     }
     private void cycleDial(int d) {
         if(Capture.recordingLabel()!=null) return;
@@ -798,6 +834,15 @@ public final class Viewfinder extends Screen {
         try {return handleKey(event);}finally{if(minecraft.gui.screen()==this)action.sync(actionLive());}
     }
     private boolean handleKey(KeyEvent event) {
+        if(!album.typing() && signing==null && (event.modifiers()&GLFW_MOD_CONTROL)!=0){
+            switch(event.key()){
+                case GLFW_KEY_EQUAL,GLFW_KEY_KP_ADD -> {scaleUi(1);return true;}
+                case GLFW_KEY_MINUS,GLFW_KEY_KP_SUBTRACT -> {scaleUi(-1);return true;}
+                case GLFW_KEY_0,GLFW_KEY_KP_0 -> {scaleUi(0);return true;}
+            }
+        }
+        if(filters.open){filters.key(this,event.key());return true;}
+        if(handMeter.open){handMeter.key(event.key());overlay.invalidate();return true;}
         if(picker!=null){
             switch(event.key()){
                 case GLFW_KEY_UP,GLFW_KEY_LEFT -> pickStep(-1);
@@ -837,12 +882,21 @@ public final class Viewfinder extends Screen {
             return true;
         }
         if (equipment.open) { equipment.key(this,event.key()); return true; }
-        if (help) { help = false; return true; }
-        if(!kit.digital()) {
+        if (help) {boolean directory=hub;help=hub=false;if(!directory || event.key()==GLFW_KEY_ESCAPE || event.key()==GLFW_KEY_SLASH)return true;}
+        if(event.key()==GLFW_KEY_F10 && kit.body!=CameraKit.Body.INSTANT){menu=false;filters.show(this);return true;}
+        if(!kit.digital()){
+            switch(event.key()){
+                case GLFW_KEY_D,GLFW_KEY_H -> {display=display==0?2:0;overlay.invalidate();return true;}
+                case GLFW_KEY_J -> {showMeter();return true;}
+                case GLFW_KEY_U -> {if(film() && kit.filmAutoMeter)ae.lock(meter());else showMeter();overlay.invalidate();return true;}
+                case GLFW_KEY_N,GLFW_KEY_K,GLFW_KEY_Z,GLFW_KEY_G -> {return true;}
+                case GLFW_KEY_COMMA,GLFW_KEY_PERIOD,GLFW_KEY_O,GLFW_KEY_L -> {if(!film())return true;}
+                case GLFW_KEY_R -> {rig=ZERO;playing=0;rolling=0;af.center();overlay.invalidate();return true;}
+                case GLFW_KEY_1,GLFW_KEY_2,GLFW_KEY_P,GLFW_KEY_F9 -> {return true;}
+            }
             switch(event.key()) {
                 case GLFW_KEY_I -> {if(kit.body==CameraKit.Body.FILM){screen((kit.screen+1)%CameraKit.SCREENS.length);notify(CameraKit.SCREENS[kit.screen]);}return true;}
                 case GLFW_KEY_W -> {if(kit.body==CameraKit.Body.FILM){finder(kit.rangefinder?0:waist()?2:1);notify(kit.rangefinder?"旁轴 · 黄斑":waist()?"单反腰平 · 左右反像":"单反眼平");}return true;}
-                case GLFW_KEY_U -> {if(kit.body==CameraKit.Body.FILM){ae.lock(meter());overlay.invalidate();}return true;}
                 case GLFW_KEY_MINUS,GLFW_KEY_EQUAL -> {if(kit.body==CameraKit.Body.FILM && !menu)adjust(Setting.SHUTTER,event.key()==GLFW_KEY_MINUS?-1:1);return true;}
                 case GLFW_KEY_X, GLFW_KEY_F -> {bag();equipment.show(kit.body==CameraKit.Body.FILM?2:5);return true;}
                 case GLFW_KEY_Y -> {if(kit.body==CameraKit.Body.FILM)filmGate(Math.floorMod(kit.gate.ordinal()+((event.modifiers()&GLFW_MOD_SHIFT)!=0?-1:1),CameraKit.Gate.values().length));return true;}
@@ -890,6 +944,7 @@ public final class Viewfinder extends Screen {
         int key=kit.digital()?controls.mapped(event.key()):event.key();
         if(kit.action()){
             switch(key){
+                case GLFW_KEY_L,GLFW_KEY_O -> {filters.show(this);return true;}
                 case GLFW_KEY_H -> {actionRig.horizon=!actionRig.horizon;notify(actionRig.horizon?"地平线锁定":"地平线自由");return true;}
                 case GLFW_KEY_G -> {actionRig.field=(actionRig.field+1)%3;notify(ActionRig.FIELD[actionRig.field]);return true;}
                 case GLFW_KEY_K -> {timing.stabilization=(timing.stabilization+1)%3;notify("防抖 · "+ActionRig.STEADY[timing.stabilization]);return true;}
@@ -921,7 +976,7 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_X -> openMenu(0);
             case GLFW_KEY_L -> openMenu(1);
             case GLFW_KEY_O -> openMenu(2);
-            case GLFW_KEY_SLASH -> help = true;
+            case GLFW_KEY_SLASH -> {if(Capture.recordingLabel()==null)hub=help=true;}
             case GLFW_KEY_M -> adjust(Setting.MODE, 1);
             case GLFW_KEY_U -> {if(kit.digital()){ae.lock(meter());overlay.invalidate();}}
             case GLFW_KEY_GRAVE_ACCENT -> {if(kit.digital()){ae.zebra=ae.zebra==0?6:0;overlay.invalidate();}}
@@ -956,6 +1011,13 @@ public final class Viewfinder extends Screen {
             default -> { return super.keyPressed(event); }
         }
         return true;
+    }
+    void scaleUi(int direction){
+        var win=minecraft.getWindow();int value=kit.effectiveScale(win.getWidth(),win.getHeight());
+        int i=0;
+        if(direction>0){i=1;while(i<CameraKit.SCALES.length-1 && CameraKit.SCALES[i]<=value)i++;}
+        if(direction<0){i=CameraKit.SCALES.length-1;while(i>1 && CameraKit.SCALES[i]>=value)i--;}
+        kit.scale(i);overlay.invalidate();notify("界面大小 · "+CameraKit.scaleName(i));
     }
     private void videoButton() {
         if(dial!=CameraMenu.Dial.PHOTO && kit.stock()==null && Capture.recordingLabel()==null && (dial==CameraMenu.Dial.SQ || drive!=0)) {

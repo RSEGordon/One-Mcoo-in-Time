@@ -6,14 +6,9 @@
   "version": "${version}",
   "authors": ["RSEGordon"],
   "environment": "client",
-  "entrypoints": {
-    "main": ["dev.mcoo.time.maps.MapServer"],
-    "client": ["dev.mcoo.time.PhotoMap"]
-  },
   "mixins": ["one_mcoo_in_time.mixins.json"],
   "suggests": { "clair_de_mcoo": ">=3.3.0", "iris": "1.11.2" },
   "depends": {
-    "fabric-networking-api-v1": "*",
     "minecraft": "26.2",
     "fabricloader": ">=0.19.3",
     "java": ">=25",

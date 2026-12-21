@@ -55,39 +55,40 @@ final class CameraMenu {
     }
     private void rebuild() {
         var v=view; var t=v.timing; var k=v.kit;
+        Item scale=choice("界面大小",k.uiScale(),0,CameraKit.SCALES.length-1,CameraKit::scaleName,k::scale);
         if(!k.digital()) {
             boolean instant=k.body==CameraKit.Body.INSTANT;
             Item media=action((instant?"相纸":"胶卷")+(k.locked()?" · 已锁定":" · 选择"),k.stock().name,()->{close();v.bag();v.equipment.show(instant?5:2);});
             Item timer=choices("自拍定时",v.drive,new String[]{"关","2 秒","10 秒"},i->v.drive=i);
             Item compensation=choice("曝光补偿",v.thirds,-12,12,i->String.format(java.util.Locale.ROOT,"%+.1f EV",i/3f),i->v.thirds=i);
-            Item focus=action("对焦",v.af.mode.label,()->jump(3));
+            Item playback=action("回放相纸","Backspace",()->{close();v.playback();});
             Item change=action("更换机身",k.body.label,()->{close();v.bag();});
             Item sound=toggle("机械音效",k.sounds,i->k.sounds=i!=0);
             if(instant) {
                 Item border=choices("相纸边框",k.border,InstantPrint.BORDERS,i->k.border=i);
                 Item date=toggle("日期印记",k.stampDate,i->k.stampDate=i!=0);
                 Item signature=action("签名落款",k.signature.isEmpty()?"未设置":"已设置",()->{close();v.editSignature();});
-                Item map=PhotoMap.available()?toggle("拍后印地图 · 本次",PhotoMap.automatic()!=null,i->PhotoMap.enable(i!=0))
-                        :action("拍后印地图","服务端未启用",null);
-                groups=List.of(group("拍立得",media,compensation,timer,focus,border,date,signature,map,sound,change));
+                groups=List.of(group("拍立得",media,playback,compensation,timer,border,date,signature,sound,scale,change));
             } else {
                 Item filmLens=action("更换镜头",k.lens.name,()->{close();v.bag();v.equipment.show(1);});
                 Item meter=choices("测光方式",k.meter,CameraKit.FILM_METERS,v::meterMode);
-                Item manual=choices("测光控制",v.ae.fixedTime()?1:0,new String[]{"自动 · A","手动 · M"},i->v.mode(i==0?Exposure.Mode.A:Exposure.Mode.M));
+                Item automatic=toggle("自动测光",k.filmAutoMeter,i->v.autoMeter(i!=0));
+                Item manual=k.filmAutoMeter?choices("曝光方式",v.ae.fixedTime()?1:0,new String[]{"光圈优先 · A","手动曝光 · M"},i->v.mode(i==0?Exposure.Mode.A:Exposure.Mode.M)):action("曝光方式","手动曝光 · M",null);
+                Item handheld=action("手持测光表","J  取出",()->{close();v.showMeter();});
                 Item spot=choices("点测光直径",k.spot,new String[]{"小 · 5%","中 · 10%","大 · 20%"},i->{k.spot=i;v.meterMode(2);});
-                Item lock=toggle("测光锁定",v.ae.locked,i->{if((i!=0)!=v.ae.locked)v.ae.lock(v.meter());});
+                Item lock=k.filmAutoMeter?toggle("测光锁定",v.ae.locked,i->{if((i!=0)!=v.ae.locked)v.ae.lock(v.meter());}):action("测光锁定","机内表已关",null);
                 Item screen=choices("对焦屏",k.screen,CameraKit.SCREENS,v::screen);
                 Item finder=choices("取景方式",k.rangefinder?2:k.waist?1:0,new String[]{"单反 · 眼平","单反 · 腰平","旁轴 · 黄斑"},v::finder);
                 Item gate=k.locked()?action("画幅 · 已锁定",k.gate.title,null):choice("胶片规格 / 画幅",k.gate.ordinal(),0,CameraKit.Gate.values().length-1,i->{var g=CameraKit.Gate.values()[i];return g.title+"   ·   "+g.frames+" 张";},v::filmGate);
                 Item rolls=action("胶卷暗盒","Backspace",()->{close();v.playback();});
                 Item rewind=k.locked() && !Capture.busy()?choices("提前收卷",0,new String[]{"取消 · 保留当前卷","确认封卷 · 剩余 "+k.remaining()+" 格全黑"},i->{
-                    if(i==1){close();v.mechanism.wind();Capture.rewind();}
+                    if(i==1){close();Capture.rewind();}
                 }):action("提前收卷",Capture.busy()?"写入中":"无未完卷",null);
                 Item advance=choices("过片方式",k.manualWind?0:1,new String[]{"手动 · V","自动"},i->{
                     if(i==1 && k.needsWind()){k.wind();v.mechanism.wind();}
                     k.manualWind=i==0;
                 });
-                groups=List.of(group("胶片相机",media,filmLens,manual,v.apertureItem(),v.shutterItem(),compensation,meter,spot,lock,screen,finder,focus,timer,rolls,gate,advance,sound,change,rewind));
+                groups=List.of(group("胶片相机",media,filmLens,gate,automatic,manual,handheld,v.apertureItem(),v.shutterItem(),compensation,meter,spot,lock,screen,finder,timer,rolls,advance,sound,scale,change,rewind));
             }
             return;
         }
@@ -115,7 +116,7 @@ final class CameraMenu {
         Item delay=choices(still?"拍摄模式":"自拍定时",v.driveIndex(),still?new String[]{"单张拍摄","自拍定时 2秒","自拍定时 10秒","低速连拍 3 fps","高速连拍 8 fps"}:new String[]{"关","2秒","10秒"},v::setDrive);
         Item steady=choices("取景防抖",t.stabilization,new String[]{"关","标准","仅俯仰"},i->t.stabilization=i);
         Item slow=group("慢门合成",choices("合成方式",t.trails?1:0,new String[]{"时间平均","光轨 · 变亮"},i->t.trails=i!=0),
-                choice("减光镜",t.nd,0,17,i->i==0?"自动 ND":i==1?"无 ND":"ND "+(i-1)+" 档",i->t.nd=i),follow);
+                choice("减光镜",t.nd,0,TimedDrive.AUTO_ND,TimedDrive::ndLabel,i->t.nd=i),follow);
         {
             Item photo=choice("文件格式（静止影像）",k.selected().ordinal(),0,Capture.supportsHdr()?Capture.Format.values().length-1:1,
                     i->Capture.Format.values()[i].label,i->k.photo=Capture.Format.values()[i]);
@@ -199,7 +200,7 @@ final class CameraMenu {
                                     v.dial==Dial.SQ?group("照相模式",exposure,sq):mode,group("拍摄选项",delay),group("快门/静音",slow));
                     case 1 -> colorGroups;
                     case 2 -> focusGroups;
-                    default -> List.of(group("操作自定义",layout,buttons,lens,glass,assist),group("器材",bag,hiore,corrections),user);
+                    default -> List.of(group("操作自定义",scale,layout,buttons,lens,glass,assist),group("器材",bag,hiore,corrections),user);
                 };
                 return;
             }
@@ -207,7 +208,7 @@ final class CameraMenu {
                     new String[]{"照片","视频","慢和快动作","延时摄影"},i->{v.setDial(Dial.values()[Math.min(i,2)]);if(i>=2)t.slowQuick=i==2;});
             Item shutter=v.shutterItem(),aperture=v.apertureItem(),fps=rate(k);
             lapse=withMode(lapse,false); speed=withMode(speed,true);
-            Item system=group("设置",layout,bag,user,grid,lens,optics,assist,buttons);
+            Item system=group("设置",scale,layout,bag,user,grid,group("镜头与光学",lens,optics),assist,buttons);
             Item focus=first(focusGroups,0),area=first(focusGroups,1),target=first(focusGroups,2),peak=first(focusGroups,3);
             Item ev=first(colorGroups,1), meter=colorGroups.get(2), wb=first(colorGroups,3),look=first(colorGroups,4);
             var rig=v.actionRig;
@@ -220,7 +221,7 @@ final class CameraMenu {
                     }));
             groups=switch(k.layout) {
                 case DJI -> List.of(
-                        group("控制中心",dial,actionRig,monitor,bag,grid,peak,lens,optics,layout,user,auto,frame),
+                        group("控制中心",dial,actionRig,playback,bag,grid,peak,scale,monitor,layout,grade,auto,frame),
                         group("拍摄参数",dial,still?photo:movie,still?delay.named("快门释放"):fps,interval,lapse,speed,bulb,slow,buttons),
                         group("PRO",exposure,shutter,aperture,iso,ev,wb,look,focus,area,target,meter,assist));
                 case NIKON -> List.of(
@@ -234,7 +235,7 @@ final class CameraMenu {
                         group("HOME",fps.named("FPS"),shutter.named("SHUTTER"),iso.named("EI"),slow.children.get(1).named("ND"),look.named("LOOK"),wb.named("WB")),
                         group("Recording",dial,movie,fps,photo,interval,lapse,speed,steady),
                         group("Monitoring",look,grid,peak,assist,focus,area,target,monitor),
-                        group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",layout,bulb,delay,bag,user,group("按键与镜头",buttons,lens),optics,frame));
+                        group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",scale,layout,bulb,delay,bag,user,group("按键与镜头",buttons,lens,optics),frame));
                 default -> throw new IllegalStateException();
             };
         }
@@ -403,7 +404,7 @@ final class CameraMenu {
     }
 
     private Rectangle analogCell(int i) {
-        return view.kit.body==CameraKit.Body.INSTANT ? new Rectangle(324,60+i*36,386,33)
+        return view.kit.body==CameraKit.Body.INSTANT ? new Rectangle(324,58+i*33,386,31)
                 : new Rectangle(22+i%3*234,62+i/3*51,226,48);
     }
     private int analogHit(int x,int y) {

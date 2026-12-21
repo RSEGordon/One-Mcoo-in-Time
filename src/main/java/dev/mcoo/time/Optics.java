@@ -201,10 +201,10 @@ final class Optics {
     private Path file;
     CubeLut lut;
     int blades=6, bokeh = 5, arc, vignette, fringe, mix = 10;
-    private String filterName() {
+    String filterName() {
         return switch(diffuser) { case 1 -> "黑柔"; case 2 -> "白柔"; case 3 -> "星光镜"; default -> "无"; };
     }
-    private String filterSpec() {
+    String filterSpec() {
         if(diffuser==0) return "—";
         if(diffuser==3) return diffractionBlades()+" 线";
         return switch(grade) {case 0 -> "1/8"; case 1 -> "1/4"; case 2 -> "1/2"; default -> "1";};
@@ -233,6 +233,8 @@ final class Optics {
                     .sorted().toList();
         }
     }
+    void removeLut(){file=null;lut=null;mix=10;}
+    boolean hasLuts(){return !files.isEmpty();}
     int spikes() { int n=diffractionBlades(); return n%2==0?n:2*n; }
     String value(int index,Viewfinder view) {
         return switch (Control.values()[index]) {

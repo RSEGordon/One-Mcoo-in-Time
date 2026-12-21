@@ -190,7 +190,8 @@ final class PhotoPass {
             void main() {
                 vec2 origin=clamp(focus-.5/zoom,vec2(0),vec2(1.0-1.0/zoom));
                 vec2 p=origin+vec2(waist?1.-uv.x:uv.x,uv.y)/zoom;
-                vec2 finderPoint=p-parallax;
+                // Parallax shifts the scene and bright frame, never the physical focusing patch.
+                vec2 finderPoint=p;
                 if(parallax!=vec2(0.) && aperture>0.) {
                     float z=lightDepth(p);
                     p-=parallax*clamp(manualFocus/max(.2,z),0.,1.5);
@@ -334,7 +335,7 @@ final class PhotoPass {
                 vec3 signal=(charge+normal*sqrt(charge+readVariance))/electrons;
                 return clamp(signal,0.,8.*clamp(isoGain,0.5,1.));
             }
-            uniform bool rawOutput, resolveStack;
+            uniform bool rawOutput, resolveStack, integrateCharge;
             uniform float elapsedGain;
             uniform int look, lutSize, stock, frameNo;
             uniform bool scatterOn;
@@ -525,7 +526,7 @@ final class PhotoPass {
                     vec3 haloLight=max(spread-.65,vec3(0));
                     color+=vec3(1.,.21,.07)*emulsion.w*dot(haloLight,vec3(.5,.4,.1));
                 }
-                if(isoGain>0.) color=sensorSample(color);
+                if(isoGain>0. && !integrateCharge) color=sensorSample(color);
                 return color;
             }
             void main() {
@@ -534,6 +535,7 @@ final class PhotoPass {
                 if(resolveStack) {
                     vec4 sum=texelFetch(scene,ivec2(gl_FragCoord.xy),0);
                     color=sum.rgb*elapsedGain/(fusion==0?1.:max(sum.a,1e-10));
+                    if(integrateCharge)color=sensorSample(color);
                 } else {
                     vec2 samplePoint=uv;
                     vec4 anchor=vec4(0);
@@ -793,7 +795,7 @@ final class PhotoPass {
         glUniform1i(glGetUniformLocation(id,"hasEmitters"),view.layers.depth!=0?1:0);
         glUniform1f(glGetUniformLocation(id,"lens"),view.mm());
         glUniform1f(glGetUniformLocation(id,"maxAperture"),view.maxAperture());
-        glUniform1f(glGetUniformLocation(id,"softness"),view.kit.softness*.5f);
+        glUniform1f(glGetUniformLocation(id,"softness"),view.kit.digital()?view.kit.softness*.5f:0);
         glUniform1f(glGetUniformLocation(id,"catEye"),lens.cat*.1f);
         float pupil=lens.pupilRatio(view);
         var glass=view.kit.lens;
@@ -1095,6 +1097,7 @@ final class PhotoPass {
             bindLut(raw&&!stacking?null:o.lut);
             opticalUniforms(program,v,depth,projection,linearInput);
             glUniform1i(uniform("resolveStack"),0);
+            glUniform1i(uniform("integrateCharge"),stacking && Capture.drive().duration!=0 && v.kit.digital() && Capture.stillSample()?1:0);
             glUniform1i(uniform("alignment"),0);
             glUniform1i(uniform("anchorFrame"),9);
             glUniform1f(uniform("imageCircle"),v.kit.body==CameraKit.Body.FILM && v.kit.imageCircle?v.kit.lens.circle():0);
@@ -1282,14 +1285,15 @@ final class PhotoPass {
         glUniform1i(uniform("resolveStack"),1);
         glUniform1f(uniform("elapsedGain"),job.elapsedGain());
         if(raw && job.ready) {
-            if(fusion) {
+            boolean resolve=fusion || job.duration!=0 && view.kit.digital() && Capture.stillSample();
+            if(resolve) {
                 glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,sensor,0);
                 glDrawArrays(GL_TRIANGLES,0,3);
             }
             float[] result=Capture.stackOutput(width,height);
             transfer(result,false);
             float gain=job.elapsedGain();
-            if(gain!=1) for(int i=0;i<result.length;i++) result[i]*=gain;
+            if(!resolve && gain!=1) for(int i=0;i<result.length;i++) result[i]*=gain;
         }
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,display,0);
         glUniform1i(uniform("rawOutput"),0);

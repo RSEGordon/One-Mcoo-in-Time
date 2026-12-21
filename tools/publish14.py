@@ -16,7 +16,6 @@ DOC = ROOT / 'docs'
 IMAGES = DOC / 'images'
 GRADLE = (ROOT/'build.gradle').read_text('utf8')
 VERSION = re.search(r"^version = '([^']+)'", GRADLE, re.M)[1]
-SERVER_VERSION = re.search(r"^def mapServerVersion = '([^']+)'", GRADLE, re.M)[1]
 LABEL = VERSION.split('+')[0]
 OUT = ROOT / 'release' / LABEL
 IMAGE = re.compile(r'!\[([^\]]*)\]\((images/[\w.-]+)\)')
@@ -30,8 +29,8 @@ h3{font-size:1.1em}strong{color:#141920}code{font: .9em Consolas,monospace;overf
 li{margin:.55em 0}ul,ol{padding-left:1.6em}img{width:100%;height:auto;display:block}figure{margin:1.7em 0;break-inside:avoid}
 figcaption{padding-top:.65em;text-align:center;color:#59616a;font-size:.85em}table{border-collapse:collapse;width:100%;font-size:.9em;line-height:1.65}
 tr{break-inside:avoid}th,td{padding:9px 10px;border-bottom:1px solid #dedede;text-align:left;vertical-align:top}th{background:#263139;color:white}td:first-child{min-width:5em}tr:nth-child(even){background:#f8f8f6}
-@page{size:A4;margin:16mm 16mm 17mm;@bottom-right{content:"ONE MCOO IN TIME     /     " counter(page);font:9pt Consolas;color:#666}}
-@media print{.report p{margin:4pt 0}.report h1{margin:8pt 0}.report h3{margin:6pt 0}.report td,.report th{padding:3pt 4pt}.report h3:nth-of-type(2),.report h2:nth-of-type(4),.report table:nth-of-type(4) tbody tr:nth-child(11){break-before:page}.post p,.post li{margin:4pt 0}.post table{font-size:9pt}.post td,.post th{padding:3pt 4pt}.post h2:nth-of-type(3),.post h2:nth-of-type(5){break-before:page}}
+@page{size:A4;margin:14mm 13mm 15mm;@bottom-right{content:"ONE MCOO IN TIME     /     " counter(page);font:9pt Consolas;color:#666}}
+@media print{.report p{margin:4pt 0}.report h1{margin:8pt 0}.report h3{margin:6pt 0}.report td,.report th{padding:3pt 4pt}.report h2:nth-of-type(4),.report table:nth-of-type(4) tbody tr:nth-child(11){break-before:page}.post p,.post li{margin:4pt 0}.post table{font-size:9pt}.post td,.post th{padding:3pt 4pt}.post h2:nth-of-type(3),.post h2:nth-of-type(5){break-before:page}}
 @media print{*{print-color-adjust:exact}body,article{background:white;padding:0;font-size:10pt;line-height:1.62}h1{font-size:20pt;margin:12pt 0}h2{margin:14pt 0 7pt}p,li{margin:6pt 0}th,td{padding:4pt 5pt}table{font-size:9.2pt}img{max-height:158mm;object-fit:contain}figure{margin:10pt 0}code{font-size:9pt}}
 '''
 
@@ -50,7 +49,7 @@ def cover(blog):
     draw.rectangle((78,592,148,600),fill='#ffbc5e')
     text(78,629,'ONE MCOO IN TIME    /    FIELD NOTES' if blog else 'MINECRAFT JAVA 26.2     /     FABRIC',29,'consolab.ttf','#ffbf6b')
     text(74,690,'我本来只想多存一张原片' if blog else 'One Mcoo in Time',83 if blog else 92,'msyhbd.ttc' if blog else 'segoeuib.ttf')
-    text(80,817,'RSEGordon     /     Minecraft 摄影开发手记' if blog else '四种机身    ·    64 个镜头    ·    原版地图印相',29,'msyh.ttc')
+    text(80,817,'RSEGordon     /     Minecraft 摄影开发手记' if blog else '四种机身    ·    64 个镜头    ·    光学取景与手持测光',29,'msyh.ttc')
     text(1290,817,'V'+LABEL,30,'consolab.ttf','#ffbf6b')
     out=BytesIO();im.save(out,'JPEG',quality=94,subsampling=0);return out.getvalue()
 
@@ -98,12 +97,9 @@ def main():
         md=(DOC/(slug+'14.md')).read_text('utf8');page=html(md)
         common[name+'.md']=md;common[name+'.html']=page;common[name+'.pdf']=pdf(name,page)
         for _,path in IMAGE.findall(md):common[path]=(DOC/path).read_bytes()
-    jars={}
-    for kind,base in [('摄影客户端','one-mcoo-in-time'),('可选服务端','one-mcoo-map-server')]:
-        artifactVersion=VERSION if base=='one-mcoo-in-time' else SERVER_VERSION
-        path=ROOT/'build/libs'/(base+'-'+artifactVersion+'.jar');data=path.read_bytes()
-        assert sha256(data).hexdigest() in common['验收报告.md']
-        jars['附件/'+kind+'/'+path.name]=data
+    path=ROOT/'build/libs'/('one-mcoo-in-time-'+VERSION+'.jar');data=path.read_bytes()
+    assert sha256(data).hexdigest() in common['验收报告.md']
+    jars={'附件/摄影客户端/'+path.name:data}
     for blog,slug,name in [(True,'blog','博客文章'),(False,'forum','论坛项目帖')]:
         md=(DOC/(slug+'14.md')).read_text('utf8');page=html(md)
         files={**common,name+'.md':md,name+'.html':page,'images/cover.jpg':cover(blog)}
@@ -121,8 +117,8 @@ def main():
             bb=re.sub(r'^#{1,2} (.*)$',r'[size=5][b]\1[/b][/size]',bb,flags=re.M)
             bb=re.sub(r'\*\*(.*?)\*\*',r'[b]\1[/b]',bb).replace('`','')
             files['论坛项目帖-BBCode.txt']=bb
-            files['项目资料卡.txt']='名称：One Mcoo in Time\n作者：RSEGordon\n版本：'+VERSION+'\n分类：摄影、画面、实用工具\n适用：Minecraft Java 26.2 / Java 25 / Fabric Loader 0.19.3\n客户端前置：Fabric API、HiOre ≥26.56.79\n服务端：可选地图印相组件，需 Fabric API\n可选：Iris + Sodium、Clair、Fly、Jagger、FFmpeg\n简介：在 Minecraft 里使用四种机身和 64 个镜头拍照、录制视频，整卷回放胶片，还能把照片印成原版玩家能带走的地图。\n文件校验：\n'+'\n'.join(sha256(v).hexdigest()+'  '+k.split('/')[-1] for k,v in jars.items())
-            info+='论坛发帖可选 Markdown 或 BBCode。BBCode 中的【插图】行请换成论坛上传后给出的图片代码。\n附件内两份 JAR 请分别上传并注明客户端、可选服务端；不要将整个发布包放进 mods。依赖须另装。\n'
+            files['项目资料卡.txt']='名称：One Mcoo in Time\n作者：RSEGordon\n版本：'+VERSION+'\n分类：摄影、画面、实用工具\n适用：Minecraft Java 26.2 / Java 25 / Fabric Loader 0.19.3\n客户端前置：Fabric API、HiOre ≥26.56.79\n服务端：无需安装\n可选：Iris + Sodium、Clair、Fly、Jagger、FFmpeg\n简介：四种机身和 64 个镜头，支持 RAW、手持测光、整卷回放与本地装裱。\n文件校验：\n'+'\n'.join(sha256(v).hexdigest()+'  '+k.split('/')[-1] for k,v in jars.items())
+            info+='论坛发帖可选 Markdown 或 BBCode。BBCode 中的【插图】行请换成论坛上传后给出的图片代码。\n附件只含摄影客户端 JAR，依赖须另装。\n'
         files['先读我.txt']=info
         archive('One-Mcoo-'+('Blog' if blog else 'Forum')+'-'+LABEL,files)
 

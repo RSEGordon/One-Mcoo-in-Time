@@ -36,9 +36,9 @@ final class TimedDrive {
     private static String seconds(long ms) {
         return ms%1000==0?ms/1000+"s":ms/1000f+"s";
     }
-    float slowEv(double reference,double seconds,float meter) {
-        return nd==0 ? meter : (float)(Math.log(reference*seconds)/Math.log(2))-(nd-1);
-    }
+    static final int AUTO_ND=17;
+    static String ndLabel(int nd){return nd==0?"无 ND":nd==AUTO_ND?"自动 ND":"ND "+nd+" 档";}
+    int fixedNd(){return nd==AUTO_ND?0:nd;}
 
     static final class Run {
         final Mode mode;
@@ -80,7 +80,7 @@ final class TimedDrive {
             bulb=v.durationNs()<0;
             duration=bulb && settings.bulbTimer ? settings.bulbSeconds*1_000_000_000L : v.durationNs();
             frames=stack==Stack.HDR?3:stack==Stack.DEPTH?planes:stack.separate()?1:single && duration==0?SAMPLES[settings.noise]:1;
-            bulbGain=bulb && settings.nd!=0 && !settings.trails;
+            bulbGain=bulb && settings.nd!=AUTO_ND && !settings.trails;
             interval=mode==Mode.BURST?1_000_000_000L/BURST_FPS[settings.burst]:lapse && settings.slowQuick ? 1_000_000_000L/settings.captureRate : (lapse?settings.lapseSeconds:settings.interval)*1_000_000_000L;
             limit=stack.separate()?(stack.focus()?planes:3):tiles!=null?TileFrame.COUNT:mode==Mode.BURST?0:mode==Mode.LONG?1:lapse?(settings.slowQuick?0:settings.lapseFrames):settings.count;
             trails=settings.trails && duration!=0 && v.shutter()<=4;

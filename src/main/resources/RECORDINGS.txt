@@ -1,0 +1,15 @@
+One Mcoo in Time — camera field recordings
+CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+Sources: Freesound HQ previews. Edits: cut, mono downmix, 70 Hz high pass,
+level trim, short edge fades and Ogg Vorbis encoding. No synthetic layers.
+
+Pentax Spotmatic SP — keverlyhills
+mirror: https://freesound.org/people/keverlyhills/sounds/585473/ 1.105–1.550 s
+slr_open / slr_close: https://freesound.org/people/keverlyhills/sounds/585476/ 6.009–6.310 / 7.094–7.520 s
+wind: https://freesound.org/people/keverlyhills/sounds/585475/ 4.395–4.940 s
+Contax 1935 rangefinder — animationIsaac
+curtain: https://freesound.org/people/animationIsaac/sounds/234118/ 6.370–6.697 s
+Canon T50 — Fission9
+motor: https://freesound.org/people/Fission9/sounds/693867/ 0.241–0.795 s
+Polaroid 650 Land Camera — larspriebe
+eject: https://freesound.org/people/larspriebe/sounds/444682/ 0.585–3.115 s

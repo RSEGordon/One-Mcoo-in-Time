@@ -8,22 +8,28 @@ import net.minecraft.sounds.SoundEvent;
 /** Mechanical feedback is display-only; film consumption belongs to the writer. */
 final class Mechanism {
     private long mirrorUntil,windUntil;
+    private boolean delayedReturn;
     private static void sound(String cue){
         if(!CameraKit.INSTANCE.sounds)return;
         var id=Identifier.fromNamespaceAndPath("one_mcoo_in_time",cue);
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(id),1,.7f));
     }
     static void eject(){Minecraft.getInstance().execute(()->sound("eject"));}
-    void release(CameraKit kit){
+    void release(CameraKit kit,double shutter){
         if(kit.body!=CameraKit.Body.FILM)return;
         if(kit.rangefinder)sound("curtain");
-        else {mirrorUntil=System.nanoTime()+115_000_000L;sound("mirror");}
+        else {
+            delayedReturn=shutter<=4;
+            mirrorUntil=System.nanoTime()+115_000_000L;
+            sound(delayedReturn?"slr_open":"mirror");
+        }
     }
     boolean black(long now){return mirrorUntil!=0 && (now<mirrorUntil || Capture.drive()!=null || Capture.exposing());}
     boolean winding(long now){return now<windUntil;}
-    float progress(long now){return Math.clamp(1-(windUntil-now)/380_000_000f,0f,1f);}
-    void tick(){if(mirrorUntil!=0 && !black(System.nanoTime())){mirrorUntil=0;sound("curtain");}}
-    void wind(){windUntil=System.nanoTime()+380_000_000L;sound("wind");}
+    float progress(long now){return Math.clamp(1-(windUntil-now)/545_000_000f,0f,1f);}
+    void tick(){if(mirrorUntil!=0 && !black(System.nanoTime())){mirrorUntil=0;if(delayedReturn)sound("slr_close");}}
+    void wind(){windUntil=System.nanoTime()+545_000_000L;sound("wind");}
+    static void motor(){Minecraft.getInstance().execute(()->sound("motor"));}
     String blocked(CameraKit kit){
         if(kit.body!=CameraKit.Body.FILM)return null;
         long now=System.nanoTime();

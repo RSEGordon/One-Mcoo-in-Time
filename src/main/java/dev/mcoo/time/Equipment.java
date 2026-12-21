@@ -26,6 +26,8 @@ final class Equipment {
             {CY21,CY28,CY35,CY50,CY85,CY100},{SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135},{SHIFT,PANCAKE,PIPE,PURPLE},
             {OM28,FD35,TAK50,JUP9,NIK105,HEKTOR},{MF45,MF65,MF80,MF110,MF150,MF90}};
     private static final int PER_PAGE=6;
+    private static final int[] DIGITAL_GROUPS={0,1,2,3,4,5,6,7,8,11},SMALL={9,11},PAN={9,10,11},MEDIUM={10,11};
+    private int[] groups(){return kit.body!=Body.FILM?DIGITAL_GROUPS:kit.gate.roll120()?MEDIUM:kit.gate==Gate.XPAN?PAN:SMALL;}
     private int group,first;
     private Lens[] list=SERIES[0];
     private double angle=.65;
@@ -39,9 +41,10 @@ final class Equipment {
     }
     private void selectGroup(int n){
         group=n;first=0;
-        list=n==SERIES.length?java.util.Arrays.stream(Lens.values()).filter(this::starred).toArray(Lens[]::new):SERIES[n];
+        list=java.util.Arrays.stream(n==SERIES.length?Lens.values():SERIES[n]).filter(kit::fits)
+                .filter(l->n!=SERIES.length || starred(l)).toArray(Lens[]::new);
     }
-    private void locate(){for(int i=0;i<SERIES.length;i++)if(java.util.Arrays.asList(SERIES[i]).contains(kit.lens)){selectGroup(i);break;}}
+    private void locate(){for(int i:groups())if(i<SERIES.length && java.util.Arrays.asList(SERIES[i]).contains(kit.lens)){selectGroup(i);return;}selectGroup(groups()[0]);}
     private Medium medium;
     private Stock[] media;
     private void stocks(Medium type){medium=type;media=type.stocks();}
@@ -54,7 +57,7 @@ final class Equipment {
             case 0 -> Body.values().length;
             case 1 -> Math.min(PER_PAGE,list.length-first);
             case 2,5 -> media.length;
-            case 4 -> 7;
+            case 4 -> 6;
             default -> kit.body==Body.FILM?FILM_METERS.length:METERS.length;
         };
     }
@@ -71,7 +74,7 @@ final class Equipment {
         if(dropdown>=0) return x>=508 && x<720 && y>=92 && y<92+DIGITAL_LAYOUTS.length*40 ? 30+(y-92)/40 : 22;
         if(kit.body==Body.DIGITAL && x>=508 && x<720 && y>=52 && y<91) return 22;
         if(x>=16 && x<16+tabs().length*102 && y>=52 && y<91) return 10+tabs()[(x-16)/102];
-        if(tab==1 && x>=18 && x<374 && y>=288 && y<456)return 40+2*((y-288)/28)+(x-18)/178;
+        if(tab==1 && x>=18 && x<374 && y>=288 && y<456){int n=2*((y-288)/28)+(x-18)/178;return n<groups().length?40+groups()[n]:-1;}
         if(tab==2){int item=FilmShelf.hit(x,y);if(item!=-1)return item;}
         if(tab==2 && kit.locked() && x>=361 && x<515 && y>=417 && y<459)return 84;
         if(tab==1 && x>=18 && x<374 && y>=104 && y<270)return 70;
@@ -111,7 +114,7 @@ final class Equipment {
             case GLFW_KEY_S -> {if(tab==1)choose(v,40+SERIES.length);}
             case GLFW_KEY_PAGE_UP,GLFW_KEY_PAGE_DOWN -> {
                 int d=key==GLFW_KEY_PAGE_UP?-1:1;
-                if(tab==1)choose(v,40+Math.floorMod(group+d,GROUPS.length));
+                if(tab==1){var ids=groups();choose(v,40+ids[Math.floorMod(java.util.Arrays.binarySearch(ids,group)+d,ids.length)]);}
                 if(tab==2)choose(v,80+Math.floorMod(medium.ordinal()+d,3));
             }
             case GLFW_KEY_UP, GLFW_KEY_DOWN -> {
@@ -135,9 +138,9 @@ final class Equipment {
         if(kit.body==Body.DIGITAL && hit==22) dropdown=dropdown<0?styleIndex():-1;
         if(kit.body==Body.DIGITAL && hit>=30 && hit<30+DIGITAL_LAYOUTS.length) {kit.layout=DIGITAL_LAYOUTS[hit-30];dropdown=-1;kit.save();}
         if(tab==2 && hit>=80 && hit<83)stocks(Medium.values()[hit-80]);
-        if(tab==2 && hit==83)v.filmGate((kit.gate.ordinal()+1)%Gate.values().length);
+        if(tab==2 && hit==83){v.filmGate((kit.gate.ordinal()+1)%Gate.values().length);locate();}
         if(hit>=10 && java.util.Arrays.binarySearch(tabs(),hit-10)>=0) tab=hit-10;
-        if(tab==1 && hit>=40 && hit<40+GROUPS.length)selectGroup(hit-40);
+        if(tab==1 && hit>=40 && hit<40+GROUPS.length && java.util.Arrays.binarySearch(groups(),hit-40)>=0)selectGroup(hit-40);
         if(tab==1 && hit>=60 && hit<60+count())favorite(list[first+hit-60]);
         if(tab==1 && hit==70)rotating=true;
         if(tab==1 && (hit==71 || hit==72) && list.length>PER_PAGE)
@@ -145,8 +148,8 @@ final class Equipment {
         if(hit>=0 && hit<count()) {
             switch(tab) {
                 case 0 -> {v.changeBody(Body.values()[hit]);locate();loadMedia();}
-                case 1 -> { kit.lens=list[first+hit]; v.fitLens(); }
-                case 2 -> {kit.film=media[hit];v.ae.locked=false;kit.resumeLegacy();}
+                case 1 -> {if(kit.fits(list[first+hit])){kit.lens=list[first+hit];v.fitLens();}}
+                case 2 -> {kit.film=media[hit];v.ae.locked=false;kit.changeGate(kit.gate);v.fitLens();locate();}
                 case 5 -> {kit.instant=media[hit];kit.resumeLegacy();}
                 case 3 -> v.meterMode(hit);
                 case 4 -> {
@@ -160,8 +163,7 @@ final class Equipment {
                         }
                         case 3 -> kit.softness=(kit.softness+1)%3;
                         case 4 -> kit.recordAudio=!kit.recordAudio;
-                        case 5 -> PhotoMap.enable(PhotoMap.automatic()==null);
-                        case 6 -> { kit.defaultOutput(); kit.softness=1;PhotoMap.enable(false); }
+                        case 5 -> { kit.defaultOutput(); kit.softness=1; }
                     }
                 }
             }
@@ -198,16 +200,18 @@ final class Equipment {
             if(kit.lens.max!=kit.lens.min)label(g,"滚轮变焦",312,124,12,DIM);
             label(g,kit.lens.name+"   "+view.focalLabel()+"mm  "+view.value(Viewfinder.Setting.APERTURE),23,283,15,WHITE);
             if(kit.body==Body.FILM)label(g,kit.imageCircle?"C 实际像场":"C 全幅覆盖",284,283,13,GOLD);
-            for(int i=0;i<GROUPS.length;i++) {
+            for(int i=0;i<groups().length;i++) {
+                int id=groups()[i];
                 int x=18+i%2*178,y=288+i/2*28;
-                g.setColor(group==i?GOLD:hover==40+i?new Color(75,81,88):new Color(38,43,50));g.fillRoundRect(x+3,y,172,25,6,6);
-                label(g,GROUPS[i],x+16,y+18,14,group==i?INK:WHITE);
+                g.setColor(group==id?GOLD:hover==40+id?new Color(75,81,88):new Color(38,43,50));g.fillRoundRect(x+3,y,172,25,6,6);
+                label(g,GROUPS[id],x+16,y+18,14,group==id?INK:WHITE);
             }
+            if(kit.body==Body.FILM){label(g,kit.gate.title+"    /    手动镜头",25,384,16,GOLD);label(g,"仅列出与当前片门匹配的镜头",25,413,14,DIM);}
         } else {
             camera(g);
             label(g,kit.body.label,26,366,20,WHITE);
             label(g,kit.body==Body.FILM?kit.gate.title+"   "+kit.gate.specs():kit.body.specs,26,390,14,DIM);
-            label(g,kit.body==Body.INSTANT?"固定镜头   65mm  F8":kit.lens.name+"    "+kit.lens.label(),26,418,15,WHITE);
+            label(g,kit.body==Body.INSTANT?"固定泛焦   65mm  F8":kit.lens.name+"    "+kit.lens.label(),26,418,15,WHITE);
             label(g,kit.stock()==null?kit.meterName():kit.stock().name+"    ISO "+kit.stock().iso+"    剩余 "+kit.remaining()+" 张"+(kit.locked()?" · 已锁定":""),26,446,15,GOLD);
         }
         if(tab==1){
@@ -235,7 +239,6 @@ final class Equipment {
                     case 2 -> "帧率    "+kit.fps+" fps";
                     case 3 -> "焦外质感    "+kit.softnessName();
                     case 4 -> "游戏声音    "+(kit.recordAudio?"开":"关");
-                    case 5 -> "拍后印地图    "+(!PhotoMap.available()?"服务端未启用":PhotoMap.automatic()!=null?"开 · 本次连接":"关");
                     default -> "恢复输出默认值";
                 };
                 sub=switch(i) {
@@ -244,7 +247,6 @@ final class Equipment {
                     case 2 -> "24 / 25 / 30 / 50 / 60";
                     case 3 -> "自然 / 柔化 / 奶油";
                     case 4 -> "普通录像 · 48 kHz 立体声";
-                    case 5 -> "单张直出 · 生存消耗 1 张空地图 · 胶卷请从回放印";
                     default -> "PNG · MP4 · 30 fps · 柔化";
                 };
             } else if(kit.body==Body.FILM){title=FILM_METERS[i];sub=i<3?DETAIL[i]:i==3?"优先保护画面亮部":"中心和四角分区平衡";}

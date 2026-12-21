@@ -12,6 +12,21 @@ final class Library {
     private final Path root;
     private final LinkedHashMap<Path,BufferedImage> thumbs=new LinkedHashMap<>(32,.75f,true);
     Library(Path folder){root=folder;}
+    enum Source {DIGITAL,FILM,INSTANT,ACTION,LEGACY}
+    static Source source(Path base){
+        Path folder=base.getParent();
+        if(FilmRoll.published(folder))return Source.FILM;
+        String name=base.getFileName().toString().split("_EDIT_",2)[0];
+        for(Source s:Source.values())if(name.endsWith("_"+s) || folder.getFileName().toString().endsWith("_"+s))return s;
+        // Older digital and action files shared a model name. A 'Wide' lens can belong to either.
+        var file=Album.find(base,"png","jpg","dng","exr");
+        if(file!=null)try(var in=Files.newInputStream(file)){
+            String header=new String(in.readNBytes(2048),java.nio.charset.StandardCharsets.ISO_8859_1);
+            if(header.contains("Fixed 65mm"))return Source.INSTANT;
+            if(header.contains("Mcoo") && !header.contains("Wide") && !header.contains("  135  ") && !header.contains("  120  ") && !file.toString().endsWith(".exr"))return Source.DIGITAL;
+        }catch(IOException ignored){}
+        return Source.LEGACY;
+    }
     void load() throws IOException {
         Path path=root.resolve(".ratings.properties");
         if(Files.isRegularFile(path))try(var in=Files.newInputStream(path)){marks.load(in);}

@@ -150,6 +150,15 @@ final class CameraKit {
     private final Path path = FabricLoader.getInstance().getConfigDir().resolve("one_mcoo_in_time/camera.properties");
     private final int[][] used = new int[2][Stock.values().length];
     final Properties memory=new Properties();
+    final CameraMemory ui=new CameraMemory(memory,"interface");
+    static final int[] SCALES={0,85,100,115,130,150,175,200};
+    int uiScale(){return ui.get("size",0,0,SCALES.length-1);}
+    static String scaleName(int i){return i==0?"自动":SCALES[i]+"%";}
+    void scale(int i){ui.put("size",i);save();}
+    int effectiveScale(int width,int height){
+        int i=uiScale();
+        return i!=0?SCALES[i]:Math.clamp((int)Math.round(100*Math.sqrt(Math.min(height/600.,width/1080.))/5)*5,100,200);
+    }
     Body body = Body.DIGITAL;
     Layout layout=Layout.SONY;
     private Layout normalLayout=Layout.SONY;
@@ -158,10 +167,32 @@ final class CameraKit {
     static final Layout[] DIGITAL_LAYOUTS={Layout.SONY,Layout.NIKON,Layout.ARRI};
     String quickLabel() {return digital()?layout.quick:body==Body.FILM?"胶卷":"相纸";}
     Lens lens = Lens.FREE;
-    private Lens digitalLens=Lens.FREE,filmLens=Lens.STANDARD;
+    private Lens digitalLens=Lens.FREE,filmLens=Lens.TAK50,mediumLens=Lens.MF80,xpanLens=Lens.MF90;
+    boolean fits(Lens candidate){
+        return switch(body){
+            case DIGITAL -> candidate.ordinal()<Lens.OM28.ordinal();
+            case ACTION -> candidate==Lens.WIDE;
+            case INSTANT -> candidate==Lens.FREE; // fixed optic, no interchangeable lens
+            case FILM -> gate.roll120()?candidate.ordinal()>=Lens.MF45.ordinal():
+                    (candidate.ordinal()>=Lens.OM28.ordinal() && candidate.ordinal()<Lens.MF45.ordinal()) || gate==Gate.XPAN && candidate==Lens.MF90;
+        };
+    }
+    void fitMount(){
+        if(fits(lens))return;
+        lens=switch(body){
+            case DIGITAL,INSTANT -> Lens.FREE;
+            case ACTION -> Lens.WIDE;
+            case FILM -> gate.roll120()?Lens.MF80:gate==Gate.XPAN?Lens.MF90:Lens.TAK50;
+        };
+    }
+    private Lens mountedFilm(){return gate.roll120()?mediumLens:gate==Gate.XPAN?xpanLens:filmLens;}
+    void changeGate(Gate next){
+        Gate old=gate;remember();gate=next;resumeLegacy();
+        if(old!=gate){lens=mountedFilm();fitMount();}
+    }
     private final int[] meters={3,1,0,0};
     static final String[] FILM_METERS={"平均测光","中央重点","点测光","高光优先","五区测光"};
-    boolean filmManual;
+    boolean filmManual,filmAutoMeter=true;
     boolean imageCircle;
     boolean manualWind=true,sounds=true,stampDate;
     int border;
@@ -202,14 +233,31 @@ final class CameraKit {
         if(body==next) return;
         remember();
         body=next;
-        lens=action()?Lens.WIDE:digital()?digitalLens:body==Body.FILM?filmLens:Lens.FREE;
+        if(digital()){
+            var output=new CameraMemory(memory,"output."+body);
+            photo=output.option("photo",Capture.Format.PNG);
+            log=output.flag("log");recordAudio=output.flag("audio");softness=output.get("softness",1,0,2);
+            fps=RATES[output.get("fps",2,0,RATES.length-1)];
+        }
+        resumeLegacy();
+        lens=action()?Lens.WIDE:digital()?digitalLens:body==Body.FILM?mountedFilm():Lens.FREE;
+        fitMount();
         layout=action()?Layout.DJI:normalLayout;
         meter=meters[body.ordinal()];
-        resumeLegacy();
+    }
+    private void rememberOutput(Body forBody){
+        var output=new CameraMemory(memory,"output."+forBody);
+        output.put("photo",photo);output.put("log",log);output.put("audio",recordAudio);
+        output.put("fps",java.util.Arrays.binarySearch(RATES,fps));output.put("softness",softness);
     }
     private void remember() {
+        if(digital())rememberOutput(body);
         if(body==Body.DIGITAL){digitalLens=lens;normalLayout=layout;}
-        if(body==Body.FILM) filmLens=lens;
+        if(body==Body.FILM){
+            if(gate.roll120())mediumLens=lens;
+            else if(gate==Gate.XPAN)xpanLens=lens;
+            else filmLens=lens;
+        }
         meters[body.ordinal()]=meter;
     }
     Stock film = Stock.NEG, instant = Stock.COLOR;
@@ -287,6 +335,8 @@ final class CameraKit {
             if (b.capacity==8) instant=b;
             meter=Math.clamp(Integer.parseInt(p.getProperty("meter","3")),0,body==Body.FILM?4:3);
             filmManual=Boolean.parseBoolean(p.getProperty("filmManual","false"));
+            filmAutoMeter=Boolean.parseBoolean(p.getProperty("filmAutoMeter","true"));
+            if(!filmAutoMeter)filmManual=true;
             imageCircle=Boolean.parseBoolean(p.getProperty("imageCircle","false"));
             manualWind=Boolean.parseBoolean(p.getProperty("manualWind","true"));
             sounds=Boolean.parseBoolean(p.getProperty("sounds","true"));
@@ -297,7 +347,9 @@ final class CameraKit {
             rangefinder=Boolean.parseBoolean(p.getProperty("rangefinder","false"));
             spot=Math.clamp(Integer.parseInt(p.getProperty("spot","1")),0,2);
             digitalLens=Lens.valueOf(p.getProperty("digitalLens",lens.name()));
-            filmLens=Lens.valueOf(p.getProperty("filmLens",body==Body.FILM?lens.name():"STANDARD"));
+            filmLens=Lens.valueOf(p.getProperty("filmLens",body==Body.FILM?lens.name():"TAK50"));
+            mediumLens=Lens.valueOf(p.getProperty("mediumLens",filmLens.ordinal()>=Lens.MF45.ordinal()?filmLens.name():"MF80"));
+            xpanLens=Lens.valueOf(p.getProperty("xpanLens","MF90"));
             for(Body type:Body.values()) meters[type.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty("meter."+type.name(),Integer.toString(meters[type.ordinal()]))),0,type==Body.FILM?4:3);
             gate=Gate.valueOf(p.getProperty("gate","FULL"));
             for(Stock s:Stock.values()){
@@ -327,6 +379,8 @@ final class CameraKit {
             }
             layout=action()?Layout.DJI:normalLayout;
             if(action())lens=Lens.WIDE;
+            if(!digital() && !memory.containsKey("memory.output.DIGITAL.photo"))rememberOutput(Body.DIGITAL);
+            fitMount();
             remember();
         } catch (IOException | IllegalArgumentException e) { LoggerFactory.getLogger("OneMcooInTime").warn("Camera settings",e); }
     }
@@ -335,10 +389,12 @@ final class CameraKit {
         Properties p = new Properties();
         p.putAll(memory);
         p.setProperty("digitalLens",digitalLens.name());p.setProperty("filmLens",filmLens.name());
+        p.setProperty("mediumLens",mediumLens.name());p.setProperty("xpanLens",xpanLens.name());
         for(Body b:Body.values()) p.setProperty("meter."+b.name(),Integer.toString(meters[b.ordinal()]));
         p.setProperty("body",body.name()); p.setProperty("lens",lens.name());
         p.setProperty("layout",normalLayout.name());
         p.setProperty("filmManual",Boolean.toString(filmManual));p.setProperty("spot",Integer.toString(spot));
+        p.setProperty("filmAutoMeter",Boolean.toString(filmAutoMeter));
         p.setProperty("imageCircle",Boolean.toString(imageCircle));
         p.setProperty("filmScreen",Integer.toString(screen));p.setProperty("waist",Boolean.toString(waist));
         p.setProperty("rangefinder",Boolean.toString(rangefinder));

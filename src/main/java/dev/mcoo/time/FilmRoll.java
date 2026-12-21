@@ -96,6 +96,7 @@ final class FilmRoll {
         Files.move(temporary,dir.resolve(frame));
         boolean done=next+gate.pitch()>gate.length();
         kit.commitFilm(stock,gate,done?gate.length():next);
+        if(!done && !kit.manualWind)Mechanism.motor();
         if(done)return publish(root,dir,frames(dir),stock,gate);
         return (kit.manualWind?"V 过片上弦":"已过片")+" · 余 "+((gate.length()-next)/gate.pitch())+" 张";
     }
