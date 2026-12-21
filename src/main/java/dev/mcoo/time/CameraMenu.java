@@ -56,6 +56,7 @@ final class CameraMenu {
     private void rebuild() {
         var v=view; var t=v.timing; var k=v.kit;
         Item scale=choice("界面大小",k.uiScale(),0,CameraKit.SCALES.length-1,CameraKit::scaleName,k::scale);
+        Item flash=action("闪光灯 · F4",v.flash.summary(),()->{close();v.flash.show(v);});
         if(!k.digital()) {
             boolean instant=k.body==CameraKit.Body.INSTANT;
             Item media=action((instant?"相纸":"胶卷")+(k.locked()?" · 已锁定":" · 选择"),k.stock().name,()->{close();v.bag();v.equipment.show(instant?5:2);});
@@ -68,7 +69,7 @@ final class CameraMenu {
                 Item border=choices("相纸边框",k.border,InstantPrint.BORDERS,i->k.border=i);
                 Item date=toggle("日期印记",k.stampDate,i->k.stampDate=i!=0);
                 Item signature=action("签名落款",k.signature.isEmpty()?"未设置":"已设置",()->{close();v.editSignature();});
-                groups=List.of(group("拍立得",media,playback,compensation,timer,border,date,signature,sound,scale,change));
+                groups=List.of(group("拍立得",media,playback,flash,compensation,timer,border,date,signature,sound,scale,change));
             } else {
                 Item filmLens=action("更换镜头",k.lens.name,()->{close();v.bag();v.equipment.show(1);});
                 Item meter=choices("测光方式",k.meter,CameraKit.FILM_METERS,v::meterMode);
@@ -76,7 +77,6 @@ final class CameraMenu {
                 Item manual=k.filmAutoMeter?choices("曝光方式",v.ae.fixedTime()?1:0,new String[]{"光圈优先 · A","手动曝光 · M"},i->v.mode(i==0?Exposure.Mode.A:Exposure.Mode.M)):action("曝光方式","手动曝光 · M",null);
                 Item handheld=action("手持测光表","J  取出",()->{close();v.showMeter();});
                 Item spot=choices("点测光直径",k.spot,new String[]{"小 · 5%","中 · 10%","大 · 20%"},i->{k.spot=i;v.meterMode(2);});
-                Item lock=k.filmAutoMeter?toggle("测光锁定",v.ae.locked,i->{if((i!=0)!=v.ae.locked)v.ae.lock(v.meter());}):action("测光锁定","机内表已关",null);
                 Item screen=choices("对焦屏",k.screen,CameraKit.SCREENS,v::screen);
                 Item finder=choices("取景方式",k.rangefinder?2:k.waist?1:0,new String[]{"单反 · 眼平","单反 · 腰平","旁轴 · 黄斑"},v::finder);
                 Item gate=k.locked()?action("画幅 · 已锁定",k.gate.title,null):choice("胶片规格 / 画幅",k.gate.ordinal(),0,CameraKit.Gate.values().length-1,i->{var g=CameraKit.Gate.values()[i];return g.title+"   ·   "+g.frames+" 张";},v::filmGate);
@@ -88,7 +88,7 @@ final class CameraMenu {
                     if(i==1 && k.needsWind()){k.wind();v.mechanism.wind();}
                     k.manualWind=i==0;
                 });
-                groups=List.of(group("胶片相机",media,filmLens,gate,automatic,manual,handheld,v.apertureItem(),v.shutterItem(),compensation,meter,spot,lock,screen,finder,timer,rolls,advance,sound,scale,change,rewind));
+                groups=List.of(group("胶片相机",media,filmLens,gate,automatic,manual,handheld,v.apertureItem(),v.shutterItem(),compensation,meter,spot,flash,screen,finder,timer,rolls,advance,sound,scale,change,rewind));
             }
             return;
         }
@@ -170,7 +170,8 @@ final class CameraMenu {
                             i->Focus.Area.values()[i].label,i->af.cycleArea(i-af.area.ordinal()))),
                     group("被摄体识别",choice("识别目标",af.target.ordinal(),0,Focus.Target.values().length-1,
                             i->Focus.Target.values()[i].label,i->af.cycleTarget(i-af.target.ordinal()))),
-                    group("峰值显示",toggle("峰值显示",af.peaking,i->af.peaking=i!=0)));
+                    group("峰值显示",toggle("峰值显示",af.peaking,i->{af.peaking=i!=0;v.focusBand=false;}),
+                            toggle("景深范围 · Shift+K",v.focusBand,i->v.focusBand=i!=0)));
             Item lens=action("镜头与滤镜","L",()->jump(1)), glass=action("镜头特性","O",()->jump(2)), assist=action("对焦辅助","J",()->jump(3));
             Item bag=action("器材库","B",()->{close();v.bag();}), hiore=action("HiOre 快速拍摄","›",()->{close();v.hiore();});
             Item layout=k.action()?action("操作指南","/",()->{close();v.help=true;}):action("菜单样式",k.layout.title,()->{close();v.bag();v.equipment.styles();});
@@ -184,7 +185,7 @@ final class CameraMenu {
                 bindings[n]=choices("按键  "+((n+6)%10),v.controls.button(n),Controls.BUTTONS,i->v.controls.assign(n,i));
             }
             Item buttons=group("自定义按键",bindings);
-            Item optics=group("光学与色彩",glass,corrections,grade);
+            Item optics=still && !k.action()?group("光学与色彩",flash,glass,corrections,grade):group("光学与色彩",glass,corrections,grade);
             Item playback=action("照片回放","Backspace",()->{close();v.playback();});
             Item user=alternate()?group("回放与记忆",playback,memory(1,false),memory(2,false),memory(3,false),
                     memory(1,true),memory(2,true),memory(3,true),hiore):group("回放与记忆",playback,
@@ -195,7 +196,7 @@ final class CameraMenu {
                         first(colorGroups,4),still?delay:rate(k),still?photo:movie,grid,first(focusGroups,0),first(focusGroups,1),
                         first(focusGroups,3),zebra,steady,params[0],first(colorGroups,2),first(focusGroups,2),frame.children.get(1)};
                 groups=switch(tab) {
-                    case 0 -> still?List.of(quality,mode,group("拍摄模式",delay,interval),group("快门/静音",slow),group("拍摄显示",grid,steady)):
+                    case 0 -> still?List.of(quality,mode,group("拍摄模式",delay,interval),group("快门/闪光",flash,slow),group("拍摄显示",grid,steady)):
                             List.of(group("影像质量/记录",movie,group("动态影像设置",rate(k)),speed,lapse),
                                     v.dial==Dial.SQ?group("照相模式",exposure,sq):mode,group("拍摄选项",delay),group("快门/静音",slow));
                     case 1 -> colorGroups;

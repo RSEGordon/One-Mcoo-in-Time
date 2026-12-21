@@ -91,6 +91,7 @@ final class Dng {
         d.put(34867,LONG,shot.iso());
         d.text(36867,shot.time().format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")));
         d.put(37380,SRATIONAL,shot.thirds(),3);
+        d.put(37385,SHORT,shot.flashed()?1:0);
         d.put(37386,RATIONAL,Math.round(shot.mm()*100),100);
         d.put(41987,SHORT,shot.awb()?0:1);
         d.text(42036,shot.lens());

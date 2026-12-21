@@ -15,6 +15,8 @@ final class PhotoPass {
     boolean stackDrawn,rawGuide;
     boolean focusPending;
     private int probe, focusTexture, magnifier;
+    private int flashProgram,flashLens,flashScene,flashLayer;
+    boolean flashed;
     static final String VERTEX = """
             #version 330 core
             out vec2 uv;
@@ -84,7 +86,7 @@ final class PhotoPass {
                 vec2 axis=fullUV(screen)*2.0-1.0;
                 vec2 dims=vec2(textureSize(scene,0))/tile.xy;
                 float r2=dot(axis*dims,axis*dims)/dot(dims,dims);
-                float extension=breathing*clamp(lens*.001/max(target,.01),0.0,.15);
+                float extension=breathing*clamp(lens*.001/max(manualFocus>0.?manualFocus:abs(target),.01),0.0,.15);
                 float radial=1.0-distortion*r2;
                 if(fisheye)radial/=max(1.,2.-r2);
                 return (.5+.5*axis*radial/((1.0+extension)*(1.0+max(-distortion,0.0)))-tile.zw)/tile.xy;
@@ -100,12 +102,14 @@ final class PhotoPass {
                 if(tiltSlope==vec2(0.))return z;
                 vec2 dims=vec2(textureSize(scene,0))/tile.xy;
                 vec2 mm=(fullUV(p)-focus)*sensorWidth*dims/dims.x;
-                return 1./clamp(1./z+1000.*dot(tiltSlope,mm)/(lens*lens),.0001,4.76);
+                float invZ=1./z+1000.*dot(tiltSlope,mm)/(lens*lens);
+                // A tilted plane beyond the horizon is virtual, not a field at infinity.
+                return 1./(abs(invZ)<1e-7?1e-7:invZ);
             }
             float cocAt(float z,float target) {
                 if (aperture <= 0.0) return 0.0;
                 float width = float(textureSize(scene,0).x)/tile.x;
-                float scale = lens * lens * width / (2000.0 * sensorWidth * aperture * max(target - lens * 0.001, 0.01));
+                float scale = lens * lens * width / (2000.0 * sensorWidth * aperture * max(abs(target - lens * 0.001), 0.01));
                 float disc = scale * abs(z - target) / max(z, 0.01);
                 // Keep the focal plane fixed. The creative settings act only outside it.
                 float separation = smoothstep(.06,.40,abs(z-target)/max(z,target));
@@ -181,6 +185,8 @@ final class PhotoPass {
             in vec2 uv;
             out vec4 result;
             uniform bool peaking;
+            uniform bool focusBand;
+            uniform vec2 cropExtent;
             uniform int focusingScreen;
             uniform bool waist;
             uniform float zebra;
@@ -230,15 +236,105 @@ final class PhotoPass {
                     result.rgb=mix(result.rgb,vec3(stripe),.8);
                     return;
                 }
-                if(!peaking || manualFocus<=0.0) return;
+                if((!peaking && !focusBand) || manualFocus<=0.0 || any(greaterThan(abs(p-.5),cropExtent)))return;
                 float z=lightDepth(sourceUV(p,manualFocus));
-                float radius=cocAt(z,planeAt(p));
-                if(radius>1.25) return;
+                float target=planeAt(p);
+                // Physical circle diameter on the sensor, independent of display resolution.
+                float disc=lens*lens*abs(z-target)/(1000.*aperture*max(z,.01)*max(abs(target-lens*.001),.01));
+                float tolerance=sensorWidth/1200.;
+                if(focusBand){
+                    float sharp=1.-smoothstep(.8,1.1,disc/tolerance);
+                    result.rgb=mix(result.rgb*.48,result.rgb*vec3(.68,1.,.76)+vec3(0,.24,.12),sharp);
+                    return;
+                }
+                if(disc>=tolerance*.55)return;
                 vec2 stepUV=1.0/vec2(textureSize(scene,0));
                 vec3 dx=textureLod(scene,p+vec2(stepUV.x,0),0).rgb-textureLod(scene,p-vec2(stepUV.x,0),0).rgb;
                 vec3 dy=textureLod(scene,p+vec2(0,stepUV.y),0).rgb-textureLod(scene,p-vec2(0,stepUV.y),0).rgb;
-                float strength=smoothstep(.13,.34,max(length(dx),length(dy)))*(1.0-smoothstep(.5,1.25,radius));
+                float strength=smoothstep(.15,.38,max(length(dx),length(dy)))*(1.-smoothstep(.16,.55,disc/tolerance));
                 result.rgb=mix(result.rgb,vec3(1.0,.17,.035),strength*.95);
+            }
+            """;
+    // One linear light layer per shutter, independent of the ambient time integral. The depth
+    // field contains both opaque terrain and entities. No flash is written into borrowed targets.
+    private static final String FLASH = "#version 330 core\n" + OPTICAL + """
+            in vec2 uv;
+            out vec4 result;
+            uniform vec4 cameraRay;
+            uniform vec3 energyRGB;
+            uniform float head;
+            vec3 pointAt(vec2 p){
+                return vec3((p-.5)*cameraRay.xy+cameraRay.zw,-1.)*distanceAt(p);
+            }
+            vec3 tangent(vec3 p,vec2 stepUV){
+                vec3 a=pointAt(uv+stepUV)-p,b=p-pointAt(uv-stepUV);
+                return abs(a.z)<abs(b.z)?a:b;
+            }
+            float visibility(vec3 p,vec3 toHead){
+                // Trace the short screen-space offset between the optical axis and hot shoe.
+                // Off-screen blockers are unknown; do not extend the last depth texel.
+                float shadow=0.;
+                for(int i=1;i<=12;i++){
+                    vec3 q=p+toHead*(float(i)/13.);
+                    vec2 st=(q.xy/-q.z-cameraRay.zw)/cameraRay.xy+.5;
+                    if(any(lessThan(st,vec2(.001))) || any(greaterThan(st,vec2(.999))))break;
+                    float bias=max(.02,-q.z*.008);
+                    shadow=max(shadow,smoothstep(bias,3.*bias,-q.z-distanceAt(st)));
+                }
+                return 1.-shadow;
+            }
+            void main(){
+                vec3 p=pointAt(uv);
+                if(-p.z>128. || p.z>=-.04){result=vec4(0.);return;}
+                vec2 px=1./vec2(textureSize(depthMap,0));
+                vec3 n=cross(tangent(p,vec2(px.x,0)),tangent(p,vec2(0,px.y)));
+                n=dot(n,n)>1e-18?normalize(n):normalize(-p);
+                vec3 toHead=vec3(.035,.14,0.)-p;
+                float r2=max(.12,dot(toHead,toHead));
+                float incidence=max(0.,dot(n,normalize(toHead)));
+                vec2 angular=abs(toHead.xy)*head/(vec2(18.,12.)*max(.1,-p.z));
+                float beam=1.-smoothstep(.70,1.40,max(angular.x,angular.y));
+                if(beam<=0.){result=vec4(0.);return;}
+                // The final game buffer has no universal albedo channel. Estimate reflectance
+                // from chroma and local contrast, with a conservative floor for unlit surfaces.
+                vec3 rgb=max(textureLod(scene,uv,0.).rgb,vec3(0));
+                vec3 avg=max(textureLod(scene,uv,4.).rgb,vec3(0));
+                if(!sensorPath){rgb=pow(rgb,vec3(2.2));avg=pow(avg,vec3(2.2));}
+                float grey=dot(avg,vec3(.2126,.7152,.0722));
+                vec3 reflectance=clamp(.22*(rgb+.004)/(mix(vec3(grey),avg,.42)+.006),.025,.88);
+                float falloff=beam*(.055+.945*incidence*visibility(p,toHead))/r2;
+                result=vec4(energyRGB*reflectance*falloff,1.);
+            }
+            """;
+    // Freeze the optical response at the instant of the pulse, even during a long exposure.
+    private static final String FLASH_LENS="#version 330 core\n"+OPTICAL+"""
+            in vec2 uv;
+            out vec4 result;
+            uniform float shade,softFilter,circle;
+            void main(){
+                float target=planeAt(uv);
+                vec2 p=sourceUV(uv,target),size=vec2(textureSize(scene,0));
+                float z=distanceAt(p),radius=cocAt(z,target);
+                vec3 light=textureLod(scene,p,0.).rgb;
+                if(radius>.5){
+                    float lod=max(0.,log2(radius/4.));
+                    vec3 sum=vec3(0);float weight=0.;
+                    for(int i=0;i<24;i++){
+                        float a=float(i)*2.399963;
+                        vec2 q=p+vec2(cos(a)/anamorphic,sin(a))*pupil(a)*radius*sqrt((float(i)+.5)/24.)/size;
+                        float k=smoothstep(.85*z,.98*z,distanceAt(q));
+                        sum+=textureLod(scene,q,lod).rgb*k;weight+=k;
+                    }
+                    if(weight>.001)light=mix(light,sum/weight,smoothstep(.5,1.8,radius));
+                }
+                if(softFilter>0.)light=mix(light,textureLod(scene,p,4.).rgb,.23*softFilter);
+                vec2 axis=fullUV(p)*2.-1.;float r2=dot(axis,axis);
+                light*=exp(-shade*r2*r2*.95);
+                if(circle>0.){
+                    vec2 mm=(fullUV(uv)-.5)*sensorWidth*size/tile.xy/(size.x/tile.x);
+                    light*=1.-smoothstep(.445*circle,.5*circle,length(mm));
+                }
+                result=vec4(light,1.);
             }
             """;
     // Filter coverage and premultiplied background together. Sampling a normal color
@@ -251,10 +347,10 @@ final class PhotoPass {
             layout(location=3) out vec4 uncovered;
             void main() {
                 float target=planeAt(uv), z=distanceAt(uv);
-                float coverage = smoothstep(1.01, 1.08, z / target);
+                float coverage = target<0.?0.:smoothstep(1.01, 1.08, z / target);
                 vec3 rgb = texelFetch(scene, ivec2(gl_FragCoord.xy), 0).rgb;
                 result = vec4(rgb * coverage, coverage);
-                float radius=z<target ? cocAt(z,target) : 0.0;
+                float radius=z<target || target<0. ? cocAt(z,target) : 0.0;
                 float mask=smoothstep(1.0,3.0,radius);
                 foreground=vec4(rgb*mask,mask);
                 weightedRadius=radius*mask;
@@ -265,6 +361,9 @@ final class PhotoPass {
             in vec2 uv;
             out vec4 result;
             uniform sampler2D highlights, farColor;
+            uniform sampler2D pulse;
+            uniform bool usePulse;
+            uniform bool pulseStack;
             uniform sampler2D nearColor, nearSize, underColor;
             uniform float diffusion, halo;
             uniform int diffuser;
@@ -442,7 +541,7 @@ final class PhotoPass {
                         float weight = 0.0;
                         float lod = max(0.0,log2(radius/(4.5-1.65*softness)));
                         int taps = radius > 5.0 ? 48 : 16;
-                        bool behind = z > 1.01 * target;
+                        bool behind = target>0. && z > 1.01 * target;
                         for (int i = 0; i < taps; i++) {
                             float angle = float(i) * 2.399963;
                             float radial = (float(i)+.5)/float(taps);
@@ -521,6 +620,7 @@ final class PhotoPass {
                     vec3 haloLight=max(spread-.65,vec3(0));
                     color+=vec3(1.,.21,.07)*emulsion.w*dot(haloLight,vec3(.5,.4,.1));
                 }
+                if(usePulse && !pulseStack)color+=textureLod(pulse,uv,0.).rgb/(stock!=0?max(.01,reciprocity):1.);
                 if(isoGain>0. && !integrateCharge) color=sensorSample(color);
                 return color;
             }
@@ -530,6 +630,7 @@ final class PhotoPass {
                 if(resolveStack) {
                     vec4 sum=texelFetch(scene,ivec2(gl_FragCoord.xy),0);
                     color=sum.rgb*elapsedGain/(fusion==0?1.:max(sum.a,1e-10));
+                    if(usePulse)color+=textureLod(pulse,uv,0.).rgb/(stock!=0?max(.01,reciprocity):1.);
                     if(integrateCharge)color=sensorSample(color);
                 } else {
                     vec2 samplePoint=uv;
@@ -914,6 +1015,32 @@ final class PhotoPass {
     }
 
     private boolean reverseDepth;
+    private void illuminate(Viewfinder v,int depth,org.joml.Matrix4fc projection,boolean linearInput,int output){
+        glActiveTexture(GL_TEXTURE0);
+        int original=glGetInteger(GL_TEXTURE_BINDING_2D);
+        if(flashProgram==0)flashProgram=screenProgram(FLASH);
+        if(flashLens==0)flashLens=screenProgram(FLASH_LENS);
+        if(flashScene==0)flashScene=allocateTexture(GL_RGBA16F);
+        if(flashLayer==0){flashLayer=allocateTexture(GL_RGBA16F);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);}
+        glBindTexture(GL_TEXTURE_2D,original);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,flashScene,0);
+        opticalUniforms(flashProgram,v,depth,projection,linearInput);
+        var gel=v.flash.gel;float energy=v.flash.strength(v);
+        glUniform3f(glGetUniformLocation(flashProgram,"energyRGB"),energy*gel.r,energy*gel.g,energy*gel.b);
+        glUniform1f(glGetUniformLocation(flashProgram,"head"),Flash.HEAD[v.flash.beam]);
+        glUniform4f(glGetUniformLocation(flashProgram,"cameraRay"),2/projection.m00(),2/projection.m11(),
+                projection.m20()/projection.m00(),projection.m21()/projection.m11());
+        glDrawArrays(GL_TRIANGLES,0,3);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,flashLayer,0);
+        glBindTexture(GL_TEXTURE_2D,flashScene);glGenerateMipmap(GL_TEXTURE_2D);
+        opticalUniforms(flashLens,v,depth,projection,true);
+        glUniform1f(glGetUniformLocation(flashLens,"shade"),v.optics.shade(v));
+        glUniform1f(glGetUniformLocation(flashLens,"softFilter"),v.optics.diffusion());
+        glUniform1f(glGetUniformLocation(flashLens,"circle"),v.film() && v.kit.imageCircle?v.kit.lens.circle():0);
+        glDrawArrays(GL_TRIANGLES,0,3);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,output,0);
+        glBindTexture(GL_TEXTURE_2D,original);
+    }
     private void render(Viewfinder v, FrameInput targets, Exposure exposure,boolean aid) {
         boolean raw = exposure != null;
         boolean stacking=!aid && !opticalFinder && Capture.stacking();
@@ -938,6 +1065,8 @@ final class PhotoPass {
         int srcA=glGetInteger(GL_BLEND_SRC_ALPHA), dstA=glGetInteger(GL_BLEND_DST_ALPHA);
         int eq=glGetInteger(GL_BLEND_EQUATION_RGB), eqA=glGetInteger(GL_BLEND_EQUATION_ALPHA);
         boolean scissor = glIsEnabled(GL_SCISSOR_TEST), cull = glIsEnabled(GL_CULL_FACE);
+        glActiveTexture(GL_TEXTURE11);
+        int tex11=glGetInteger(GL_TEXTURE_BINDING_2D),sampler11=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE10);
         int tex10=glGetInteger(GL_TEXTURE_BINDING_2D),sampler10=glGetInteger(GL_SAMPLER_BINDING);
         glActiveTexture(GL_TEXTURE8);
@@ -1019,6 +1148,9 @@ final class PhotoPass {
             if(aid) {
                 opticalUniforms(magnifier,v,depth,projection,false);
                 glUniform1i(glGetUniformLocation(magnifier,"peaking"),v.af.peaking && depth!=0 && projection!=null?1:0);
+                glUniform1i(glGetUniformLocation(magnifier,"focusBand"),v.focusBand && v.kit.digital() && depth!=0 && projection!=null?1:0);
+                double ratio=v.cropRatio()*height/width;
+                glUniform2f(glGetUniformLocation(magnifier,"cropExtent"),.5f*(float)Math.min(1,ratio),.5f*(float)Math.min(1,1/ratio));
                 glUniform1i(glGetUniformLocation(magnifier,"waist"),v.waist()?1:0);
                 glUniform1i(glGetUniformLocation(magnifier,"focusingScreen"),v.display==3 || v.menu?0:v.focusScreen());
                 glUniform1f(glGetUniformLocation(magnifier,"zoom"),v.display==3 || v.menu?1:v.af.magnification());
@@ -1038,6 +1170,12 @@ final class PhotoPass {
                 if(run!=null && run.lockedPlane<=0) run.lockedPlane=v.af.plane;
             }
             if(opticalFinder && v.kit.rangefinder)return;
+            boolean pulse=!opticalFinder && Capture.stillSample() && v.flash.fires(v) && depth!=0 && projection!=null;
+            if(pulse){
+                if(!stacking || Capture.drive().samples==0)illuminate(v,depth,projection,linearInput,output);
+                flashed=true;
+            }
+            glActiveTexture(GL_TEXTURE11);glBindSampler(11,0);glBindTexture(GL_TEXTURE_2D,pulse?flashLayer:0);
             if (v.aperture()>0 && depth!=0 && projection!=null) {
                 boolean near = v.optics.near>0;
                 farLayer=depthLayer(4,farLayer,GL_RGBA16F);
@@ -1091,6 +1229,9 @@ final class PhotoPass {
             bindLut(raw&&!stacking?null:o.lut);
             opticalUniforms(program,v,depth,projection,linearInput);
             glUniform1i(uniform("resolveStack"),0);
+            glUniform1i(uniform("pulse"),11);
+            glUniform1i(uniform("usePulse"),pulse?1:0);
+            glUniform1i(uniform("pulseStack"),stacking?1:0);
             glUniform1i(uniform("integrateCharge"),stacking && Capture.drive().duration!=0 && v.kit.digital() && Capture.stillSample()?1:0);
             glUniform1i(uniform("alignment"),0);
             glUniform1i(uniform("anchorFrame"),9);
@@ -1166,6 +1307,7 @@ final class PhotoPass {
             if (z) glEnable(GL_DEPTH_TEST);
             if (scissor) glEnable(GL_SCISSOR_TEST);
             if (cull) glEnable(GL_CULL_FACE);
+            glActiveTexture(GL_TEXTURE11);glBindTexture(GL_TEXTURE_2D,tex11);glBindSampler(11,sampler11);
             glActiveTexture(GL_TEXTURE10);glBindTexture(GL_TEXTURE_2D,tex10);glBindSampler(10,sampler10);
             glActiveTexture(GL_TEXTURE8);
             glBindTexture(GL_TEXTURE_2D,tex8);
@@ -1372,6 +1514,9 @@ final class PhotoPass {
     }
 
     private void releaseSensor() {
+        if(flashScene!=0)glDeleteTextures(flashScene);
+        if(flashLayer!=0)glDeleteTextures(flashLayer);
+        flashScene=flashLayer=0;
         if(reference!=0)glDeleteTextures(reference);
         reference=0;
         if(instant!=0)glDeleteTextures(instant);
@@ -1384,6 +1529,9 @@ final class PhotoPass {
     }
 
     void close() {
+        if(flashProgram!=0)glDeleteProgram(flashProgram);
+        if(flashLens!=0)glDeleteProgram(flashLens);
+        flashProgram=flashLens=0;
         if(probe!=0) glDeleteProgram(probe);
         if(magnifier!=0) glDeleteProgram(magnifier);
         if(focusTexture!=0) glDeleteTextures(focusTexture);

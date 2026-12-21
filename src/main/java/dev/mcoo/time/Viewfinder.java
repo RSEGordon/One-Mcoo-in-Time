@@ -95,6 +95,8 @@ public final class Viewfinder extends Screen {
     final Mechanism mechanism=new Mechanism();
     final HandMeter handMeter=new HandMeter();
     final FilterTray filters=new FilterTray();
+    final Flash flash=new Flash();
+    boolean focusBand;
     boolean film(){return kit.body==CameraKit.Body.FILM;}
     void autoMeter(boolean enabled){
         kit.filmAutoMeter=enabled;
@@ -143,6 +145,7 @@ public final class Viewfinder extends Screen {
 
     public Viewfinder() {
         super(Component.literal("One Mcoo in Time"));
+        flash.load(kit);
         if(kit.digital())restore(bank());
         else if(kit.body==CameraKit.Body.FILM && kit.filmManual)ae.mode=Exposure.Mode.M;
         fitLens();
@@ -240,12 +243,13 @@ public final class Viewfinder extends Screen {
     }
     void changeBody(CameraKit.Body next) {
         if(next==kit.body) return;
-        handMeter.close();touching=false;display=0;
+        handMeter.close();touching=focusBand=false;display=0;
         rolling=0;
         if(kit.digital())store(bank());
         bodies.put(kit.body,new BodyState(focal,stop,speed,white,look,thirds,drive,ae,dial,optics,af,timing,recipe,grid));
         playing=0;rig=ZERO;start=end=null;steadyPan=steadyTilt=0;actionRig.reset();grid=false;
         kit.switchBody(next);
+        flash.load(kit);
         var state=bodies.get(next);
         if(state==null) {
             focal=next==CameraKit.Body.FILM?50:18;stop=F4;speed=DEFAULT_SPEED;white=look=thirds=drive=0;
@@ -382,7 +386,7 @@ public final class Viewfinder extends Screen {
     }
     public void assist(FrameInput targets) {
         if(minecraft.gui.screen()==this && !album.open && !settings.open && !equipment.open && !help &&
-                (waist() || rf() || !menu && display!=3 && (focusScreen()!=0 || af.peaking || af.zoom!=0 || ae.zebra!=0 || ae.monitor==1 || ae.monitor==3)))
+                (waist() || rf() || !menu && display!=3 && (focusScreen()!=0 || focusBand || af.peaking || af.zoom!=0 || ae.zebra!=0 || ae.monitor==1 || ae.monitor==3)))
             pass.assist(this,targets);
     }
     int sampleSeed;
@@ -391,6 +395,7 @@ public final class Viewfinder extends Screen {
         Capture.releaseBase();
         Capture.beginFrame();
         pass.stackDrawn=false;
+        pass.flashed=false;
         layers.reset();
     }
     float maxAperture() { return kit.body==CameraKit.Body.INSTANT?8f:kit.lens.maximum(mm()); }
@@ -675,6 +680,7 @@ public final class Viewfinder extends Screen {
     }
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
         if(signing!=null || dy==0)return true;
+        if(flash.open){overlay.flashClick(this,x,y,dy>0?1:-1,false);return true;}
         if(filters.open){overlay.filterClick(this,x,y,dy>0?1:-1,false);return true;}
         if(handMeter.open){handMeter.step(dy>0?1:-1);overlay.invalidate();return true;}
         if(picker!=null){pickStep(dy>0?-1:1);return true;}
@@ -706,6 +712,7 @@ public final class Viewfinder extends Screen {
     }
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
         if(signing!=null || Capture.exposing())return true;
+        if(flash.open){overlay.flashClick(this,e.x(),e.y(),0,e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if(filters.open){overlay.filterClick(this,e.x(),e.y(),0,e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if(handMeter.open){overlay.meterClick(this,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if(picker!=null){
@@ -722,6 +729,7 @@ public final class Viewfinder extends Screen {
         if (equipment.open) { equipment.choose(this,hit); return true; }
         if(hit==FinderDisplay.PLAY){playback();return true;}
         if(hit==FinderDisplay.FILTER){filters.show(this);return true;}
+        if(hit==FinderDisplay.FLASH){flash.show(this);return true;}
         if(hit==FinderDisplay.SHORTCUTS){hub=help=true;overlay.invalidate();return true;}
         if(menu && e.button()==GLFW_MOUSE_BUTTON_RIGHT){menu=false;overlay.invalidate();return true;}
         if (hit >= 0) {
@@ -765,7 +773,7 @@ public final class Viewfinder extends Screen {
         if(signing!=null)return true;
         if(equipment.open && equipment.rotating){equipment.rotate(dx/width);overlay.invalidate();return true;}
         if(Capture.drive()!=null && (Capture.tiles()!=null || Capture.drive().stack!=TimedDrive.Stack.OFF))return true;
-        if (menu || help || equipment.open || settings.open || album.open || handMeter.open || filters.open) return true;
+        if (menu || help || equipment.open || settings.open || album.open || handMeter.open || filters.open || flash.open) return true;
         if (e.button() == GLFW_MOUSE_BUTTON_LEFT) { if(touching) touch(e.x(),e.y()); return true; }
         playing = 0;
         float scale = verticalFov()/height;
@@ -839,6 +847,7 @@ public final class Viewfinder extends Screen {
                 case GLFW_KEY_0,GLFW_KEY_KP_0 -> {scaleUi(0);return true;}
             }
         }
+        if(flash.open){flash.key(event.key());overlay.invalidate();return true;}
         if(filters.open){filters.key(this,event.key());return true;}
         if(handMeter.open){handMeter.key(event.key());overlay.invalidate();return true;}
         if(picker!=null){
@@ -882,6 +891,7 @@ public final class Viewfinder extends Screen {
         if (equipment.open) { equipment.key(this,event.key()); return true; }
         if (help) {boolean directory=hub;help=hub=false;if(!directory || event.key()==GLFW_KEY_ESCAPE || event.key()==GLFW_KEY_SLASH)return true;}
         if(event.key()==GLFW_KEY_F10 && kit.body!=CameraKit.Body.INSTANT){menu=false;filters.show(this);return true;}
+        if(event.key()==GLFW_KEY_F4){flash.show(this);return true;}
         if(!kit.digital()){
             switch(event.key()){
                 case GLFW_KEY_D,GLFW_KEY_H -> {display=display==0?2:0;overlay.invalidate();return true;}
@@ -962,7 +972,10 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_Y -> cycleDial(1);
             case GLFW_KEY_J -> openMenu(3);
             case GLFW_KEY_N -> af.cycle(1);
-            case GLFW_KEY_K -> af.peaking=!af.peaking;
+            case GLFW_KEY_K -> {
+                if((event.modifiers()&GLFW_MOD_SHIFT)!=0){focusBand=!focusBand;notify(focusBand?"绿色 · 可接受景深":"景深预览关闭");}
+                else {focusBand=false;af.peaking=!af.peaking;}
+            }
             case GLFW_KEY_Z -> af.zoom=(af.zoom+1)%3;
             case GLFW_KEY_HOME -> {
                 if((event.modifiers()&GLFW_MOD_SHIFT)!=0){rolling=0;roll(-rig.roll);notify("横滚已归零");}
@@ -1004,7 +1017,7 @@ public final class Viewfinder extends Screen {
             case GLFW_KEY_V -> videoButton();
             case GLFW_KEY_G -> grid = !grid;
             case GLFW_KEY_H -> { display = display == 3 ? 0 : 3; af.zoom=0; }
-            case GLFW_KEY_R -> { rig = ZERO; optics = new Optics(); af=new Focus(); timing=new TimedDrive(); if(kit.digital())recipe=Recipe.PRESETS[0];if(kit.body==CameraKit.Body.FILM)kit.filmManual=false;thirds = look = white = drive = 0; sensitivity=Exposure.BASE;stop=F4;speed=DEFAULT_SPEED;focal=18;ae=new Exposure();fitLens();countdown=playing=0; }
+            case GLFW_KEY_R -> { rig = ZERO; optics = new Optics(); af=new Focus(); focusBand=false;timing=new TimedDrive(); if(kit.digital())recipe=Recipe.PRESETS[0];if(kit.body==CameraKit.Body.FILM)kit.filmManual=false;thirds = look = white = drive = 0; sensitivity=Exposure.BASE;stop=F4;speed=DEFAULT_SPEED;focal=18;ae=new Exposure();fitLens();countdown=playing=0; }
             case GLFW_KEY_TAB -> {if(Capture.recordingLabel()==null) settings.show(this);}
             default -> { return super.keyPressed(event); }
         }
