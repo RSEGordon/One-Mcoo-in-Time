@@ -152,6 +152,8 @@ public final class Capture {
 
     static boolean hasClair() { return disconnect != null; }
     static boolean layered() { return layered; }
+    // Only Clair v1 needs the CPU copy to merge its legacy light callback.
+    private static boolean gpuBase(){return layered || !hasClair();}
     static int base(int width,int height) { return w==width && h==height ? baseTexture : 0; }
     // Only our own replay allocation is reused. Its contents are valid for a single frame.
     public static void releaseBase() { baseTexture=0; }
@@ -350,7 +352,7 @@ public final class Capture {
             deadline = System.nanoTime() + 5_000_000_000L;
         }
         boolean shutter=pending && format.hdr;
-        if (!shutter && (!layered || Viewfinder.active()==null)) return;
+        if (!shutter && (!gpuBase() || Viewfinder.active()==null)) return;
         if (!compatiblePack()) return;
         try {
             int program = glGetInteger(GL_CURRENT_PROGRAM);
@@ -396,7 +398,7 @@ public final class Capture {
             }
             glUniform1i(capture, 1);
             glDrawElements(mode, count, type, offset);
-            if (layered) {
+            if (gpuBase()) {
                 baseTexture=replayTexture;
                 w=width; h=height;
                 lightAdded=false;
@@ -420,7 +422,7 @@ public final class Capture {
         }
         try {
             if (view == null) throw new IllegalStateException("Camera removed before exposure");
-            if (layered) {
+            if (gpuBase()) {
                 if(!stacking() && tiles()==null) hdr=linearBuffer();
                 lightAdded=view.layers.combined!=0;
             }

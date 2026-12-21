@@ -210,11 +210,11 @@ final class Optics {
         return switch(grade) {case 0 -> "1/8"; case 1 -> "1/4"; case 2 -> "1/2"; default -> "1";};
     }
     float diffusion() { return diffuser==1 || diffuser==2 ? (1<<grade)/8f : 0; }
-    // Separate lens scatter from source radiance. A clean multicoated lens should
-    // not inherit the full game Bloom response on top of the shader pack's glow.
-    float halo() { return coating*.055f + diffusion()*(diffuser==2?.18f:.12f); }
-    float bloomGain() { return .075f + .16f*coating + diffusion()*(diffuser==2?.72f:.49f); }
-    float packScatter() { return .18f + .19f*coating + diffusion()*.39f; }
+    // External bloom is an optical spill layer, not source radiance. Only admit
+    // it for scattering glass. Local diffusion also works without either layer.
+    float halo() { return coating*.035f + diffusion()*(diffuser==2?.12f:.08f); }
+    float bloomGain() { return .09f*coating + diffusion()*(diffuser==2?.54f:.32f); }
+    float packScatter() { return .08f*coating + diffusion()*(diffuser==2?.36f:.21f); }
     int diffractionBlades() { return diffuser==3 ? 4+2*(grade%3) : blades; }
     // Relative response, not a calibrated diffraction simulation. A cross screen
     // diffracts even wide open; a bare lens develops spikes as the iris stops down.

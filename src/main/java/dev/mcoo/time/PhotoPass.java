@@ -435,6 +435,17 @@ final class PhotoPass {
             uniform bool scatterOn;
             vec3 decode(vec3 c) { return sensorPath ? c : pow(max(c,vec3(0)),vec3(2.2)); }
             vec3 sampleColor(vec2 p) { return decode(texture(scene,p).rgb); }
+            // Sample a finer mip around the optical centre. A single coarse texel
+            // makes the halo square and shifts it as the lamp crosses a mip cell.
+            vec3 diffusionField(vec2 p,vec2 size,float lod) {
+                vec2 stepUV=.44*exp2(lod)/size;
+                vec3 sum=vec3(0.);
+                for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+                    float w=(i==0?2.:1.)*(j==0?2.:1.);
+                    sum+=w*decode(textureLod(scene,p+vec2(i,j)*stepUV,max(0.,lod-1.25)).rgb);
+                }
+                return sum/16.;
+            }
             // Integrate compact, bright sources as areas. Using the 4x4 peak sprites here
             // previously produced a comb of parallel lines on textured emissive blocks.
             vec3 cylinderFlare(vec2 p,vec2 size) {
@@ -594,8 +605,8 @@ final class PhotoPass {
                 }
                 if (halo>0.0) {
                     float lod=max(1.0,log2(size.y/110.0));
-                    vec3 closeGlow=decode(textureLod(scene,p0,lod).rgb);
-                    vec3 wideGlow=decode(textureLod(scene,p0,lod+2.0).rgb);
+                    vec3 closeGlow=diffusionField(p0,size,lod);
+                    vec3 wideGlow=diffusionField(p0,size,lod+2.0);
                     vec3 soft=mix(closeGlow,wideGlow,.35);
                     vec3 bright=max(soft-(sensorPath?.42:.22),vec3(0));
                     if (diffuser==1) color=mix(color,soft,.055*diffusion)+bright*.19*diffusion;
@@ -1108,7 +1119,7 @@ final class PhotoPass {
         }
         var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
         if (!(main.getColorTexture() instanceof GlTexture color)) throw new IllegalStateException("OpenGL required");
-        int nativeInput=aid?0:v.layers.combined!=0?v.layers.combined:raw?Capture.base(main.width,main.height):0;
+        int nativeInput=aid?0:v.layers.combined!=0?v.layers.combined:Capture.base(main.width,main.height);
         boolean linearInput=raw || nativeInput!=0;
         var projection=targets.projection();
         int depth=targets.depth();

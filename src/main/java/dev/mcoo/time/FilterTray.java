@@ -76,6 +76,12 @@ final class FilterTray {
                 label(g,value.length()>16?value.substring(0,15)+"…":value,171,y+27,15,fg);
             }
             String hint=row==3?"Shift + O   星芒   ·   对准点光源，试试 F8–F16":v.film()?"镜前效果作用于底片，光学窗不预览曝光":row>=5?"config/one_mcoo_in_time/luts/*.cube":"镜前滤镜和 ND 参与成像 · 配方与 LUT 用于直出";
+            if(row<2 && !v.film())hint=switch(o.diffuser){
+                case 1 -> "黑柔 · 扩散高光，保留暗部反差";
+                case 2 -> "白柔 · 扩散范围更广，阴影更柔和";
+                case 3 -> "星光镜 · 改变光芒方向，不增加柔光";
+                default -> o.glassValue(Optics.Glass.COATING.ordinal())+"镀膜 · 光晕随镜头镀膜和柔光镜变化";
+            };
             label(g,message.isEmpty()?hint:message,16,total-86,13,DIM);
             label(g,"悬停滚轮调值    ↑ ↓ 换项    ← → 调整",16,total-64,13,DIM);
             label(g,"R   全部卸下",28,total-22,16,Color.WHITE);label(g,"Enter   完成",240,total-22,16,AMBER);
