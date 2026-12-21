@@ -2,7 +2,7 @@
 
 Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录像。默认拍 PNG 和标准 MP4，专业模式可录制 S-Log3，照片可选 JPEG、Linear DNG、EXR 及同帧组合。
 
-**正式版 0.1.1** · [本次更新](docs/release-0.1.1.md) · [原版地图印相](docs/maps.md) · [飞机实拍](docs/drive14.md#飞机机位) · [装卷与操作](#胶片与拍立得) · [镜头测试](docs/lens-acceptance.md) · [技术路线](docs/forum14.md) · [开发博客](docs/blog14.md)
+**0.1.2 更新** · [本次更新](docs/release-0.1.2.md) · [原版地图印相](docs/maps.md) · [飞机实拍](docs/drive14.md#飞机机位) · [装卷与操作](#胶片与拍立得) · [镜头测试](docs/lens-acceptance.md) · [技术路线](docs/forum14.md) · [开发博客](docs/blog14.md)
 
 ## 拍摄
 

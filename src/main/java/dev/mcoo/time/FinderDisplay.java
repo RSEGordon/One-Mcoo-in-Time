@@ -113,14 +113,15 @@ final class FinderDisplay {
         int timer = (int)Math.ceil((v.countdown-now)/1e9);
         if (!v.album.open && v.display == 3 && !v.settings.open && !v.menu && !v.help && !v.equipment.open && !v.masked() && rec == null && progress==null && timer <= 0 && note == null && now>=v.flashUntil) return;
         var win = Minecraft.getInstance().getWindow();
-        double ratio = Math.min(1, Math.min(1920.0/Math.max(1,win.getWidth()),1080.0/Math.max(1,win.getHeight())));
-        int width = Math.max(1,(int)(win.getWidth()*ratio)), height = Math.max(1,(int)(win.getHeight()*ratio));
+        // UI is a physical overlay. Keep its typography at one logical pixel per screen pixel;
+        // the old 1920/1080 downscale made a 2560-wide screen magnify 16 px labels to ~50 px.
+        int width = Math.max(1,win.getWidth()), height = Math.max(1,win.getHeight());
         if (texture == null || surface.getWidth()!=width || surface.getHeight()!=height) {
             close();
             texture = new DynamicTexture("One Mcoo EVF",width,height,true);
             Minecraft.getInstance().getTextureManager().register(ID,texture);
             surface = new BufferedImage(width,height,BufferedImage.TYPE_INT_ARGB);
-            scale = Math.min(width/760.0,height/540.0);
+            scale = Math.min(1.0,Math.min(width/760.0,height/540.0));
             w = (int)Math.round(width/scale); h = (int)Math.round(height/scale);
         }
         int hover = hit(v,mx,my);
