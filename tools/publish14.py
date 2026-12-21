@@ -14,7 +14,9 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / 'docs'
 IMAGES = DOC / 'images'
-VERSION = re.search(r"^version = '([^']+)'", (ROOT/'build.gradle').read_text('utf8'), re.M)[1]
+GRADLE = (ROOT/'build.gradle').read_text('utf8')
+VERSION = re.search(r"^version = '([^']+)'", GRADLE, re.M)[1]
+SERVER_VERSION = re.search(r"^def mapServerVersion = '([^']+)'", GRADLE, re.M)[1]
 LABEL = VERSION.split('+')[0]
 OUT = ROOT / 'release' / LABEL
 IMAGE = re.compile(r'!\[([^\]]*)\]\((images/[\w.-]+)\)')
@@ -98,7 +100,7 @@ def main():
         for _,path in IMAGE.findall(md):common[path]=(DOC/path).read_bytes()
     jars={}
     for kind,base in [('摄影客户端','one-mcoo-in-time'),('可选服务端','one-mcoo-map-server')]:
-        artifactVersion=VERSION if base=='one-mcoo-in-time' else '0.1.1+mc26.2'
+        artifactVersion=VERSION if base=='one-mcoo-in-time' else SERVER_VERSION
         path=ROOT/'build/libs'/(base+'-'+artifactVersion+'.jar');data=path.read_bytes()
         assert sha256(data).hexdigest() in common['验收报告.md']
         jars['附件/'+kind+'/'+path.name]=data
