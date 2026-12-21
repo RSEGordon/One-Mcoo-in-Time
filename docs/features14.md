@@ -1,6 +1,6 @@
 # One Mcoo in Time｜功能总览
 
-**Beta 14.3 · Minecraft Java 26.2 · Fabric · RSEGordon**
+**正式版 0.1.0 · Minecraft Java 26.2 · Fabric · RSEGordon**
 
 在世界里按 **F8** 进入取景器，按 **B** 换机身。第一次拍照，建议从数码机默认的 PNG 开始。选好主体，左键点一下，按空格拍摄，Backspace 回放。要把这张照片交给朋友，在支持印相的世界里按 M。
 

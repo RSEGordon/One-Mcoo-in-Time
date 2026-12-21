@@ -1,6 +1,6 @@
 # 在 Minecraft 里，一卷胶片只够拍四张
 
-**RSEGordon · One Mcoo in Time 开发手记 · Beta 14.3**
+**RSEGordon · One Mcoo in Time 开发手记 · 正式版 0.1.0**
 
 测试胶片相机时，我做过一件有点反常的事。装上 120 胶卷，选好 6×17，拍完三张，关掉游戏。
 

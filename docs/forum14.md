@@ -1,6 +1,6 @@
 # [26.2][Fabric] One Mcoo in Time｜四种相机、64 个镜头、胶片与原版地图印相
 
-**作者：RSEGordon　版本：Beta 14.3　平台：Minecraft Java 26.2　类型：客户端摄影 / 可选服务端印相**
+**作者：RSEGordon　版本：正式版 0.1.0　平台：Minecraft Java 26.2　类型：客户端摄影 / 可选服务端印相**
 
 在游戏里按 F8 拿起相机。可以调光圈拍夜景，手动摇拍经过的车，装一卷 120 拍宽幅照片，或者把合影印成地图送给没装模组的朋友。拍普通照片无需光影，服务器也不用改。
 
@@ -8,8 +8,8 @@
 
 ## 下载和安装：两个附件怎么选？
 
-- **我要拍照**：把 `one-mcoo-in-time-0.1.0-beta.14.3+mc26.2.jar` 放进客户端 `mods`。使用 Java 25、Fabric Loader 0.19.3、Fabric API 和 HiOre 26.56.79 或更新的兼容版。需要 OpenGL。单人游戏已有地图印相。
-- **我是服主，想让玩家印地图**：Fabric 26.2 独立服安装 Fabric API 和 `one-mcoo-map-server-0.1.0-beta.14.3+mc26.2.jar`。该组件不需要 HiOre、Iris 或资源包。客户端摄影 JAR 不用放到独立服。只拍本地照片可跳过此步。
+- **我要拍照**：把 `one-mcoo-in-time-0.1.0+mc26.2.jar` 放进客户端 `mods`。使用 Java 25、Fabric Loader 0.19.3、Fabric API 和 HiOre 26.56.79 或更新的兼容版。需要 OpenGL。单人游戏已有地图印相。
+- **我是服主，想让玩家印地图**：Fabric 26.2 独立服安装 Fabric API 和 `one-mcoo-map-server-0.1.0+mc26.2.jar`。该组件不需要 HiOre、Iris 或资源包。客户端摄影 JAR 不用放到独立服。只拍本地照片可跳过此步。
 - **我只负责看照片**：同版本原版客户端就能使用已经印好的地图。其他模组的联机要求另计。
 - **我要录视频**：另装 FFmpeg，确保游戏启动环境能从 PATH 找到 `ffmpeg`。只拍照片不用装。
 
