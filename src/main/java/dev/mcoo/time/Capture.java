@@ -7,9 +7,11 @@ public final class Capture {
     private Capture() {}
     static volatile String status = "Ctrl + O 查看输出目录";
     enum Format {
-        PNG("PNG",false,true), JPEG("JPEG",false,true), TIFF("TIFF",false,true), DNG("DNG+PNG",true,true),
-        EXR("EXR+PNG",true,true), BOTH("DNG+EXR+PNG",true,true),
-        DNG_ONLY("DNG",true,false), EXR_ONLY("EXR",true,false), LOG_TIFF("Log TIFF16+PNG",true,true);
+        PNG("PNG",false,true), JPEG("JPEG",false,true), TIFF("TIFF",false,true), DNG("Linear DNG+PNG",true,true),
+        EXR("EXR+PNG",true,true), BOTH("Linear DNG+EXR+PNG",true,true),
+        DNG_ONLY("Linear DNG",true,false), EXR_ONLY("EXR",true,false), LOG_TIFF("Log TIFF16+PNG",true,true),
+        BAYER("Bayer RAW+PNG",true,true), BAYER_ONLY("Bayer RAW",true,false);
+        boolean bayer(){return this==BAYER || this==BAYER_ONLY;}
         final String label;
         final boolean hdr, print;
         Format(String label,boolean hdr,boolean print) { this.label=label;this.hdr=hdr;this.print=print; }

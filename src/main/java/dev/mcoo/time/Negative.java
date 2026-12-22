@@ -8,20 +8,25 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 
-/** Reader for this mod's own uncompressed LinearRaw and planar RGB FLOAT files. */
+/** Reader for this mod's own uncompressed RGGB, LinearRaw and planar RGB FLOAT files. */
 final class Negative {
     private final ByteBuffer file;
     private int width,height,offset;
     private double unit;
+    private BayerImage bayer;
+    private int asShot=5600;
+    private double tint;
     String caption="";
 
-    record Preview(BufferedImage image,String caption) {}
+    record Preview(BufferedImage image,String caption,int asShot) {}
     static Preview read(Path path,int ev,int kelvin,int edge,Recipe recipe) throws IOException {
         // Explicitly unmap on completion so Windows can move a just-developed RAW.
         try(var channel=FileChannel.open(path);var arena=java.lang.foreign.Arena.ofConfined()) {
             check(channel.size()>8 && channel.size()<420_000_000);
             var raw=new Negative(channel.map(FileChannel.MapMode.READ_ONLY,0,channel.size(),arena).asByteBuffer());
-            return new Preview(raw.develop(ev,kelvin,edge,recipe),raw.caption);
+            return new Preview(raw.develop(ev,kelvin,edge,recipe),raw.caption,raw.asShot);
+        }catch(IndexOutOfBoundsException | IllegalArgumentException | BufferUnderflowException malformed){
+            throw new IOException("原片数据不完整",malformed);
         }
     }
     private Negative(ByteBuffer data) throws IOException {
@@ -31,9 +36,29 @@ final class Negative {
             caption=caption(file,root);
             width=tag(file,raw,256);height=tag(file,raw,257);offset=tag(file,raw,273);
             int gain=tag(file,root,50730);
-            check(tag(file,raw,259)==1 && tag(file,raw,262)==34892 && tag(file,raw,277)==3 && file.getInt(gain+4)==1);
-            unit=Math.scalb(1.,file.getInt(gain))/65535;
-            check(unit>0 && Double.isFinite(unit) && offset>0 && offset+6L*width*height==file.limit());
+            check(tag(file,raw,259)==1 && gain>0 && offset>0 && width>0 && height>0 && (long)width*height<=34_000_000);
+            if(tag(file,raw,262)==32803){
+                check(tag(file,raw,277)==1 && tag(file,raw,258)==16 && tag(file,raw,33421)==0x00020002
+                        && tag(file,raw,33422)==0x02010100 && tag(file,raw,50714)==BayerSensor.BLACK
+                        && tag(file,raw,50717)==BayerSensor.WHITE && tag(file,raw,279)==2L*width*height
+                        && offset+2L*width*height==file.limit());
+                int model=tag(file,root,50708);
+                check(model>0 && BayerSensor.MODEL.equals(text(file,model,BayerSensor.MODEL.length()+1)));
+                double range=Math.pow(2,(double)file.getInt(gain)/file.getInt(gain+4));
+                check(range>=3.99 && range<=8.01);
+                bayer=new BayerImage(file.slice(offset,file.limit()-offset).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer(),width,height,range);
+                int neutral=tag(file,root,50728);check(neutral>0);
+                double[] n=new double[3];
+                for(int i=0;i<3;i++)n[i]=(double)file.getInt(neutral+8*i)/file.getInt(neutral+8*i+4);
+                double r=BayerSensor.linear(0,n[0],n[1],n[2]),g=BayerSensor.linear(1,n[0],n[1],n[2]),b=BayerSensor.linear(2,n[0],n[1],n[2]);
+                check(r>0 && g>0 && b>0 && Double.isFinite(r+g+b));
+                asShot=(int)Math.round(Math.clamp(5600+1600*Math.log(b/r)/Math.log(2),2000,12000));
+                tint=Math.clamp(Math.log(g/Math.sqrt(r*b))/Math.log(2),-.3,.3);
+            }else{
+                check(tag(file,raw,262)==34892 && tag(file,raw,277)==3 && file.getInt(gain+4)==1);
+                unit=Math.scalb(1.,file.getInt(gain))/65535;
+                check(unit>0 && Double.isFinite(unit) && offset+6L*width*height==file.limit());
+            }
         } else {
             check(file.getInt()==20000630 && file.getInt()==2);
             boolean plain=false,rgb=false;
@@ -94,13 +119,16 @@ final class Negative {
         var image=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
         int[] pixels=((DataBufferInt)image.getRaster().getDataBuffer()).getData();
         double[] gains=new double[3];
+        if(kelvin==0)kelvin=asShot;
         for(int i=0;i<3;i++)gains[i]=Math.pow(2,thirds/3.+(1-i)*(kelvin-5600)/3200.);
+        gains[1]*=Math.pow(2,-tint);
         double[] color=new double[3];
         for(int y=0;y<h;y++) {
             int row=offset+y*step*(unit==0?8+12*width:6*width);
             for(int x=0;x<w;x++) {
+                if(bayer!=null)bayer.pixel(x*step,y*step,color);
                 for(int c=0;c<3;c++) {
-                    double v=unit==0?file.getFloat(row+8+4*((2-c)*width+x*step)):(file.getShort(row+6*x*step+2*c)&65535)*unit;
+                    double v=bayer!=null?color[c]:unit==0?file.getFloat(row+8+4*((2-c)*width+x*step)):(file.getShort(row+6*x*step+2*c)&65535)*unit;
                     v=Math.max(0,v*gains[c]);
                     color[c]=v/(1+v);
                 }

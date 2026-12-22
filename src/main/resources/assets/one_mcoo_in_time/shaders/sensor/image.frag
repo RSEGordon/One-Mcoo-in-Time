@@ -275,7 +275,7 @@ void main() {
         vec4 sum=texelFetch(scene,ivec2(gl_FragCoord.xy),0);
         color=sum.rgb*elapsedGain/(fusion==0?1.:max(sum.a,1e-10));
         if(usePulse)color+=textureLod(pulse,uv,0.).rgb/(stock!=0?max(.01,reciprocity):1.);
-        if(integrateCharge)color=sensorSample(color);
+        if(integrateCharge && isoGain>0.)color=sensorSample(color);
     } else {
         vec2 samplePoint=uv;
         vec4 anchor=vec4(0);

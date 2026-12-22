@@ -95,10 +95,11 @@
 
 ## 真正 CFA RAW
 
-- [ ] 设计虚拟 Bayer 传感器和传感器配置文件。
-- [ ] 将当前 3 通道线性 RGB DNG 与新的 CFA DNG 区分开。
-- [ ] 增加 BlackLevel、WhiteLevel、CFA pattern、ColorMatrix 和 AsShotNeutral 标签。
-- [ ] 实现 RAW 去马赛克和兼容旧 Linear DNG 的显影路径。
+- [x] 实现内置 RGGB 传感器模型、光学低通、感光噪声和 14 位 ADC。
+- [x] 将当前 3 通道线性 RGB DNG 与新的 CFA DNG 区分开。
+- [x] 增加 BlackLevel、WhiteLevel、CFA pattern、ColorMatrix 和 AsShotNeutral 标签。
+- [x] 实现 RAW 去马赛克和兼容旧 Linear DNG 的显影路径，验证 LibRaw 和 Photoshop Camera Raw。
+- [ ] 评估外部传感器配置、双光源标定和 Lightroom Classic 独立目录导入。
 - [ ] 静态 CFA RAW 稳定后，再单独评估 RAW 视频。
 
 ## 共享传输与配额

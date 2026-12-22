@@ -11,7 +11,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.format.DateTimeFormatter;
 import java.util.TreeMap;
 
-/** Classic TIFF, RGB thumbnail in IFD0 and an uncompressed LinearRaw SubIFD. */
+/** Classic TIFF: RGB thumbnail in IFD0 and one uncompressed LinearRaw or CFA SubIFD. */
 final class Dng {
     private static final int BYTE = 1, ASCII = 2, SHORT = 3, LONG = 4, RATIONAL = 5, SRATIONAL = 10;
     private static final String MODEL = "One Mcoo in Time";
@@ -109,16 +109,25 @@ final class Dng {
         if (width <= 0 || height <= 0 || rgb.length != 3L * width * height) throw new IllegalArgumentException();
         // Keep a single scale for all channels. The next whole stop fits the brightest sample.
         double range = 1;
-        int stops = 0;
         for (float value : rgb) {
             if (!Float.isFinite(value)) continue;
-            while (value > range) { range *= 2; stops++; }
+            while (value > range) range *= 2;
         }
+        writeImage(file,width,height,shot,rgb,null,range,0);
+    }
+
+    static void writeBayer(Path file,int width,int height,short[] sites,BayerSensor sensor,Shot shot,float tint)throws IOException{
+        if(sites==null || sites.length!=(long)width*height)throw new IllegalArgumentException("Invalid Bayer data");
+        writeImage(file,width,height,shot,null,sites,sensor.range,tint);
+    }
+    private static void writeImage(Path file,int width,int height,Shot shot,float[] rgb,short[] sites,double range,float tint)throws IOException{
+        boolean cfa=sites!=null;
+        String model=cfa?BayerSensor.MODEL:MODEL;
         int step = Math.max(1, (Math.max(width, height) + 255) / 256);
         int tw = Math.max(1, width / step), th = Math.max(1, height / step);
         var preview = new Directory(tw, th, false);
         preview.text(271, "Mcoo");
-        preview.text(272, MODEL);
+        preview.text(272, model);
         preview.put(274, SHORT, 1);
         preview.text(305, MODEL);
         preview.text(306, shot.time().format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")));
@@ -128,12 +137,13 @@ final class Dng {
         preview.put(330, LONG, 0);
         preview.put(50706, BYTE, 1, 4, 0, 0);
         preview.put(50707, BYTE, 1, 1, 0, 0);
-        preview.text(50708, MODEL);
+        preview.text(50708, model);
         // ColorMatrix1 maps XYZ D65 to the assumed linear sRGB primaries, not the inverse.
         preview.put(50721, SRATIONAL, 3240454,1000000, -1537139,1000000, -498531,1000000,
                 -969266,1000000, 1876011,1000000, 41556,1000000, 55643,1000000, -204026,1000000, 1057225,1000000);
         preview.put(50728, RATIONAL, 1,1, 1,1, 1,1);
-        preview.put(50730, SRATIONAL, stops, 1); // BaselineExposure compensates for storage scale
+        if(cfa)preview.put(50730,SRATIONAL,(int)Math.round(1e6*Math.log(range)/Math.log(2)),1000000);
+        else preview.put(50730,SRATIONAL,Math.getExponent(range),1);
         preview.put(50778, SHORT, 21);
         var raw = new Directory(width, height, true);
         raw.put(50714, SHORT, 0, 0, 0);
@@ -141,6 +151,21 @@ final class Dng {
         raw.put(50718, RATIONAL, 1,1, 1,1);
         raw.put(50719, LONG, 0, 0);
         raw.put(50720, LONG, width, height);
+        BayerImage mosaic=null;
+        if(cfa){
+            preview.put(50721,SRATIONAL,BayerSensor.matrix());
+            preview.put(50728,RATIONAL,BayerSensor.asShot(shot.kelvin(),tint));
+            raw.put(258,SHORT,16); // uint16 storage, 14 significant bits
+            raw.put(262,SHORT,32803);
+            raw.put(277,SHORT,1);
+            raw.put(279,LONG,Math.multiplyExact(sites.length,2));
+            raw.put(33421,SHORT,2,2);raw.put(33422,BYTE,0,1,1,2);
+            raw.put(50710,BYTE,0,1,2);raw.put(50711,SHORT,1);
+            raw.put(50713,SHORT,1,1);raw.put(50714,SHORT,BayerSensor.BLACK);
+            raw.put(50717,LONG,BayerSensor.WHITE);
+            raw.put(50829,LONG,0,0,height,width);
+            mosaic=new BayerImage(java.nio.ShortBuffer.wrap(sites),width,height,range);
+        }
 
         int exifIfd=8+preview.size(),rawIfd=exifIfd+exif.size(),thumbnail=rawIfd+raw.size();
         preview.put(34665,LONG,exifIfd);
@@ -152,17 +177,29 @@ final class Dng {
         preview.write(header);
         exif.write(header);
         raw.write(header);
+        double[] sample=new double[3];
+        double warmth=(shot.kelvin()-5600)/3200.;
+        double[] gains={Math.pow(2,warmth),Math.pow(2,-tint),Math.pow(2,-warmth)};
         for (int y = 0; y < th; y++) {
             for (int x = 0; x < tw; x++) {
                 int p = ((height - 1 - y * step) * width + x * step) * 3;
+                if(cfa)mosaic.pixel(x*step,y*step,sample);
                 for (int c = 0; c < 3; c++) {
-                    double v = Math.max(0, rgb[p + c]);
+                    double v = Math.max(0,cfa?sample[c]*gains[c]:rgb[p + c]);
                     header.put((byte) Math.round(255 * Math.pow(v / (1 + v), 1 / 2.2)));
                 }
             }
         }
         try (var out = new BufferedOutputStream(Files.newOutputStream(file, StandardOpenOption.CREATE_NEW))) {
             out.write(header.array());
+            if(cfa){
+                var row=bytes(width*2);var shorts=row.asShortBuffer();
+                for(int y=0;y<height;y++){
+                    shorts.clear().put(sites,y*width,width);
+                    out.write(row.array());
+                }
+                return;
+            }
             var row = bytes(width * 6);
             for (int y = height - 1; y >= 0; y--) {
                 row.clear();

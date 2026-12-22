@@ -82,6 +82,7 @@ final class CapturePipeline implements AutoCloseable {
     TileFrame tiles() {return run==null?null:run.tiles;}
     boolean stacking() { return run!=null && pending && run.stacking(); }
     boolean stillSample() {return pending && !movieFrame;}
+    boolean bayer(){return stillSample() && format.bayer();}
     boolean exposing(){return pending && !movieFrame && run==null;}
 
     boolean startDrive(boolean lapse) {
@@ -92,6 +93,9 @@ final class CapturePipeline implements AutoCloseable {
         var kit=owner.kit;
         if(kit.needsWind()){status="按 V 过片上弦";return false;}
         var job=new TimedDrive.Run(view,lapse,System.nanoTime());
+        if(job.output.bayer() && (job.stack==TimedDrive.Stack.HDR || job.stack==TimedDrive.Stack.DEPTH || job.frames>1)){
+            status="Bayer RAW 需要单次曝光 · 请关闭合成与多帧降噪，或选择 Linear DNG";return false;
+        }
         if(job.stack!=TimedDrive.Stack.OFF) {
             if(job.tiles!=null || job.duration!=0 || view.mount.playing!=0) {status="包围与合成需要固定机位、普通快门和 4K 以内分辨率";return false;}
             if(job.stack.focus() && job.lockedPlane<=0) {status="请先对焦确定中心距离";return false;}
@@ -322,7 +326,10 @@ final class CapturePipeline implements AutoCloseable {
         }
         int bound = glGetInteger(GL_TEXTURE_BINDING_2D);
         try {
-            if (!format.print) { save(w,h,null,w,h,hdr,lightAdded); return; }
+            if (!format.print) {
+                try{save(w,h,null,w,h,hdr,lightAdded);}finally{cancelPending();}
+                return;
+            }
             var texture = Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture();
             if (!(texture instanceof GlTexture gl)) throw new IllegalStateException("OpenGL required");
             var view=owner;

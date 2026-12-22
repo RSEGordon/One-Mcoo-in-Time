@@ -68,6 +68,7 @@ public final class Smoke {
         if(Boolean.getBoolean("mcoo.cropTest")){CropTest.tick(mc);return;}
         if(Capture.busy())return;
         if(Boolean.getBoolean("mcoo.flashTest")){FlashTest.tick(mc);return;}
+        if(Boolean.getBoolean("mcoo.bayerTest")){BayerTest.tick(mc);return;}
         switch(++t){
             case 8 -> fixture(mc);
             case 45 -> {

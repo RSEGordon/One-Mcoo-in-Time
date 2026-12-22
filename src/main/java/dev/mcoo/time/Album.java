@@ -18,7 +18,8 @@ final class Album {
     private volatile int revision;
     private volatile List<Path> photos=List.of();
     private volatile boolean saving;
-    private int index,ev,kelvin=5600,zoom=1;
+    private int index,ev,kelvin,zoom=1;
+    private volatile int asShot=5600;
     private double panX,panY;
     private boolean dragging;
     private MediaTrash undo;
@@ -96,7 +97,7 @@ final class Album {
             } catch(Exception e) {net.minecraft.client.Minecraft.getInstance().execute(()->{if(ticket==revision){loading=false;page=new Page(null,"","无法打开相册");}});}
         });
     }
-    private void reset() {ev=style=0;kelvin=5600;zoom=1;center();develop=false;draft=null;}
+    private void reset() {ev=style=kelvin=0;asShot=5600;zoom=1;center();develop=false;draft=null;}
     boolean showingShared(){return open && shared.active;}
     void sharedChanged(){if(showingShared())shared.changed();}
     void openShared(){if(open && !saving){release();shared.open();}}
@@ -127,6 +128,7 @@ final class Album {
                 else {
                     Path file=find(base,"exr","dng");
                     var negative=Negative.read(file,stops,temp,1280,grade);
+                    if(ticket==revision)asShot=negative.asShot();
                     next=new Page(negative.image(),negative.caption(),"");
                 }
             } catch(Exception e) {next=new Page(null,"","照片读取失败");}
@@ -456,7 +458,7 @@ final class Album {
                 develop=!develop;load();
             }
             case GLFW_KEY_UP,GLFW_KEY_DOWN -> {if(develop){ev=Math.clamp(ev+(k==GLFW_KEY_UP?1:-1),-12,12);load();}}
-            case GLFW_KEY_LEFT_BRACKET,GLFW_KEY_RIGHT_BRACKET -> {if(develop){kelvin=Math.clamp(kelvin+(k==GLFW_KEY_RIGHT_BRACKET?200:-200),2400,9000);load();}}
+            case GLFW_KEY_LEFT_BRACKET,GLFW_KEY_RIGHT_BRACKET -> {if(develop){kelvin=Math.clamp((kelvin==0?asShot:kelvin)+(k==GLFW_KEY_RIGHT_BRACKET?200:-200),2000,12000);load();}}
             case GLFW_KEY_ENTER -> {if(develop && page.image!=null)export();}
         }
     }
@@ -577,7 +579,7 @@ final class Album {
         var actions=actions();for(int i=0;i<actions.size();i++)chip(g,button(i,actions.size(),w,h),actions.get(i).name,actions.get(i).key==GLFW_KEY_U);
         g.setColor(FAINT);g.setFont(new Font("SansSerif",Font.PLAIN,14));
         g.drawString(grid?"方向键选片   ·   空格查看   ·   X 放大   ·   C 分类   ·   0–5 评级   ·   Tab 本服共享"+(GalleryClient.sharing()?"   ·   U 分享":""):p.caption,20,h-78);
-        if(!grid && !list.isEmpty())g.drawString(zoom>1?"左键拖动 / 方向键平移    Home 居中    X / Z 缩放":develop?String.format(Locale.ROOT,"↑↓ 曝光 %+.1f EV    [ ] 白平衡 %d K    %s",ev/3.,kelvin,recipe().name()):"← → 翻片    X / Z 放大    0–5 评级    F4 备注    "+library.note(list.get(index)),20,h-57);
+        if(!grid && !list.isEmpty())g.drawString(zoom>1?"左键拖动 / 方向键平移    Home 居中    X / Z 缩放":develop?String.format(Locale.ROOT,"↑↓ 曝光 %+.1f EV    [ ] 白平衡 %d K    %s",ev/3.,kelvin==0?asShot:kelvin,recipe().name()):"← → 翻片    X / Z 放大    0–5 评级    F4 备注    "+library.note(list.get(index)),20,h-57);
         String message=saving?"正在处理…":share.status().isEmpty()?p.status:share.status();
         if(!message.isEmpty())chip(g,new Rectangle(w/2-260,h/2-20,520,40),message,true);
         if(confirm){g.setColor(new Color(MediaTheme.BACKGROUND));g.fillRoundRect(w/2-266,h/2-76,532,136,14,14);g.setColor(GOLD);g.drawString("将选中照片及同名原片移到回收站？",w/2-118,h/2-46);

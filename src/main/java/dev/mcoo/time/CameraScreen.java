@@ -38,13 +38,14 @@ public final class CameraScreen extends Screen {
 
     private OreBox panel(ComponentContext ctx) {
         var root = new OreBox(ctx);
-        root.style().width(300).height(180).direction(LayoutStyle.Direction.COLUMN).gap(3);
+        root.style().width(300).height(210).direction(LayoutStyle.Direction.COLUMN).gap(3);
         root.addChild(label(ctx, "ONE MCOO IN TIME", TypeRole.TITLE));
         root.addChild(label(ctx, finder.capture.clair.profile(), TypeRole.CAPTION));
         root.addChild(button(ctx, "进入取景器  /  LIVE VIEW", ButtonVariant.PRIMARY,
                 () -> minecraft.setScreenAndShow(finder)));
         root.addChild(button(ctx, "拍摄 PNG", ButtonVariant.SECONDARY, () -> finder.capture.request(Capture.Format.PNG)));
         root.addChild(button(ctx, "Linear DNG + PNG", ButtonVariant.SECONDARY, () -> finder.capture.request(Capture.Format.DNG)));
+        root.addChild(button(ctx, "Bayer RAW + PNG", ButtonVariant.SECONDARY, () -> finder.capture.request(Capture.Format.BAYER)));
         root.addChild(button(ctx, "EXR + PNG", ButtonVariant.SECONDARY, () -> finder.capture.request(Capture.Format.EXR)));
         root.addChild(button(ctx, "DNG + EXR + PNG", ButtonVariant.SECONDARY, () -> finder.capture.request(Capture.Format.BOTH)));
         previous = Capture.status;

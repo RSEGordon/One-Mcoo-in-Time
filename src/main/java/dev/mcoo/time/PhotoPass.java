@@ -383,7 +383,9 @@ final class PhotoPass {
             Recipe recipe=v.kit.digital()?v.session.recipe:Recipe.PRESETS[0];
             glUniform4f(uniform("recipe"),recipe.contrast(),recipe.saturation(),recipe.shadows(),recipe.highlights());
             glUniform1f(uniform("tintShift"),recipe.tint()*.025f);
-            glUniform1f(uniform("isoGain"),v.kit.digital() && capture.stillSample()?v.iso()/100f:0f);
+            // The Bayer sensor performs its own charge collection, read noise and ADC after
+            // integration and tile assembly. Keep the RGB exposure unclipped until then.
+            glUniform1f(uniform("isoGain"),v.kit.digital() && capture.stillSample() && !(raw && capture.bayer())?v.iso()/100f:0f);
             glUniform1ui(uniform("sampleSeed"),v.sampleSeed);
             glUniform1f(uniform("warmth"), raw && !exposure.movie ? 0 : (v.kelvin() - 5600) / 3200f);
             glUniform1f(uniform("wbTint"),v.kit.digital() && (!raw || exposure.movie)?v.tint():0);

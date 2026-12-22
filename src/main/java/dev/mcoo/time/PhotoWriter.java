@@ -84,6 +84,11 @@ final class PhotoWriter {
                         Exr.write(dir.resolve(name + ".exr"),frame.width(),frame.height(),rgb,metadata.caption());
                     if (output == Format.DNG || output == Format.DNG_ONLY || output == Format.BOTH)
                         Dng.write(dir.resolve(name + ".dng"),frame.width(),frame.height(),rgb,metadata);
+                    if(output.bayer()){
+                        var sensor=new BayerSensor(metadata.iso());
+                        var mosaic=sensor.capture(frame.width(),frame.height(),rgb,shot.toLocalTime().toNanoOfDay());
+                        Dng.writeBayer(dir.resolve(name+".dng"),frame.width(),frame.height(),mosaic,sensor,metadata,tint);
+                    }
                     float peak = 0;
                     for (float v : data) if (Float.isFinite(v)) peak = Math.max(peak, v);
                     LOG.info("{} {} RGB peak: {}, Clair HDR: {}", name, output, peak, clair);
