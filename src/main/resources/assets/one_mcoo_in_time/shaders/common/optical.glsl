@@ -9,7 +9,7 @@ uniform vec2 tiltSlope;
 uniform float lens, aperture, maxAperture, manualFocus, bokeh, arc, stars, sensorWidth, softness;
 uniform float catEye, longitudinal, spherical, nearStrength, distortion, breathing, irisCurve;
 uniform int blades, spikes;
-uniform float anamorphic, ringRadius, bubble, swirl;
+uniform float anamorphic, ringRadius, bubble, swirl, fieldCurve;
 uniform bool fisheye,ninja,neutralStreak;
 uniform bool pipeLens;
 uniform float purpleEdge,glassWarmth;
@@ -57,6 +57,11 @@ float focalPlane() {
 // Tilt about the selected focus point. Inverse depth varies linearly over the sensor.
 float planeAt(vec2 p) {
     float z=focalPlane();
+    if(fieldCurve>0.){
+        vec2 dims=vec2(textureSize(scene,0))/tile.xy;
+        vec2 radial=(fullUV(p)*2.-1.)*dims;
+        z/=1.+fieldCurve*dot(radial,radial)/dot(dims,dims);
+    }
     if(tiltSlope==vec2(0.))return z;
     vec2 dims=vec2(textureSize(scene,0))/tile.xy;
     vec2 mm=(fullUV(p)-focus)*sensorWidth*dims/dims.x;

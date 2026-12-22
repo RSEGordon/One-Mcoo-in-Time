@@ -174,6 +174,20 @@ public final class ReplayProbe {
         check(LensSampler.at(copied,5).whiteBalance().kelvin()==4800 && LensSampler.at(copied,5).whiteBalance().tint()==0 && !LensSampler.at(copied,19).whiteBalance().automatic(),"WB transition");
         check(LensSampler.at(copied,0).whiteBalance().equals(customWb) && LensSampler.at(copied,20).whiteBalance().equals(awb),"WB JSON and copy");
         System.out.println("STABLE white balance JSON and copy OK");
+        var night=new ReplayFilm("NIGHT",75,150);var silver=new ReplayFilm("TRIX",125,0);
+        LensPanel.film(wbState,3,night);LensPanel.film(wbState,13,silver);LensPanel.film(wbState,16,ReplayFilm.OFF);
+        var filmPath=dir.resolve("omt-film.json");wbState.save(filmPath);
+        var films=EditorState.load(filmPath).copy();
+        check(!LensSampler.sample(films,2).film.enabled() && LensSampler.sample(films,12.9f).film.equals(night)
+                && LensSampler.sample(films,13).film.equals(silver) && !LensSampler.sample(films,17).film.enabled(),"film boundaries");
+        check(LensSampler.at(films,5).equals(LensSampler.at(copied,5)),"film changed camera");
+        lock=films.acquireWrite();
+        try{films.getCurrentScene(lock).undo(s->{});}finally{films.release(lock);}
+        check(LensSampler.sample(films,17).film.equals(silver),"film undo");
+        lock=films.acquireWrite();
+        try{var scene=films.getCurrentScene(lock);scene.redo(s->{});scene.keyframeTracks.getLast().enabled=false;}finally{films.release(lock);}
+        check(!LensSampler.sample(films,13).film.enabled(),"disable film");
+        System.out.println("STABLE film hold, copy, undo and disable OK");
         System.out.println("STABLE 1.1.5 fallback, AF, independent exposure keys, copy and interpolation OK");
     }
     public static void tick(Minecraft mc)throws Exception{
@@ -196,6 +210,15 @@ public final class ReplayProbe {
                             "fill 1706 258 261 1748 286 261 black_concrete","setblock 1727 270 254 black_concrete","setblock 1727 271 254 lantern"})
                         server.getCommands().performPrefixedCommand(src,cmd);
                     server.getCommands().performPrefixedCommand(src,"time set midnight");
+                    // A close flower and rows of small distant lamps for optical/film tests.
+                    for(String line:new String[]{"fill 1697 299 213 1703 304 220 air","setblock 1700 300 217 grass_block",
+                            "setblock 1700 301 217 poppy","setblock 1701 301 216 light[level=13]",
+                            "fill 1688 294 257 1712 310 257 black_concrete"})server.getCommands().performPrefixedCommand(src,line);
+                    for(int x=-9;x<=9;x+=2)for(int y=297;y<=305;y+=2){
+                        String pos=(1700+x)+" "+y+" "+(250+Math.floorMod(5*x+y,6));
+                        server.getCommands().performPrefixedCommand(src,"setblock "+(1700+x)+" "+(y-1)+" "+(250+Math.floorMod(5*x+y,6))+" black_concrete");
+                        server.getCommands().performPrefixedCommand(src,"setblock "+pos+" "+((x+y)%3==0?"soul_lantern":"lantern"));
+                    }
                 });
             }
             case 80 -> {Flashback.startRecordingReplay();check(Flashback.RECORDER!=null,"start replay "+Flashback.getRecordingIncompatibleMods());}
@@ -216,6 +239,9 @@ public final class ReplayProbe {
                 LensPanel.focus(state,0,3);LensPanel.focus(state,20,12);
                 LensPanel.balance(state,0,ReplayWhiteBalance.DEFAULT.preset(ReplayWhiteBalance.Mode.AWB));
                 LensPanel.balance(state,15,new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,3800,3));
+                LensPanel.film(state,0,new ReplayFilm("GOLD",100,100));
+                LensPanel.film(state,8,new ReplayFilm("TRIX",100,100));
+                LensPanel.film(state,14,ReplayFilm.OFF);
                 long stamp=state.acquireWrite();
                 try{
                     var camera=new KeyframeTrack(CameraKeyframeType.INSTANCE);
@@ -235,6 +261,7 @@ public final class ReplayProbe {
                 var r=McooReplayState.reading();
                 System.out.println("STABLE live AF "+McooReplayState.distance()+" linear="+McooReplayState.sceneLinear()+" "+r);
                 check(s.whiteBalance().automatic() && McooReplayState.kelvin()>=3200 && McooReplayState.kelvin()<=7500,"live AWB");
+                check(McooReplayState.film().stockId().equals("TRIX"),"preview stock");
                 System.out.println("STABLE live AWB "+McooReplayState.kelvin());
                 check(r!=null && Math.abs(r.seconds()*r.fps()-.5)<1e-5 && Math.abs(McooReplayState.distance()-10.5)<.1,"meter and AF-C");
                 check(Math.abs(mc.gameRenderer.mainCamera().getFov()-s.verticalFov(16./9))<.1,"FOV");
@@ -264,6 +291,9 @@ public final class ReplayProbe {
                     check(first.getWidth()==640 && first.getHeight()==360,"output shape");
                     int changes=0;for(int y=0;y<360;y++)for(int x=0;x<640;x++)if(first.getRGB(x,y)!=last.getRGB(x,y))changes++;
                     check(changes>1000,"unchanged output");
+                    var mono=javax.imageio.ImageIO.read(files.get(5).toFile());
+                    check(chroma(first)>1 && chroma(mono)<.1 && chroma(last)>1,"film cut or bypass");
+                    System.out.println("STABLE film chroma "+chroma(first)+" -> "+chroma(mono)+" -> "+chroma(last));
                 }
                 System.out.println("STABLE export "+frames.getFileName());
                 System.out.println("STABLE SLog3 "+ReplayLog.status());
@@ -314,8 +344,38 @@ public final class ReplayProbe {
                     check(Files.isRegularFile(frames.resolve("sound.mp4")) && Files.isRegularFile(frames.resolve("sound_SLog3Wide.mov")),"SSAA sound export "+ReplayLog.status());
                     System.out.println("STABLE audio export and SLog3 wide OK");
                 }
+                if(VideoCodec.H264.getEncoders().length>0){
+                    var film=EditorStateManager.getCurrent().copy();long stamp=film.acquireWrite();
+                    try{
+                        var tracks=film.getCurrentScene(stamp).keyframeTracks;tracks.clear();
+                        var camera=new KeyframeTrack(CameraKeyframeType.INSTANCE);
+                        for(int i:new int[]{0,50})camera.keyframesByTick.put(i,new CameraKeyframe(new org.joml.Vector3d(1700.57,299.8,213.9),0,0,0));
+                        tracks.add(camera);
+                    }finally{film.release(stamp);}
+                    LensPanel.put(film,0,new McooCameraState("BRASS85",85,2,3.6,1./60,0));
+                    LensPanel.put(film,27,new McooCameraState("BUBBLE",100,2.8,3.6,1./60,0));
+                    LensPanel.film(film,0,new ReplayFilm("PORTRA",100,100));
+                    LensPanel.film(film,13,new ReplayFilm("NIGHT",100,100));
+                    LensPanel.film(film,27,new ReplayFilm("TRIX",150,100));
+                    LensPanel.film(film,40,new ReplayFilm("VELVIA",100,100));
+                    var encoders=java.util.Arrays.asList(VideoCodec.H264.getEncoders());
+                    var settings=new ExportSettings("OMT film",film,mc.player.position(),0,0,1280,720,0,50,
+                            ExportProjection.PERSPECTIVE,1,24,false,false,VideoContainer.MP4,VideoCodec.H264,
+                            encoders.contains("libx264")?"libx264":encoders.getFirst(),24000000,false,false,true,false,null,frames.resolve("film.mp4"),"frame_%04d");
+                    Flashback.EXPORT_JOB=new ExportJob(settings);
+                }
+            }
+            case 360 -> {
+                if(VideoCodec.H264.getEncoders().length>0)check(Files.size(frames.resolve("film.mp4"))>1000,"film MP4");
                 System.out.println("STABLE done");mc.stop();
             }
         }
+    }
+    private static double chroma(java.awt.image.BufferedImage image){
+        double sum=0;
+        for(int y=0;y<image.getHeight();y++)for(int x=0;x<image.getWidth();x++){
+            int rgb=image.getRGB(x,y);sum+=Math.abs((rgb>>16&255)-(rgb&255));
+        }
+        return sum/(image.getWidth()*image.getHeight());
     }
 }

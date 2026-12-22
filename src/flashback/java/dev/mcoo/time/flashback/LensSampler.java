@@ -12,6 +12,7 @@ import dev.mcoo.time.McooCameraState;
 import dev.mcoo.time.McooReplayState;
 import dev.mcoo.time.ReplayExposure;
 import dev.mcoo.time.ReplayFilter;
+import dev.mcoo.time.ReplayFilm;
 import dev.mcoo.time.Viewfinder;
 import net.minecraft.client.Minecraft;
 
@@ -20,9 +21,16 @@ public final class LensSampler implements KeyframeHandler {
     McooCameraState value;
     double focus=Double.NaN;
     ReplayFilter filter=ReplayFilter.NONE;
+    ReplayFilm film=ReplayFilm.OFF;
+    private static int exportFrame;
+    public static void startExport(){exportFrame=0;}
+    public static void nextFrame(){exportFrame++;}
     dev.mcoo.time.ReplayWhiteBalance wb;
     final java.util.EnumMap<ExposureKeyframe.Field,ExposureKeyframe.Change> overrides=new java.util.EnumMap<>(ExposureKeyframe.Field.class);
-    @Override public boolean supportsKeyframeChange(Class<? extends KeyframeChange> type){return type==McooFlashbackChange.class || type==FocusKeyframe.Change.class || type==FilterKeyframe.Change.class || type==WhiteBalanceKeyframe.Change.class || ExposureKeyframe.Change.class.isAssignableFrom(type);}
+    @Override public boolean supportsKeyframeChange(Class<? extends KeyframeChange> type){
+        return type==McooFlashbackChange.class || type==FocusKeyframe.Change.class || type==FilterKeyframe.Change.class
+                || type==FilmKeyframe.Change.class || type==WhiteBalanceKeyframe.Change.class || ExposureKeyframe.Change.class.isAssignableFrom(type);
+    }
     @Override public boolean alwaysApplyLastKeyframe(){return true;}
     static LensSampler sample(EditorState state,float tick){
         var sample=new LensSampler();state.applyKeyframes(sample,tick);return sample;
@@ -66,6 +74,8 @@ public final class LensSampler implements KeyframeHandler {
         if(value==null)FocusPicker.cancel();
         else FocusPicker.validate(state,tick,value);
         if(value==null)return original;
-        McooReplayState.apply(value,frameRate(),sample.filter);return value.verticalFov(aspect);
+        double fps=frameRate();
+        int frame=Flashback.isExporting()?ReplayFilm.previewFrame(Flashback.EXPORT_JOB.getSettings().startTick(),fps)+exportFrame:ReplayFilm.previewFrame(tick,fps);
+        McooReplayState.apply(value,fps,sample.filter,sample.film,frame);return value.verticalFov(aspect);
     }
 }

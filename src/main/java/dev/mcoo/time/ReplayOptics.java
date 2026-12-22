@@ -40,9 +40,13 @@ final class ReplayOptics implements AutoCloseable {
         glUniform1f(uniform(program,"catEye"),model.cat*.1f);
         glUniform1f(uniform(program,"breathing"),model.breath*.1f);
         float pupil=s.minAperture()/(float)s.aperture();
-        glUniform1f(uniform(program,"swirl"),lens==LensSpec.SWIRL?1.32f*pupil:0);
+        glUniform1f(uniform(program,"swirl"),lens.swirl()*pupil);
+        glUniform1f(uniform(program,"fieldCurve"),lens.curvature()*pupil);
         glUniform1f(uniform(program,"ringRadius"),lens==LensSpec.MIRROR?.52f:0);
-        glUniform1f(uniform(program,"bubble"),lens==LensSpec.BUBBLE?pupil:0);
+        glUniform1f(uniform(program,"bubble"),lens.bubble()?pupil:0);
+        boolean vintage=McooReplayState.film().enabled() || lens.curvature()>0 || lens==LensSpec.MFOPAL;
+        glUniform1f(uniform(program,"veiling"),vintage?lens.veiling()*pupil*pupil:0);
+        glUniform1f(uniform(program,"glassWarmth"),!vintage?0:lens==LensSpec.TAK50?.09f:lens==LensSpec.FD35?.05f:0);
         glUniform1i(uniform(program,"fisheye"),lens==LensSpec.FISH?1:0);
         glUniform1i(uniform(program,"ninja"),lens.ninja()?1:0);
         glUniform1i(uniform(program,"pipeLens"),lens==LensSpec.PIPE?1:0);
@@ -60,7 +64,7 @@ final class ReplayOptics implements AutoCloseable {
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target,0);
         if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Replay framebuffer incomplete");
     }
-    Result draw(McooCameraState s,FrameInput input,double fps,ReplayFocus pick,ReplayExposure.Reading beforeTone,ReplayFilter filter,double autoK){
+    Result draw(McooCameraState s,FrameInput input,double fps,ReplayFocus pick,ReplayExposure.Reading beforeTone,ReplayFilter filter,double autoK,ReplayFilm film,ReplayLight light){
         var target=Minecraft.getInstance().gameRenderer.mainRenderTarget();
         if(!(target.getColorTexture() instanceof GlTexture color) || target.width<1 || target.height<1)return new Result(null,Double.NaN,5600);
         try(var ignored=new RenderState()){
@@ -93,15 +97,18 @@ final class ReplayOptics implements AutoCloseable {
             var wb=s.whiteBalance().resolve(awb?meter.awbKelvin():autoK);
             s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af(),new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,wb.kelvin(),wb.tint()));
             filter.apply(model);
-            throughLens(s,input,filter,color.glId(),false,s.exposureCompensation());
+            int source=input.vanilla() || light==null?0:light.input(w,h);
+            boolean filmLinear=film.enabled() && source!=0;
+            if(filmLinear)bindLinear(source);
+            throughLens(s,input,filter,color.glId(),filmLinear,false,filmLinear?exposure.gainEv():s.exposureCompensation(),film);
             var log=ReplayLog.active();
             if(log!=null){
                 try{
-                    int source=log.input(w,h),sensor=log.sensor();
-                    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,source);
-                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
-                    glGenerateMipmap(GL_TEXTURE_2D);attach(sensor);
-                    throughLens(s,input,filter,sensor,true,exposure.gainEv());
+                    if(source==0)throw new IllegalStateException("未收到本帧线性画面");
+                    int sensor=log.sensor(w,h);
+                    if(!filmLinear)bindLinear(source);
+                    attach(sensor);
+                    throughLens(s,input,filter,sensor,true,true,exposure.gainEv(),ReplayFilm.OFF);
                     log.pack();
                 }catch(RuntimeException error){log.fail(error);}
                 finally{attach(color.glId());}
@@ -113,7 +120,12 @@ final class ReplayOptics implements AutoCloseable {
             return new Result(exposure,distance,wb.kelvin());
         }
     }
-    private void throughLens(McooCameraState s,FrameInput input,ReplayFilter filter,int output,boolean linear,double gain){
+    private void bindLinear(int source){
+        glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,source);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
+    private void throughLens(McooCameraState s,FrameInput input,ReplayFilter filter,int output,boolean linear,boolean log,double gain,ReplayFilm film){
         if(input.depth()!=0 && input.projection()!=null){
             parameters(separate,s,input);
             depthLayers.draw(w,h,output,model.near*.1f);
@@ -124,7 +136,8 @@ final class ReplayOptics implements AutoCloseable {
         boolean localStars=power>0 && (!CLAIR || input.vanilla());
         if(localStars)drawStars(s,input,output,power,linear);
         parameters(image,s,input);depthLayers.uniforms(image);
-        glUniform1i(uniform(image,"sensorPath"),linear?1:0);glUniform1i(uniform(image,"rawOutput"),linear?1:0);
+        glUniform1i(uniform(image,"sensorPath"),linear?1:0);glUniform1i(uniform(image,"rawOutput"),log?1:0);
+        FilmResponse.bind(image,film.stock(),s.shutterSpeed(),McooReplayState.frameNumber(),film.grain()*.01f,film.halo()*.01f);
         glUniform1f(uniform(image,"ev"),(float)gain);
         glUniform1f(uniform(image,"warmth"),(s.whiteBalance().kelvin()-5600)/3200f);
         glUniform1f(uniform(image,"wbTint"),s.whiteBalance().tint()*.02f);

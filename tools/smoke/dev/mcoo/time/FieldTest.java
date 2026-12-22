@@ -30,7 +30,7 @@ final class FieldTest {
     private static void build(){
         for(var lens:LensSpec.values()){
             boolean film=lens.ordinal()>=LensSpec.OM28.ordinal();
-            Gate gate=lens.ordinal()>=LensSpec.MF45.ordinal()?Gate.M645:Gate.FULL;
+            Gate gate=lens.mediumFormat()?Gate.M645:Gate.FULL;
             for(int mm:new int[]{lens.min,lens.max}){
                 cases.add(new Case(lens,mm,film?FILM:DIGITAL,gate,0,0,lens.name()+"-"+mm));
                 if(lens.max==lens.min)break;

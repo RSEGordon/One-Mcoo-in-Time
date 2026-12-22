@@ -23,7 +23,32 @@ final class LensControls {
         if(ImGui.isItemHovered())ImGui.setTooltip("在当前时间添加独立的"+field.title+"关键帧");
         return add;
     }
-    static ReplayFilter filter(ReplayFilter current){
+    private static int amount(String label,int current){
+        if(ImGui.beginCombo(label,current==0?"关闭":current+"%")){
+            for(int i=0;i<=200;i+=25)if(ImGui.selectable(i==0?"关闭":i+"%",i==current))current=i;
+            ImGui.endCombo();
+        }
+        return current;
+    }
+    static ReplayFilm film(ReplayFilm current){
+        var next=current;
+        if(ImGui.beginCombo("胶片模拟",current.label())){
+            if(ImGui.selectable(ReplayFilm.OFF.label(),!current.enabled()))next=ReplayFilm.OFF;
+            String group="";
+            for(String id:ReplayFilm.STOCKS){
+                if(!group.equals(ReplayFilm.group(id))){group=ReplayFilm.group(id);ImGui.separator();ImGui.textDisabled(group);}
+                if(ImGui.selectable(ReplayFilm.name(id),id.equals(current.stockId())))next=new ReplayFilm(id,current.grain(),current.halo());
+            }
+            ImGui.endCombo();
+        }
+        if(ImGui.isItemHovered())ImGui.setTooltip("预览与普通导出生效。另存 Log 跳过胶片显影，曝光 ISO 仍由曝光轨道控制。");
+        if(!next.enabled())return next;
+        ImGui.textWrapped(next.description());
+        if(ImGui.isItemHovered())ImGui.setTooltip("胶卷标称感光度，仅供参考。两项默认值沿用胶卷原有的颗粒和光晕强度。");
+        return new ReplayFilm(next.stockId(),amount("颗粒",next.grain()),amount("光晕",next.halo()));
+    }
+    static ReplayFilter filter(ReplayFilter current){return filter(current,false);}
+    static ReplayFilter filter(ReplayFilter current,boolean film){
         var kind=combo("镜前滤镜",current.kind(),ReplayFilter.Kind.values(),v->v.label);
         if(ImGui.isItemHovered())ImGui.setTooltip("选择「无」卸下镜前滤镜，ND 单独保留");
         var next=new ReplayFilter(kind,current.grade(),current.strength(),current.preset());
@@ -41,6 +66,7 @@ final class LensControls {
             }
             ImGui.endCombo();
         }
+        if(film){ImGui.textDisabled("胶片显影 · 直出配方暂停");return next;}
         if(ImGui.beginCombo("摄影配方",next.presetName())){
             for(int i=0;i<ReplayFilter.presetCount();i++){
                 var option=next.withPreset(i);
@@ -77,8 +103,16 @@ final class LensControls {
         String lens=s.lensId();boolean changed=false;Field field=null;
         ImGui.setNextItemWidth(-1);
         if(ImGui.beginCombo("##omtLens",McooCameraState.label(lens))){
+            ImGui.textDisabled("胶片镜头 · 135 / 120");
+            for(var id:McooCameraState.FILM_LENSES){
+                if(ImGui.selectable(McooCameraState.label(id)+"##film"+id,id.equals(lens))){lens=id;changed=true;}
+                if(ImGui.isItemHovered())ImGui.setTooltip(McooCameraState.description(id));
+            }
+            ImGui.separator();ImGui.textDisabled("其他镜头");
             for(var id:McooCameraState.LENSES){
+                if(McooCameraState.FILM_LENSES.contains(id))continue;
                 if(ImGui.selectable(McooCameraState.label(id)+"##"+id,id.equals(lens))){lens=id;changed=true;}
+                if(ImGui.isItemHovered())ImGui.setTooltip(McooCameraState.description(id));
             }
             ImGui.endCombo();
         }

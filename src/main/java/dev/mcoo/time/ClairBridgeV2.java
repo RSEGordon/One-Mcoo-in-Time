@@ -8,12 +8,12 @@ final class ClairBridgeV2 implements Listener {
     private final boolean sources = (ClairHdrApiV2.capabilities() & SOURCES)!=0;
     private Request requested;
     private Viewfinder owner;
-    private ReplayLog replay;
+    private ReplayLight replay;
 
     static Runnable connect() {
         return connect(null);
     }
-    static Runnable connect(ReplayLog replay) {
+    static Runnable connect(ReplayLight replay) {
         int required=SCENE|BLOOM|STARS;
         if (ClairHdrApiV2.version()!=2 || (ClairHdrApiV2.capabilities()&required)!=required) return null;
         var bridge=new ClairBridgeV2();

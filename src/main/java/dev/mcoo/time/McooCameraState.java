@@ -24,9 +24,10 @@ public record McooCameraState(String lensId,double focalLength,double aperture,d
     }
     public static McooCameraState defaults(){return new McooCameraState("STANDARD",50,4,10,1./60,0,ReplayExposure.DEFAULT);}
     public static final List<String> LENSES=Arrays.stream(LensSpec.values()).map(Enum::name).toList();
+    public static final List<String> FILM_LENSES=Arrays.stream(LensSpec.values()).filter(l->l.film135() || l.mediumFormat()).map(Enum::name).toList();
     public static String label(String id){
         var lens=LensSpec.valueOf(id);
-        return lens.name+" · "+lens.label()+(lens.super35()?" · S35":lens.squeeze>1?" · "+lens.squeeze+"×":"");
+        return lens.name+" · "+lens.label()+(lens.super35()?" · S35":lens.squeeze>1?" · "+lens.squeeze+"×":lens.mediumFormat()?" · 120":"");
     }
     LensSpec lens(){return LensSpec.valueOf(lensId);}
     public int minMm(){return lens().min;}
@@ -46,7 +47,8 @@ public record McooCameraState(String lensId,double focalLength,double aperture,d
     public McooCameraState withExposure(double iris,double time,double ev,ReplayExposure settings){
         return new McooCameraState(lensId,focalLength,iris,focusDistance,time,ev,settings,af,whiteBalance).sanitized();
     }
-    public String description(){return lens().description;}
+    public static String description(String id){return LensSpec.valueOf(id).description;}
+    public String description(){return description(lensId);}
     public float sensorWidth(double aspect){
         var l=lens();double w=l.super35()?24.9:36;
         return LensGeometry.renderWidth(w,l.super35()?18.675:24,l.squeeze,aspect,1);

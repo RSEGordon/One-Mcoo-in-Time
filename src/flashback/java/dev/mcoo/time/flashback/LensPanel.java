@@ -12,6 +12,7 @@ import dev.mcoo.time.McooReplayState;
 import dev.mcoo.time.ReplayFocus;
 import dev.mcoo.time.ReplayExposure;
 import dev.mcoo.time.ReplayFilter;
+import dev.mcoo.time.ReplayFilm;
 import dev.mcoo.time.ReplayLog;
 import imgui.moulberry90.ImGui;
 import imgui.moulberry90.flag.ImGuiTreeNodeFlags;
@@ -48,6 +49,9 @@ public final class LensPanel {
     }
     static boolean filter(EditorState state,int tick,ReplayFilter value){
         return putKey(state,tick,new FilterKeyframe(value));
+    }
+    static boolean film(EditorState state,int tick,ReplayFilm value){
+        return putKey(state,tick,new FilmKeyframe(value));
     }
     static boolean balance(EditorState state,int tick,dev.mcoo.time.ReplayWhiteBalance wb){
         return putKey(state,tick,new WhiteBalanceKeyframe(wb));
@@ -103,6 +107,7 @@ public final class LensPanel {
         }
         if(!enabled || !replay.replayPaused){
             clear();var applied=McooReplayState.current();
+            if(enabled && applied!=null && McooReplayState.film().enabled())ImGui.textDisabled(McooReplayState.film().label());
             if(enabled && applied!=null)LensControls.summary(McooReplayState.reading(),applied.af().continuous());
             ImGui.textDisabled(enabled?"暂停回放后编辑镜头":"请先启用镜头轨道");return;
         }
@@ -118,6 +123,9 @@ public final class LensPanel {
         var current=draft!=null?draft:sample.composed();
         ImGui.pushID("omtProperties");
         try{
+            var film=LensControls.film(sample.film);
+            if(!film.equals(sample.film) && !film(state,tick,film))
+                com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用胶片轨道");
             var shown=current;
             boolean pickerEnabled=focusEnabled || shown.af().continuous();
             var edited=LensControls.edit(current,()->{
@@ -143,7 +151,7 @@ public final class LensPanel {
                 current=LensSampler.at(state,tick);
                 if(refocus && current!=null)FocusPicker.acquire(state,tick,current,current.af());
             }
-            var glass=LensControls.filter(sample.filter);
+            var glass=LensControls.filter(sample.filter,film.enabled());
             if(!glass.equals(sample.filter) && !filter(state,tick,glass))
                 com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用滤镜轨道");
             if(keyed)ImGui.textDisabled((focusKey && focusEnabled?"镜头 + 对焦":"镜头关键帧")+" · "+tick);

@@ -50,6 +50,7 @@ final class LensModel {
     private void build(LensSpec lens,float mm){
         boolean cine=lens.transmission!=1,zoom=lens.min!=lens.max,white=lens==LensSpec.TELE || lens==LensSpec.SUPER;
         Color shell=white?new Color(175,173,162):BLACK;
+        if(lens==LensSpec.BRASS85)shell=new Color(186,133,62);
         Color trim=lens.contax()?new Color(55,132,180):lens.super35()?new Color(156,205,166):
                 lens.squeeze>1?new Color(58,165,199):cine?new Color(217,162,55):new Color(207,69,49);
         double r=clamp(33+lens.max/lens.open*.38+(cine?8:0),34.,59.);

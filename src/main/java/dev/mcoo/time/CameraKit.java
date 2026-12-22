@@ -64,8 +64,7 @@ final class CameraKit {
             case DIGITAL -> candidate.ordinal()<LensSpec.OM28.ordinal();
             case ACTION -> candidate==LensSpec.WIDE;
             case INSTANT -> candidate==LensSpec.FREE; // fixed optic, no interchangeable lens
-            case FILM -> gate.roll120()?candidate.ordinal()>=LensSpec.MF45.ordinal():
-                    (candidate.ordinal()>=LensSpec.OM28.ordinal() && candidate.ordinal()<LensSpec.MF45.ordinal()) || gate==Gate.XPAN && candidate==LensSpec.MF90;
+            case FILM -> candidate.filmMount(gate);
         };
     }
     void fitMount(){
@@ -249,7 +248,7 @@ final class CameraKit {
             spot=Math.clamp(Integer.parseInt(p.getProperty("spot","1")),0,2);
             digitalLens=LensSpec.valueOf(p.getProperty("digitalLens",lens.name()));
             filmLens=LensSpec.valueOf(p.getProperty("filmLens",body==Body.FILM?lens.name():"TAK50"));
-            mediumLens=LensSpec.valueOf(p.getProperty("mediumLens",filmLens.ordinal()>=LensSpec.MF45.ordinal()?filmLens.name():"MF80"));
+            mediumLens=LensSpec.valueOf(p.getProperty("mediumLens",filmLens.mediumFormat()?filmLens.name():"MF80"));
             xpanLens=LensSpec.valueOf(p.getProperty("xpanLens","MF90"));
             for(Body type:Body.values()) meters[type.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty("meter."+type.name(),Integer.toString(meters[type.ordinal()]))),0,type==Body.FILM?4:3);
             gate=Gate.valueOf(p.getProperty("gate","FULL"));

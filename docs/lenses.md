@@ -14,6 +14,10 @@
 
 Beta 9 增补：Zuiko Auto-W 28/2.8、Canon FD 35/2、Super-Takumar 50/1.4、Jupiter-9 85/2、Nikkor AI-S 105/2.5、Leitz Elmar 135/4 为经典镜头风格预设。可比较 Takumar 的暖调和 Jupiter-9 全开时的柔光。
 
+**胶片机 → B → 镜头 → 特色散景**。135 与 XPan 可使用 Helios 44-2 的旋焦、Opal 100 的亮边泡泡、两支 Planar T* AE 收光圈后的忍者星形光斑、Eclipse 500 固定 F8 的环形光斑。换镜头保留装卷和过片状态。XPan 开启实际像场后，普通 135 镜头的边缘可能被遮挡。
+
+1.2.1 另设计了三支虚拟镜头。Brass Petzval 85 mm F2 的场曲与边缘猫眼比 Helios 更强；120 机身的 Fjord Swirl 120 mm F2.8 使用较缓的场曲和柔和的光斑中心，Opal 150 mm F4 强调圆形亮边。将被摄物放在画面中间，留一些远处的小灯在边缘，开大光圈，手动对焦到近处。收光圈时旋焦和泡泡亮边都会减弱。参数为风格模拟，未按真实镜头的光学处方标定。
+
 「移轴 / 趣味」中的 SONY 9–1200 F0.95–22 是虚构的超薄内变焦镜头。沧野 1250 抬镜参考[沧野影像科技发布会封面](https://i1.hdslb.com/bfs/archive/fa7b31dc39efd9c17fb350d3e881d10b8c7c989e.jpg)，模拟分段长筒、开槽前罩、后接环、环形瞄具和脚架座，固定 F36 及夸张低解析为游戏设定。「紫霞仙子」参考 [Sony FE 50mm F1.8 SEL50F18F](https://www.sony.com/electronics/support/lenses-e-mount-lenses/sel50f18f/specifications)，5 组 6 片、7 叶、最近 0.45 m。G 是趣味版称呼；真实型号没有该后缀。紫边根据局部高亮边界与相对孔径计算。
 
 ![沧野抬镜](images/pipe.jpg)

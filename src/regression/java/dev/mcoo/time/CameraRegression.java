@@ -119,6 +119,18 @@ public final class CameraRegression {
         check(Gate.FULL.length()==252 && Gate.M66.length()==720,"legacy roll units");
         check(LensSpec.TRAVEL.maximum(28)==4 && LensSpec.TRAVEL.maximum(220)==8,"zoom aperture limits");
         check(Stock.VELVIA.iso==50 && Stock.COLOR.capacity==8,"film and paper metadata");
+        check(ReplayFilm.STOCKS.size()==18 && !new ReplayFilm("COLOR",100,100).enabled(),"film excludes instant paper");
+        check(ReplayFilm.previewFrame(10,24)==12 && ReplayFilm.previewFrame(10,60)==30,"paused grain clock");
+        check(new ReplayFilm("NIGHT",-1,500).equals(new ReplayFilm("NIGHT",0,200)),"film control bounds");
+        for(var lens:LensSpec.values()){
+            if(lens.filmMount(Gate.FULL) || lens.filmMount(Gate.M66)){
+                check(McooCameraState.FILM_LENSES.contains(lens.name()),"film lens missing "+lens);
+                check(Arrays.binarySearch(CameraSession.STOPS,lens.open)>0,"invalid aperture "+lens);
+            }
+            check(!(lens.filmMount(Gate.FULL) && lens.filmMount(Gate.M66)),"mount conflict "+lens);
+        }
+        check(LensSpec.BRASS85.filmMount(Gate.FULL) && LensSpec.BRASS85.swirl()>LensSpec.SWIRL.swirl(),"Petzval");
+        check(LensSpec.MF120.filmMount(Gate.M67) && LensSpec.MFOPAL.bubble() && LensSpec.MF90.filmMount(Gate.XPAN),"120 bokeh");
         for(var shader:ShaderSource.values()){
             String text=shader.text();
             check(text.startsWith("#version 330 core") && text.contains("void main(") && !text.contains("#include"),shader.name());

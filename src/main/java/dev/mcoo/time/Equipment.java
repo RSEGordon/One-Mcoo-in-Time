@@ -21,14 +21,15 @@ final class Equipment {
     private int tab;
     private int row;
     private int dropdown=-1;
-    private static final String[] GROUPS={"常用焦段","大光圈定焦","电影 / 变形","特殊 / 旅行","Leica M","Sony PK6","Zeiss Contax","SIRUI 变宽","移轴 / 趣味","经典胶片头","120 中画幅","★ 收藏"};
+    private static final String[] GROUPS={"常用焦段","大光圈定焦","电影 / 变形","特殊 / 旅行","Leica M","Sony PK6","Zeiss Contax","SIRUI 变宽","移轴 / 趣味","经典胶片头","120 中画幅","特色散景","★ 收藏"};
     private static final LensSpec[][] SERIES={{FREE,WIDE,STANDARD,PRIME,TELE,SUPER},{AURORA,STREET,NOCTURNE,LUMEN,VELVET,SONNET},
             {CINE25,CINE35,CINE50,CINEZOOM,SCOPE50,SCOPE75},{TRAVEL,FISH,SWIRL,BUBBLE,MIRROR,MACRO},
             {LUX28,LUX35,NOX35,LUX50,NOX50,NOX75},{PK20,PK25,PK35,PK50,PK85,PK135},
             {CY21,CY28,CY35,CY50,CY85,CY100},{SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135},{SHIFT,PANCAKE,PIPE,PURPLE},
-            {OM28,FD35,TAK50,JUP9,NIK105,HEKTOR},{MF45,MF65,MF80,MF110,MF150,MF90}};
+            {OM28,FD35,TAK50,JUP9,NIK105,HEKTOR},{MF45,MF65,MF80,MF110,MF150,MF90},
+            {SWIRL,BRASS85,BUBBLE,CY50,CY85,MIRROR,MF120,MFOPAL}};
     private static final int PER_PAGE=6;
-    private static final int[] DIGITAL_GROUPS={0,1,2,3,4,5,6,7,8,11},SMALL={9,11},PAN={9,10,11},MEDIUM={10,11};
+    private static final int[] DIGITAL_GROUPS={0,1,2,3,4,5,6,7,8,12},SMALL={9,11,12},PAN={9,10,11,12},MEDIUM={10,11,12};
     private int[] groups(){return kit.body!=Body.FILM?DIGITAL_GROUPS:kit.gate.roll120()?MEDIUM:kit.gate==Gate.XPAN?PAN:SMALL;}
     private int group,first;
     private LensSpec[] list=SERIES[0];

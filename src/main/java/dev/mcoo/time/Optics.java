@@ -78,6 +78,9 @@ final class Optics {
             case TRAVEL -> new Design(1.65f,.2f,.74f,.35f);
             case FISH -> new Design(1.9f,.28f,.75f,.2f);
             case SWIRL -> new Design(1.8f,.18f,.9f,.5f);
+            case BRASS85 -> new Design(2.4f,.23f,.78f,1f);
+            case MF120 -> new Design(1.6f,.13f,.82f,1.15f);
+            case MFOPAL -> new Design(1.25f,.12f,.42f,1.5f);
             case BUBBLE -> new Design(1.2f,.12f,.35f,.85f);
             case MIRROR -> new Design(1.5f,0,0,4f);
             case MACRO -> new Design(.8f,.05f,.68f,.2f);
@@ -138,6 +141,9 @@ final class Optics {
             case TRAVEL -> {cat=5;axial=2;breath=5;}
             case FISH -> {cat=2;}
             case SWIRL -> {cat=10;axial=2;sphere=3;coating=1;breath=5;}
+            case BRASS85 -> {cat=10;axial=3;sphere=4;coating=2;breath=6;}
+            case MF120 -> {cat=9;axial=2;sphere=-3;coating=1;breath=4;}
+            case MFOPAL -> {cat=2;axial=1;sphere=7;coating=1;breath=5;}
             case BUBBLE -> {cat=1;axial=1;sphere=6;coating=1;}
             case MIRROR -> {cat=0;breath=3;}
             case MACRO -> {cat=2;breath=8;}

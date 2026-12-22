@@ -6,6 +6,9 @@ import static org.lwjgl.opengl.GL33C.*;
 public final class McooReplayState {
     private static McooCameraState current;
     private static ReplayFilter filter=ReplayFilter.NONE;
+    private static ReplayFilm film=ReplayFilm.OFF;
+    private static ReplayLight light;
+    private static int frameNumber;
     private static ReplayOptics optics;
     private static double fps=60;
     private static ReplayExposure.Reading reading;
@@ -20,9 +23,15 @@ public final class McooReplayState {
     private McooReplayState(){}
     public static McooCameraState current(){return current;}
     public static ReplayFilter filter(){return filter;}
-    public static void apply(McooCameraState value){current=value;beforeTone=null;filter=ReplayFilter.NONE;}
+    public static ReplayFilm film(){return film;}
+    static int frameNumber(){return frameNumber;}
+    static void releaseLight(){if(light!=null)light.close();light=null;}
+    public static void apply(McooCameraState value){current=value;beforeTone=null;filter=ReplayFilter.NONE;film=ReplayFilm.OFF;}
     public static void apply(McooCameraState value,double rate){apply(value);fps=ReplayExposure.fps(rate);}
     public static void apply(McooCameraState value,double rate,ReplayFilter glass){apply(value,rate);filter=glass;}
+    public static void apply(McooCameraState value,double rate,ReplayFilter glass,ReplayFilm stock,int frame){
+        apply(value,rate,glass);film=stock;frameNumber=frame;
+    }
     public static double aperture(){return beforeTone!=null?beforeTone.aperture():current.aperture();}
     public static boolean sceneLinear(){return current!=null && linearApplied;}
     public static ReplayExposure.Reading reading(){return current==null?null:reading;}
@@ -34,6 +43,7 @@ public final class McooReplayState {
         apply(null);pick=null;reading=null;distance=Double.NaN;failed=linearApplied=linearFailed=false;
         if(optics!=null)optics.close();optics=null;
         if(linear!=null)linear.close();linear=null;
+        releaseLight();
     }
     static void beforeToneMap(int mode,int count,int type,long offset){
         if(!IrisReplay.compatiblePack())return;
@@ -43,8 +53,18 @@ public final class McooReplayState {
         // Program uniforms persist across draws, track disable, and leaving the replay.
         glUniform1f(gain,0);
         beforeTone=null;
+        var log=ReplayLog.active();
+        if(current==null || failed || !film.enabled() && log==null)releaseLight();
         if(current==null || failed)return;
-        ReplayLog.capture(program,mode,count,type,offset);
+        if(film.enabled() || log!=null){
+            try{
+                if(light==null)light=new ReplayLight();
+                light.capture(program,mode,count,type,offset);
+            }catch(RuntimeException e){
+                releaseLight();if(log!=null)log.fail(e);
+                org.slf4j.LoggerFactory.getLogger("OneMcooInTime").warn("Linear replay input unavailable",e);
+            }
+        }
         if(linearFailed || current.exposure().mode()==ReplayExposure.Mode.LEGACY)return;
         try{
             double correction=0;
@@ -68,13 +88,13 @@ public final class McooReplayState {
             var p=pick;pick=null;
             linearApplied=beforeTone!=null;
             double autoK=beforeTone!=null && current.whiteBalance().automatic()?linear.awbKelvin():Double.NaN;
-            var result=optics.draw(current,frame,fps,p==null?null:p.focus,beforeTone,filter,autoK);
+            var result=optics.draw(current,frame,fps,p==null?null:p.focus,beforeTone,filter,autoK,film,light);
             beforeTone=null;
             reading=result.exposure();distance=result.focus();kelvin=result.kelvin();
             if(p!=null)p.result.accept(distance);
         }catch(RuntimeException ex){
             failed=true;
             org.slf4j.LoggerFactory.getLogger("OneMcooInTime").error("Replay optics disabled for this session",ex);
-        }
+        }finally{if(light!=null)light.clear();}
     }
 }

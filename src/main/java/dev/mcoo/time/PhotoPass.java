@@ -78,25 +78,15 @@ final class PhotoPass {
         glUniform2f(glGetUniformLocation(id,"tiltSlope"),view.shiftLens()?(float)Math.tan(Math.toRadians(.5*lens.tiltX)):0,
                 view.shiftLens()?(float)Math.tan(Math.toRadians(.5*lens.tiltY)):0);
         float contrast=glass.contax()?.26f:glass.super35()?.14f:0;
-        float veil=switch(glass){
-            case SWIRL -> .085f;
-            case JUP9 -> .12f;
-            case TAK50,HEKTOR -> .07f;
-            case FD35 -> .03f;
-            case NOX50 -> .055f;
-            case NOX35,NOX75 -> .025f;
-            case CY50,CY85 -> .065f;
-            case CY28,CY35 -> .035f;
-            default -> 0;
-        };
         glUniform1f(glGetUniformLocation(id,"microContrast"),contrast);
-        glUniform1f(glGetUniformLocation(id,"veiling"),veil*pupil*pupil);
+        glUniform1f(glGetUniformLocation(id,"veiling"),glass.veiling()*pupil*pupil);
         glUniform1i(glGetUniformLocation(id,"ninja"),glass.ninja()?1:0);
         glUniform1i(glGetUniformLocation(id,"neutralStreak"),glass==LensSpec.SATURN35?1:0);
         glUniform1f(glGetUniformLocation(id,"anamorphic"),glass.squeeze);
         glUniform1f(glGetUniformLocation(id,"ringRadius"),glass==LensSpec.MIRROR?.52f:0);
-        glUniform1f(glGetUniformLocation(id,"bubble"),glass==LensSpec.BUBBLE?pupil:0);
-        glUniform1f(glGetUniformLocation(id,"swirl"),glass==LensSpec.SWIRL?1.32f*pupil:0);
+        glUniform1f(glGetUniformLocation(id,"bubble"),glass.bubble()?pupil:0);
+        glUniform1f(glGetUniformLocation(id,"swirl"),glass.swirl()*pupil);
+        glUniform1f(glGetUniformLocation(id,"fieldCurve"),glass.curvature()*pupil);
         glUniform1i(glGetUniformLocation(id,"fisheye"),glass==LensSpec.FISH?1:0);
         glUniform1f(glGetUniformLocation(id,"irisCurve"),lens.curve());
         glUniform1f(glGetUniformLocation(id,"longitudinal"),lens.axial*.1f*pupil);
@@ -395,14 +385,7 @@ final class PhotoPass {
             if(!raw)rawGuide=clipping;
             glUniform1i(uniform("look"), v.session.look);
             var stock=opticalFinder?null:v.kit.stock();
-            glUniform1i(uniform("stock"),stock==null?0:stock.medium.ordinal()+1);
-            if(stock!=null){
-                glUniform3f(uniform("sensitivityRGB"),stock.red,stock.green,stock.blue);
-                glUniform4f(uniform("emulsion"),stock.contrast,stock.chroma,stock.grain,stock.halo);
-                double seconds=v.shutter()==0?1:1/v.shutter();
-                glUniform1f(uniform("reciprocity"),(float)Math.pow(Math.max(1,seconds),-stock.loss));
-                glUniform1i(uniform("frameNo"),v.kit.remaining()+stock.ordinal()*37);
-            }
+            FilmResponse.bind(program,stock,stock==null || v.shutter()==0?1:1/v.shutter(),stock==null?0:v.kit.remaining(),1,1);
             if(stacking) {
                 integrate(v,filmExposure?sensor:color.glId(),raw,exposure!=null && exposure.movie,depth!=0 && projection!=null);
                 stackDrawn=true;

@@ -133,13 +133,23 @@ public final class Smoke {
             case 433 -> {if(Capture.supportsHdr())tap(GLFW_KEY_V);}
             case 455 -> {
                 v.kit.log=false;v.changeBody(CameraKit.Body.FILM);
+                v.filmGate(Gate.M66.ordinal());
+                checkGlass(LensSpec.MF120,LensSpec.MFOPAL);
+                v.filmGate(Gate.FULL.ordinal());
                 v.kit.recoverFilm(Stock.VELVIA,Gate.FULL,0);
+                checkGlass(LensSpec.SWIRL,LensSpec.BRASS85,LensSpec.BUBBLE,LensSpec.CY50,LensSpec.CY85,LensSpec.MIRROR);
+                v.equipment.show(1);v.equipment.choose(v,51);v.equipment.choose(v,1);v.equipment.choose(v,20);
+                require(v.kit.lens==LensSpec.BRASS85,"135 mount");
+                report("film bokeh mounts and manual focus OK");
                 v.kit.wind();filmBefore=v.kit.remaining();require(filmBefore>1,"film");tap(GLFW_KEY_SPACE);
             }
             case 460 -> {
                 if(Capture.busy() || v.kit.remaining()==filmBefore){t--;return;}
                 report("film consumed "+filmBefore+" -> "+v.kit.remaining()+" status="+Capture.status);
                 require(v.kit.remaining()<filmBefore && v.kit.remaining()>=0,"roll advance");
+                boolean wind=v.kit.needsWind();
+                v.equipment.show(1);v.equipment.choose(v,51);v.equipment.choose(v,2);v.equipment.choose(v,20);
+                require(v.kit.lens==LensSpec.BUBBLE && v.kit.remaining()==filmBefore-1 && v.kit.needsWind()==wind,"loaded lens swap");
                 if(v.kit.needsWind())v.kit.wind();
                 v.changeBody(CameraKit.Body.INSTANT);v.kit.reload();paperBefore=v.kit.remaining();tap(GLFW_KEY_SPACE);
             }
@@ -161,5 +171,15 @@ public final class Smoke {
             }
             case 496 -> {report("done");mc.stop();}
         }
+    }
+    private static void checkGlass(LensSpec... lenses){
+        v.equipment.show(1);v.equipment.choose(v,51);
+        for(int i=0;i<lenses.length;i++){
+            v.equipment.choose(v,i);
+            require(v.kit.lens==lenses[i] && v.session.af.manual() && v.mm()==lenses[i].min,"film lens "+lenses[i]);
+            v.apertureItem().commit().accept(java.util.Arrays.binarySearch(CameraSession.STOPS,lenses[i].open));
+            require(v.aperture()==lenses[i].open,"film iris "+lenses[i]);
+        }
+        v.equipment.choose(v,20);
     }
 }

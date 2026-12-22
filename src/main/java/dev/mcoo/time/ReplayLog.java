@@ -14,16 +14,12 @@ public final class ReplayLog {
     private static String status="";
     private final CameraCurve curve;
     private final VideoFrame frame;
-    private final IrisReplay iris=new IrisReplay();
     private final VideoLogPass pass=new VideoLogPass();
     private final VideoReadback transfer=new VideoReadback();
-    final Optics optics=new Optics();
-    final LightLayers layers=new LightLayers();
     private final ReplayMovie movie;
-    private Runnable disconnect;
     private final byte[] bytes;
     private boolean armed,received;
-    private int base,width,height,sensor;
+    private int width,height,sensor;
     private Exception failure;
 
     public static boolean available(){return IrisReplay.supportsHdr();}
@@ -42,36 +38,15 @@ public final class ReplayLog {
         this.curve=curve;frame=VideoFrame.of(w,h,0);
         bytes=new byte[Math.multiplyExact(frame.evenWidth()*frame.evenHeight(),4)];
         movie=new ReplayMovie(output,curve,frame,fps);
-        try{
-            Class.forName("dev.mcoo.irisaddon.ClairHdrApiV2");
-            disconnect=ClairBridgeV2.connect(this);
-        }catch(ClassNotFoundException ignored){}catch(LinkageError | RuntimeException e){LOG.warn("Replay Log uses Iris base only",e);}
     }
     public static void arm(){
         if(job==null || job.failure!=null)return;
-        job.base=0;job.layers.reset();job.received=false;job.armed=true;
+        job.received=false;job.armed=true;
     }
     static ReplayLog active(){return job!=null && job.armed && job.failure==null?job:null;}
-    int base(int w,int h){return armed && width==w && height==h?base:0;}
-    static void capture(int program,int mode,int count,int type,long offset){
-        var j=active();if(j==null)return;
-        int capture=glGetUniformLocation(program,"mcooCapture");if(capture<0)return;
-        int scatter=glGetUniformLocation(program,"mcooScatter");
-        float saved=scatter<0?0:glGetUniformf(program,scatter);
-        try{
-            McooReplayState.filter().apply(j.optics);
-            glUniform1f(scatter,j.optics.packScatter());
-            j.iris.replay((texture,w,h)->{
-                if(j.width!=0 && (j.width!=w || j.height!=h))throw new IllegalStateException("渲染尺寸变化");
-                j.base=texture;j.width=w;j.height=h;
-            },capture,mode,count,type,offset);
-        }catch(RuntimeException e){j.failure=e;}finally{glUniform1f(scatter,saved);}
-    }
-    int input(int w,int h){
-        if(base(w,h)==0)throw new IllegalStateException("未收到本帧线性画面");
-        return layers.combined!=0?layers.combined:base;
-    }
-    int sensor(){
+    int sensor(int w,int h){
+        if(width!=0 && (width!=w || height!=h))throw new IllegalStateException("渲染尺寸变化");
+        width=w;height=h;
         if(sensor==0){
             glActiveTexture(GL_TEXTURE9);sensor=glGenTextures();glBindTexture(GL_TEXTURE_2D,sensor);
             glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA16F,width,height,0,GL_RGBA,GL_FLOAT,0L);
@@ -111,8 +86,8 @@ public final class ReplayLog {
             var path=movie.finish(expected,audio);
             status="Log 已保存："+path.getFileName();LOG.info("Replay Log: {} frames -> {}",expected,path);
         }catch(Exception e){report(e);}finally{
-            if(j.disconnect!=null)j.disconnect.run();
-            j.layers.close();j.iris.close();j.pass.close();j.transfer.close();glDeleteTextures(j.sensor);
+            j.pass.close();j.transfer.close();glDeleteTextures(j.sensor);
+            if(!McooReplayState.film().enabled())McooReplayState.releaseLight();
         }
     }
     private static void report(Exception e){status="Log 未保存："+e.getMessage();LOG.error("Replay Log export failed",e);}

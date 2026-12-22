@@ -19,7 +19,7 @@ public final class LogExport {
             ImGui.endCombo();
         }
         if(selected>=0){
-            ImGui.textWrapped("One Mcoo · ProRes 422 HQ 10-bit · 另存到导出目录，保留镜前滤镜，跳过摄影配方。");
+            ImGui.textWrapped("One Mcoo · ProRes 422 HQ 10-bit · 另存到导出目录，保留镜前滤镜，跳过胶片显影和摄影配方。");
             ImGui.textWrapped("需 FFmpeg、全程启用镜头轨道、透视投影及不透明背景。");
             if(!ReplayLog.available())ImGui.textColored(1f,.6f,.2f,1f,"当前光影无可用线性输入，无法另存 Log");
         }

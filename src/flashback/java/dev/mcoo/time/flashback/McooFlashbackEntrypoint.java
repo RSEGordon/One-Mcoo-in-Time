@@ -10,6 +10,7 @@ public final class McooFlashbackEntrypoint implements ClientModInitializer {
         KeyframeRegistry.register(McooFlashbackKeyframeType.INSTANCE);
         KeyframeRegistry.register(FocusKeyframe.TYPE);
         KeyframeRegistry.register(FilterKeyframe.TYPE);
+        KeyframeRegistry.register(FilmKeyframe.TYPE);
         KeyframeRegistry.register(WhiteBalanceKeyframe.TYPE);
         ExposureKeyframe.register();
         ClientPlayConnectionEvents.DISCONNECT.register((listener,mc)->mc.execute(()->{

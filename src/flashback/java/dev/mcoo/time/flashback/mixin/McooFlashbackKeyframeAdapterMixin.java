@@ -11,6 +11,8 @@ import dev.mcoo.time.flashback.McooFlashbackKeyframe;
 import dev.mcoo.time.flashback.FocusKeyframe;
 import dev.mcoo.time.flashback.FilterKeyframe;
 import dev.mcoo.time.ReplayFilter;
+import dev.mcoo.time.ReplayFilm;
+import dev.mcoo.time.flashback.FilmKeyframe;
 import dev.mcoo.time.ReplayWhiteBalance;
 import dev.mcoo.time.flashback.WhiteBalanceKeyframe;
 import dev.mcoo.time.flashback.ExposureKeyframe;
@@ -26,9 +28,10 @@ import java.lang.reflect.Type;
 public final class McooFlashbackKeyframeAdapterMixin {
     @Inject(method="serialize(Lcom/moulberry/flashback/keyframe/Keyframe;Ljava/lang/reflect/Type;Lcom/google/gson/JsonSerializationContext;)Lcom/google/gson/JsonElement;",at=@At("HEAD"),cancellable=true,remap=false)
     private void oneMcoo$serialize(Keyframe keyframe,Type type,JsonSerializationContext context,CallbackInfoReturnable<JsonElement> cir){
-        if(!(keyframe instanceof McooFlashbackKeyframe || keyframe instanceof FocusKeyframe || keyframe instanceof ExposureKeyframe || keyframe instanceof FilterKeyframe || keyframe instanceof WhiteBalanceKeyframe))return;
+        if(!(keyframe instanceof McooFlashbackKeyframe || keyframe instanceof FocusKeyframe || keyframe instanceof ExposureKeyframe || keyframe instanceof FilterKeyframe || keyframe instanceof WhiteBalanceKeyframe || keyframe instanceof FilmKeyframe))return;
         var json=new JsonObject();json.addProperty("type",keyframe.keyframeType().id());
         if(keyframe instanceof FocusKeyframe f)json.addProperty("metres",f.metres());
+        else if(keyframe instanceof FilmKeyframe f)json.add("film",context.serialize(f.value(),ReplayFilm.class));
         else if(keyframe instanceof WhiteBalanceKeyframe wb)json.add("balance",context.serialize(wb.value(),ReplayWhiteBalance.class));
         else if(keyframe instanceof FilterKeyframe f)json.add("filter",context.serialize(f.value(),ReplayFilter.class));
         else if(keyframe instanceof ExposureKeyframe e){json.addProperty("number",e.number());json.addProperty("angle",e.angle());}
@@ -41,9 +44,13 @@ public final class McooFlashbackKeyframeAdapterMixin {
         var json=element.getAsJsonObject();if(!json.has("type"))return;
         String id=json.get("type").getAsString();
         var field=ExposureKeyframe.Field.byId(id);
-        if(!McooFlashbackKeyframe.ID.equals(id) && !FocusKeyframe.ID.equals(id) && !FilterKeyframe.ID.equals(id) && !WhiteBalanceKeyframe.ID.equals(id) && field==null)return;
+        if(!McooFlashbackKeyframe.ID.equals(id) && !FocusKeyframe.ID.equals(id) && !FilterKeyframe.ID.equals(id) && !WhiteBalanceKeyframe.ID.equals(id) && !FilmKeyframe.ID.equals(id) && field==null)return;
         InterpolationType interpolation=context.deserialize(json.get("interpolation_type"),InterpolationType.class);
         if(interpolation==null)interpolation=InterpolationType.getDefault();
+        if(FilmKeyframe.ID.equals(id)){
+            var key=new FilmKeyframe(context.deserialize(json.get("film"),ReplayFilm.class));
+            key.interpolationType(interpolation);cir.setReturnValue(key);return;
+        }
         if(WhiteBalanceKeyframe.ID.equals(id)){
             var key=new WhiteBalanceKeyframe(context.deserialize(json.get("balance"),ReplayWhiteBalance.class));
             key.interpolationType(interpolation);cir.setReturnValue(key);return;

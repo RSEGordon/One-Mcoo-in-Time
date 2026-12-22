@@ -33,7 +33,10 @@ enum LensSpec {
     NIK105("Nikkor AI-S",105,105,2.5f,7,"经典人像 · 层次过渡"), HEKTOR("Leitz Elmar",135,135,4,12,"旁轴远摄 · 低反差"),
     MF45("Fjord 45",45,45,3.5f,9,"120 · 645 广角"),MF65("Fjord 65",65,65,4,9,"120 · 6×7 广角"),
     MF80("Fjord 80",80,80,2.8f,8,"120 · 6×6 标准"),MF110("Fjord 110",110,110,2,9,"120 · 人像"),
-    MF150("Fjord 150",150,150,4,9,"120 · 长焦"),MF90("Panorama 90",90,90,5.6f,10,"120 · 6×17 大像场");
+    MF150("Fjord 150",150,150,4,9,"120 · 长焦"),MF90("Panorama 90",90,90,5.6f,10,"120 · 6×17 大像场"),
+    BRASS85("Brass Petzval",85,85,2,10,"135 · 强旋焦 · 边缘场曲"),
+    MF120("Fjord Swirl",120,120,2.8f,12,"120 · 旋焦 · 柔和过渡"),
+    MFOPAL("Opal 150",150,150,4,15,"120 · 泡泡散景 · 亮边");
     final String name,description;
     final int min,max,blades;
     final float open,transmission,squeeze;
@@ -54,12 +57,29 @@ enum LensSpec {
     boolean super35(){return switch(this){case PK20,PK25,PK35,PK50,PK85,PK135->true;default->false;};}
     boolean contax(){return switch(this){case CY21,CY28,CY35,CY50,CY85,CY100->true;default->false;};}
     boolean ninja(){return this==CY50 || this==CY85;}
+    boolean mediumFormat(){return switch(this){
+        case MF45,MF65,MF80,MF110,MF150,MF90,MF120,MFOPAL->true;default->false;
+    };}
+    boolean film135(){return switch(this){
+        case OM28,FD35,TAK50,JUP9,NIK105,HEKTOR,SWIRL,BRASS85,BUBBLE,MIRROR,CY50,CY85->true;
+        default->false;
+    };}
+    boolean filmMount(Gate gate){return gate.roll120()?mediumFormat():film135() || gate==Gate.XPAN && this==MF90;}
+    float swirl(){return switch(this){case SWIRL->1.32f;case BRASS85->1.8f;case MF120->1.52f;default->0;};}
+    float curvature(){return switch(this){case BRASS85->.31f;case MF120->.15f;default->0;};}
+    boolean bubble(){return this==BUBBLE || this==MFOPAL;}
+    float veiling(){return switch(this){
+        case SWIRL -> .085f;case BRASS85 -> .11f;case MF120 -> .065f;case MFOPAL -> .04f;
+        case JUP9 -> .12f;case TAK50,HEKTOR -> .07f;case FD35 -> .03f;
+        case NOX50 -> .055f;case NOX35,NOX75 -> .025f;case CY50,CY85 -> .065f;case CY28,CY35 -> .035f;
+        default -> 0;
+    };}
     float circle(){return switch(this){
-        case MF45->76;case MF65,MF150->105;case MF80,MF110->86;case MF90->205;
+        case MF45->76;case MF65,MF150,MFOPAL->105;case MF80,MF110->86;case MF120->94;case MF90->205;
         case SHIFT->67;case FREE,PANCAKE->0;default->super35()?32:46;
     };}
     boolean closesAt16(){return switch(this){
-        case SWIRL,LUX28,LUX35,LUX50,NOX35,NOX50,NOX75,SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135->true;
+        case SWIRL,BRASS85,LUX28,LUX35,LUX50,NOX35,NOX50,NOX75,SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135->true;
         default->false;
     };}
 }
