@@ -16,10 +16,33 @@ import static dev.mcoo.time.flashback.McooFlashbackKeyframeType.INSTANCE;
 
 public final class ReplayProbe {
     private static int tick;
-    private static Path recording,frames;
+    private static Path recording,frames,defocus;
     private static final McooCameraState start=new McooCameraState("STANDARD",24,2.8,3,1./125,-1);
     private static final McooCameraState end=new McooCameraState("STANDARD",70,8,40,1./60,1);
     static void check(boolean ok,String msg){if(!ok)throw new AssertionError(msg);}
+    // Average the red channel over the uniform left rim. A clipped silhouette has one large
+    // step even when the texture inside the lamp is blurred. A true near layer reaches the wall.
+    private static double red(java.awt.image.BufferedImage image,int x){
+        double sum=0;
+        for(int y=440;y<515;y++)sum+=(image.getRGB(x,y)>>16)&255;
+        return sum/75;
+    }
+    private static double step(java.awt.image.BufferedImage image){
+        double peak=0;
+        for(int x=427;x<478;x++)peak=Math.max(peak,Math.abs(red(image,x+1)-red(image,x)));
+        return peak;
+    }
+    private static void verifyForeground()throws Exception{
+        var wide=javax.imageio.ImageIO.read(defocus.resolve("focus_0002.png").toFile());
+        var stopped=javax.imageio.ImageIO.read(defocus.resolve("focus_0003.png").toFile());
+        var focused=javax.imageio.ImageIO.read(defocus.resolve("focus_0004.png").toFile());
+        check(wide.getWidth()==1280 && wide.getHeight()==720,"foreground resize");
+        System.out.println("STABLE silhouette step F1.8="+step(wide)+" F16="+step(stopped)+" focused="+step(focused));
+        if(Capture.shaders())return; // Iris packs can change contrast and add their own bloom.
+        check(red(wide,444)>red(wide,418)+5,"foreground did not extend outside silhouette");
+        check(step(wide)<step(stopped)*.5 && step(stopped)<step(focused) && step(focused)>40,"aperture/focus response");
+        check(Math.abs(red(wide,972)-red(wide,971))>70,"in-focus pillar edge lost");
+    }
     static void keys(EditorState state){
         LensPanel.put(state,0,start);LensPanel.put(state,20,end);
         long stamp=state.acquireWrite();
@@ -118,6 +141,11 @@ public final class ReplayProbe {
                     server.getCommands().performPrefixedCommand(src,"fill 1695 268 213 1705 275 220 air");
                     server.getCommands().performPrefixedCommand(src,"fill 1699 270 227 1701 272 227 sea_lantern");
                     server.getCommands().performPrefixedCommand(src,"fill 1697 268 227 1697 274 227 red_concrete");
+                    // Separate optical bench: near lantern against an in-focus wall with contrast markers.
+                    for(var cmd:new String[]{"fill 1711 268 214 1719 275 227 air","fill 1711 268 228 1719 275 228 gray_concrete",
+                            "fill 1713 268 228 1713 275 228 quartz_pillar","fill 1717 268 228 1717 275 228 brick_wall",
+                            "setblock 1715 270 217 polished_deepslate","setblock 1715 271 217 lantern"})
+                        server.getCommands().performPrefixedCommand(src,cmd);
                     server.getCommands().performPrefixedCommand(src,"time set day");
                 });
             }
@@ -183,7 +211,27 @@ public final class ReplayProbe {
                     int changes=0;for(int y=0;y<360;y++)for(int x=0;x<640;x++)if(first.getRGB(x,y)!=last.getRGB(x,y))changes++;
                     check(changes>1000,"unchanged output");
                 }
-                System.out.println("STABLE export "+frames.getFileName());System.out.println("STABLE done");mc.stop();
+                System.out.println("STABLE export "+frames.getFileName());
+                var bench=EditorStateManager.getCurrent().copy();long stamp=bench.acquireWrite();
+                try{
+                    var tracks=bench.getCurrentScene(stamp).keyframeTracks;tracks.clear();
+                    var camera=new KeyframeTrack(CameraKeyframeType.INSTANCE);
+                    for(int i:new int[]{0,20})camera.keyframesByTick.put(i,new CameraKeyframe(new org.joml.Vector3d(1715.5,269.7,214.3),0,0,0));
+                    tracks.add(camera);
+                }finally{bench.release(stamp);}
+                for(int i:new int[]{0,6,12})LensPanel.put(bench,i,new McooCameraState("PRIME",85,i==6?16:1.8,i==12?3.0:13.7,1./60,0));
+                stamp=bench.acquireWrite();
+                try{bench.getCurrentScene(stamp).keyframeTracks.getLast().keyframesByTick.values().forEach(k->k.interpolationType(InterpolationType.HOLD));}
+                finally{bench.release(stamp);}
+                defocus=Files.createTempDirectory(root,"foreground-");
+                var settings=new ExportSettings("OMT foreground",bench,mc.player.position(),0,0,1280,720,0,18,
+                        ExportProjection.PERSPECTIVE,1,5,false,false,VideoContainer.PNG_SEQUENCE,VideoCodec.PNG,"png",0,false,false,true,false,null,defocus,"focus_%04d");
+                Flashback.EXPORT_JOB=new ExportJob(settings);
+            }
+            case 295 -> {
+                System.out.println("STABLE foreground "+defocus.getFileName());
+                verifyForeground();
+                System.out.println("STABLE done");mc.stop();
             }
         }
     }

@@ -7,7 +7,8 @@ import static org.lwjgl.opengl.GL33C.*;
 
 /** Preview and export share the camera's depth separation and lens shaders. No camera Screen or player input. */
 final class ReplayOptics implements AutoCloseable {
-    private int image,separate,fbo,vao,copy,far,w,h;
+    private int image,separate,fbo,vao,copy,w,h;
+    private final DepthLayers depthLayers=new DepthLayers();
     private int probe,focusTarget;
     private final ReplayMeter meter=new ReplayMeter();
     record Result(ReplayExposure.Reading exposure,double focus){}
@@ -20,7 +21,7 @@ final class ReplayOptics implements AutoCloseable {
         var p=input.projection();var lens=s.lens();
         if(last!=lens){model.profile(lens,false);last=lens;}
         glUniform1i(uniform(program,"scene"),0);glUniform1i(uniform(program,"depthMap"),1);
-        glUniform1i(uniform(program,"farColor"),4);glUniform1i(uniform(program,"grade"),3);
+        glUniform1i(uniform(program,"grade"),3);
         glUniform4f(uniform(program,"tile"),1,1,0,0);
         if(p!=null)glUniform2f(uniform(program,"projection"),p.m22(),p.m32());
         glUniform1i(uniform(program,"reverseDepth"),input.vanilla() && p!=null && p.m32()>0?1:0);
@@ -66,8 +67,8 @@ final class ReplayOptics implements AutoCloseable {
                 fbo=glGenFramebuffers();vao=glGenVertexArrays();
             }
             if(w!=target.width || h!=target.height){
-                glDeleteTextures(copy);glDeleteTextures(far);w=target.width;h=target.height;
-                copy=texture(GL_RGBA16F);far=texture(GL_RGBA16F);
+                glDeleteTextures(copy);depthLayers.close();w=target.width;h=target.height;
+                copy=texture(GL_RGBA16F);
             }
             glBindFramebuffer(GL_FRAMEBUFFER,fbo);attach(color.glId());
             glBindSampler(0,0);glBindTexture(GL_TEXTURE_2D,copy);
@@ -87,10 +88,10 @@ final class ReplayOptics implements AutoCloseable {
             if(s.af().continuous() && Double.isFinite(distance) && distance>0)s=s.focused(distance);
             s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af());
             if(input.depth()!=0 && input.projection()!=null){
-                attach(far);parameters(separate,s,input);glDrawArrays(GL_TRIANGLES,0,3);
-                attach(color.glId());glActiveTexture(GL_TEXTURE4);glBindSampler(4,0);glBindTexture(GL_TEXTURE_2D,far);glGenerateMipmap(GL_TEXTURE_2D);
+                parameters(separate,s,input);
+                depthLayers.draw(w,h,color.glId(),model.near*.1f);
             }
-            parameters(image,s,input);glDrawArrays(GL_TRIANGLES,0,3);
+            parameters(image,s,input);depthLayers.uniforms(image);glDrawArrays(GL_TRIANGLES,0,3);
             if(!logged){
                 logged=true;
                 org.slf4j.LoggerFactory.getLogger("OneMcooInTime").info("Replay lens: {}x{}, depth={}, Iris HDR profile={}",w,h,input.depth()!=0,IrisReplay.supportsHdr());
@@ -128,7 +129,7 @@ final class ReplayOptics implements AutoCloseable {
     }
     public void close(){
         glDeleteTextures(focusTarget);if(probe!=0)glDeleteProgram(probe);
-        glDeleteTextures(copy);glDeleteTextures(far);glDeleteVertexArrays(vao);glDeleteFramebuffers(fbo);
+        glDeleteTextures(copy);depthLayers.close();glDeleteVertexArrays(vao);glDeleteFramebuffers(fbo);
         if(image!=0)glDeleteProgram(image);if(separate!=0)glDeleteProgram(separate);
     }
 }

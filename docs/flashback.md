@@ -1,6 +1,6 @@
 # One Mcoo in Time · Flashback 镜头轨道（实验版）
 
-适用 Minecraft Java 26.2、Flashback **0.43.6** 和 One Mcoo in Time **1.1.6**。只在客户端放入 `one-mcoo-in-time-flashback-1.1.6+mc26.2.jar`，保留主模组、HiOre、Fabric API 和 Flashback。主模组可单独运行。当前版本不需要 Vector3。
+适用 Minecraft Java 26.2、Flashback **0.43.6** 和 One Mcoo in Time **1.1.7**。只在客户端放入 `one-mcoo-in-time-flashback-1.1.7+mc26.2.jar`，保留主模组、HiOre、Fabric API 和 Flashback。主模组可单独运行。当前版本不需要 Vector3。
 
 **请用副本测试。** Flashback 0.43.6 的工程读取器只认识已注册的关键帧类型。载入带有 One Mcoo 轨道或撤销历史的工程时需要保留附属；卸载前先备份 `flashback/editor_states/`。原始回放 ZIP 和剪辑工程分别存储。
 
@@ -41,6 +41,7 @@
 
 ## 当前范围
 
+- 1.1.7 修复回放前景虚化被物体轮廓截断的问题。普通相机、回放预览和透视导出共用前后景分层。对焦远处时，近景颜色按弥散圈和光圈形状向轮廓外扩散。完全被前景遮挡的背景只能用周围可见颜色估计。
 - 共享 One Mcoo 镜头档案、视场计算、深度分层和成像着色器。焦距影响构图，光圈和焦距参与景深计算，对焦距离以米为单位。采用全画幅基准，PK6 使用 Super 35。使用 Flashback 透视导出，暂不处理正交、全景和立方体导出。
 - 受支持的 Iris 光影使用色调映射前的浮点信号测光并施加曝光，保留光影的色调曲线。原版和缺少兼容接口的光影使用显示画面测光，无法恢复已截断的高光。光圈同步影响景深。快门已参与曝光，尚无多子帧运动模糊。预览不改写日常摄影配置。
 - Flashback 的 EXR 容器选项不保证线性 HDR。One Mcoo 的回放 HDR / Log 输出和 Vector3 桥接仍待开发。
@@ -56,3 +57,5 @@
 主模组执行 `gradlew build`；额外构建附属：`gradlew -PflashbackJar="路径/Flashback-0.43.6-for-MC26.2.jar" flashbackJar`。编译依赖沿用主项目的 `-PmodsDir` 配置。附属不打包 Flashback、ImGui 或测试代码。
 
 仅在可丢弃的 `stableLab` 单人测试存档，使用 `tools/smoke` 的 Hook 加载 `tools/flashback` 下的测试类，附带 `lab.LinearHook` 测试 Mixin，启动参数 `-Dmcoo.flashbackTest=true`。测试将修改场景、创建回放 ZIP 和临时编辑工程、跳转回放、输出 PNG 序列并退出，勿在正式存档启用。检查 `STABLE` 日志、`omt-editor.json`、`probe-frames-*` 和 `screenshots/replay114.png`。
+
+`foreground-*` 保存第二组 1280×720 导出。用 85 mm 镜头拍摄约 3 米外的灯笼和 13.7 米外的墙，依次对比远焦 F1.8、远焦 F16 和近焦 F1.8。关闭光影后自动检查灯笼轮廓外的颜色、边缘过渡和远处柱子的清晰度。开启光影时保留图像供对照，光影自身的泛光和色调映射会影响读数。

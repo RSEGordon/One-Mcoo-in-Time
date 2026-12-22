@@ -3,6 +3,7 @@ package dev.mcoo.time;
 import static dev.mcoo.time.render.ShaderSource.*;
 import static dev.mcoo.time.render.GpuPrograms.*;
 import dev.mcoo.time.render.MistPass;
+import dev.mcoo.time.render.DepthLayers;
 import dev.mcoo.time.render.RenderState;
 import com.mojang.blaze3d.opengl.GlTexture;
 import net.minecraft.client.Minecraft;
@@ -14,7 +15,8 @@ final class PhotoPass {
     private final CapturePipeline capture;
     PhotoPass(CapturePipeline capture){this.capture=capture;}
     private int program, scatter, vao, fbo, copy, glow, lutTexture, width, height;
-    private int merge, sensor, linear, separate, farLayer, nearLayer, nearRadius, underLayer;
+    private int merge, sensor, linear, separate;
+    private final DepthLayers depthLayers=new DepthLayers();
     private CubeLut uploaded;
     private boolean failed;
     private int accumulation,instant,reference;
@@ -99,7 +101,6 @@ final class PhotoPass {
         glUniform1f(glGetUniformLocation(id,"irisCurve"),lens.curve());
         glUniform1f(glGetUniformLocation(id,"longitudinal"),lens.axial*.1f*pupil);
         glUniform1f(glGetUniformLocation(id,"spherical"),lens.sphere*.1f*pupil*pupil);
-        glUniform1f(glGetUniformLocation(id,"nearStrength"),lens.near*.1f);
         glUniform1f(glGetUniformLocation(id,"distortion"),lens.warp(view));
         glUniform1f(glGetUniformLocation(id,"breathing"),lens.breath(view));
         glUniform1f(glGetUniformLocation(id,"sensorWidth"),view.sensorWidth());
@@ -244,7 +245,7 @@ final class PhotoPass {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
             if (main.width != width || main.height != height) {
                 releaseSensor();
-                releaseDepthLayers();
+                depthLayers.close();
                 width = main.width;
                 height = main.height;
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
@@ -320,33 +321,8 @@ final class PhotoPass {
             }
             glActiveTexture(GL_TEXTURE11);glBindSampler(11,0);glBindTexture(GL_TEXTURE_2D,pulse?flashLayer:0);
             if (!v.kit.action() && v.aperture()>0 && depth!=0 && projection!=null) {
-                boolean near = v.session.optics.near>0;
-                farLayer=depthLayer(4,farLayer,GL_RGBA16F);
-                if(near) {
-                    nearLayer=depthLayer(5,nearLayer,GL_RGBA16F);
-                    nearRadius=depthLayer(6,nearRadius,GL_R16F);
-                    underLayer=depthLayer(8,underLayer,GL_RGBA16F);
-                    glDrawBuffers(new int[]{GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1,GL_COLOR_ATTACHMENT2,GL_COLOR_ATTACHMENT3});
-                }
-                try {
-                    if (glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
-                        throw new IllegalStateException("Depth layers incomplete");
-                    opticalUniforms(separate,v,depth,projection,linearInput);
-                    glDrawArrays(GL_TRIANGLES,0,3);
-                } finally {
-                    if(near) {
-                        glDrawBuffer(GL_COLOR_ATTACHMENT0);
-                        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_TEXTURE_2D,0,0);
-                        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT2,GL_TEXTURE_2D,0,0);
-                        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT3,GL_TEXTURE_2D,0,0);
-                    }
-                    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,output,0);
-                }
-                for(int i=4;i<=(near?8:4);i++) {
-                    if(i==7) continue;
-                    glActiveTexture(GL_TEXTURE0+i);
-                    glGenerateMipmap(GL_TEXTURE_2D);
-                }
+                opticalUniforms(separate,v,depth,projection,linearInput);
+                depthLayers.draw(width,height,output,v.session.optics.near*.1f);
             }
             Optics o = v.session.optics;
             if(o.halo()>0)mist.diffuse(width,height,linearInput,output);
@@ -387,10 +363,7 @@ final class PhotoPass {
             glUniform1f(uniform("bracketGain"),fusion==TimedDrive.Stack.HDR?Math.scalb(1f,capture.drive().offsetEV()):1);
             glUniform1i(uniform("rawOutput"),raw?1:0);
             glUniform1i(uniform("highlights"),2);
-            glUniform1i(uniform("farColor"),4);
-            glUniform1i(uniform("nearColor"),5);
-            glUniform1i(uniform("nearSize"),6);
-            glUniform1i(uniform("underColor"),8);
+            depthLayers.uniforms(program);
             glUniform1i(uniform("diffuser"),o.diffuser);
             glUniform1f(uniform("diffusion"),o.diffusion());
             glUniform1f(uniform("halo"),o.halo());
@@ -557,24 +530,6 @@ final class PhotoPass {
         glDrawArrays(GL_TRIANGLES,0,3);
     }
 
-    private int depthLayer(int unit,int id,int format) {
-        glActiveTexture(GL_TEXTURE0+unit);
-        glBindSampler(unit,0);
-        if(id==0) id=allocateTexture(format);
-        else glBindTexture(GL_TEXTURE_2D,id);
-        int attachment=unit==8?GL_COLOR_ATTACHMENT3:GL_COLOR_ATTACHMENT0+unit-4;
-        glFramebufferTexture2D(GL_FRAMEBUFFER,attachment,GL_TEXTURE_2D,id,0);
-        return id;
-    }
-
-    private void releaseDepthLayers() {
-        if (farLayer!=0) glDeleteTextures(farLayer);
-        if (nearLayer!=0) glDeleteTextures(nearLayer);
-        if (nearRadius!=0) glDeleteTextures(nearRadius);
-        if (underLayer!=0) glDeleteTextures(underLayer);
-        nearLayer=nearRadius=farLayer=underLayer=0;
-    }
-
     private int allocateTexture(int format) {
         int id=glGenTextures();
         glBindTexture(GL_TEXTURE_2D,id);
@@ -662,8 +617,8 @@ final class PhotoPass {
         probe=magnifier=focusTexture=0;
         releaseSensor();
         if (separate!=0) glDeleteProgram(separate);
-        releaseDepthLayers();
-        separate=farLayer=0;
+        depthLayers.close();
+        separate=0;
         if (merge!=0) glDeleteProgram(merge);
         merge=0;
         if (program != 0) glDeleteProgram(program);
