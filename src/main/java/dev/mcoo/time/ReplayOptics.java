@@ -8,6 +8,7 @@ import static org.lwjgl.opengl.GL33C.*;
 /** Preview and export share the camera's depth separation and lens shaders. No camera Screen or player input. */
 final class ReplayOptics implements AutoCloseable {
     private int image,separate,fbo,vao,copy,far,w,h;
+    private int probe,focusTarget;
     private final Optics model=new Optics();
     private LensSpec last;
     private boolean logged;
@@ -82,7 +83,35 @@ final class ReplayOptics implements AutoCloseable {
             }
         }
     }
+    // Run the same optical mapping and 3x3 depth probe as still autofocus, only on a click.
+    double measure(McooCameraState s,FrameInput frame,float x,float y){
+        if(frame.depth()==0 || frame.projection()==null || w<=0 || h<=0)return Double.NaN;
+        int pack=glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
+        int[] keys={GL_PACK_SKIP_PIXELS,GL_PACK_SKIP_ROWS,GL_PACK_ROW_LENGTH,GL_PACK_SWAP_BYTES,GL_PACK_ALIGNMENT};
+        int[] saved=java.util.Arrays.stream(keys).map(k->glGetInteger(k)).toArray();
+        try(var ignored=new RenderState()){
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+            for(int k:keys)glPixelStorei(k,k==GL_PACK_ALIGNMENT?1:0);
+            if(probe==0)probe=GpuPrograms.screenProgram(ShaderSource.PROBE);
+            if(focusTarget==0){
+                focusTarget=glGenTextures();glBindTexture(GL_TEXTURE_2D,focusTarget);
+                glTexImage2D(GL_TEXTURE_2D,0,GL_R32F,1,1,0,GL_RED,GL_FLOAT,0L);
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER,fbo);attach(focusTarget);
+            glBindSampler(0,0);glBindTexture(GL_TEXTURE_2D,copy);
+            glActiveTexture(GL_TEXTURE1);glBindSampler(1,0);glBindTexture(GL_TEXTURE_2D,frame.depth());
+            glViewport(0,0,1,1);glBindVertexArray(vao);glDisablei(GL_BLEND,0);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glDisable(GL_SCISSOR_TEST);
+            parameters(probe,s,frame);glUniform2f(uniform(probe,"focus"),x,1-y);
+            glDrawArrays(GL_TRIANGLES,0,3);
+            float[] distance=new float[1];glReadPixels(0,0,1,1,GL_RED,GL_FLOAT,distance);
+            return distance[0];
+        }finally{
+            glBindBuffer(GL_PIXEL_PACK_BUFFER,pack);
+            for(int i=0;i<keys.length;i++)glPixelStorei(keys[i],saved[i]);
+        }
+    }
     public void close(){
+        glDeleteTextures(focusTarget);if(probe!=0)glDeleteProgram(probe);
         glDeleteTextures(copy);glDeleteTextures(far);glDeleteVertexArrays(vao);glDeleteFramebuffers(fbo);
         if(image!=0)glDeleteProgram(image);if(separate!=0)glDeleteProgram(separate);
     }

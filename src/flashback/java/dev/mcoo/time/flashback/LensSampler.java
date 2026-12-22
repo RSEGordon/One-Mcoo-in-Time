@@ -16,18 +16,24 @@ import net.minecraft.client.Minecraft;
 /** Sample only our change type, leaving Flashback's transforms and saved FOV untouched. */
 public final class LensSampler implements KeyframeHandler {
     McooCameraState value;
-    @Override public boolean supportsKeyframeChange(Class<? extends KeyframeChange> type){return type==McooFlashbackChange.class;}
+    double focus=Double.NaN;
+    @Override public boolean supportsKeyframeChange(Class<? extends KeyframeChange> type){return type==McooFlashbackChange.class || type==FocusKeyframe.Change.class;}
     @Override public boolean alwaysApplyLastKeyframe(){return true;}
+    static LensSampler sample(EditorState state,float tick){
+        var sample=new LensSampler();state.applyKeyframes(sample,tick);return sample;
+    }
     public static McooCameraState at(EditorState state,float tick){
-        var sample=new LensSampler();state.applyKeyframes(sample,tick);return sample.value;
+        var sample=sample(state,tick);
+        return sample.value==null || !Double.isFinite(sample.focus)?sample.value:sample.value.focused(sample.focus);
     }
     public static float fov(float original){
         McooReplayState.apply(null);
-        if(!Flashback.isInReplay() || Viewfinder.active()!=null)return original;
+        if(!Flashback.isInReplay() || Viewfinder.active()!=null){FocusPicker.cancel();return original;}
         var state=EditorStateManager.getCurrent();var server=Flashback.getReplayServer();
         if(state==null || server==null)return original;
         double aspect,tick;
         if(Flashback.isExporting()){
+            FocusPicker.cancel();
             var job=Flashback.EXPORT_JOB;var settings=job.getSettings();
             if(settings.projection()!=ExportProjection.PERSPECTIVE)return original;
             tick=settings.startTick()+job.getCurrentTickDouble();aspect=(double)settings.resolutionX()/settings.resolutionY();
@@ -42,6 +48,8 @@ public final class LensSampler implements KeyframeHandler {
         if(!Double.isFinite(aspect) || aspect<=0)return original;
         var value=at(state,(float)tick);
         if(!Flashback.isExporting())value=LensPanel.preview(state,tick,value);
+        if(value==null)FocusPicker.cancel();
+        else FocusPicker.validate(state,tick,value);
         if(value==null)return original;
         McooReplayState.apply(value);return value.verticalFov(aspect);
     }

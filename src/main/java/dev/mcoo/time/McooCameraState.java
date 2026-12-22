@@ -21,6 +21,9 @@ public record McooCameraState(String lensId,double focalLength,double aperture,d
         case MIRROR,PIPE -> minAperture();default -> lens().closesAt16()?16:22;
     };}
     public float minimumFocus(){return Optics.designFor(lens()).minimum();}
+    public McooCameraState focused(double metres){
+        return new McooCameraState(lensId,focalLength,aperture,bounded(metres,minimumFocus(),10000,focusDistance),shutterSpeed,exposureCompensation);
+    }
     public String description(){return lens().description;}
     public float sensorWidth(double aspect){
         var l=lens();double w=l.super35()?24.9:36;

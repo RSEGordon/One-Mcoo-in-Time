@@ -19,7 +19,8 @@ public final class McooFlashbackKeyframeType implements KeyframeType<McooFlashba
     @Override public boolean supportsHandler(KeyframeHandler handler){return handler instanceof LensSampler;}
     @Override public Class<? extends KeyframeChange> keyframeChangeType(){return McooFlashbackChange.class;}
 
-    static McooCameraState edit(McooCameraState s){
+    record Edit(McooCameraState value,boolean focusOnly){}
+    static Edit edit(McooCameraState s){
         String lens=s.lensId();boolean changed=false;
         ImGui.setNextItemWidth(-1);
         if(ImGui.beginCombo("##omtLens",McooCameraState.label(lens))){
@@ -33,10 +34,13 @@ public final class McooFlashbackKeyframeType implements KeyframeType<McooFlashba
                 speed={(float)(1/s.shutterSpeed())},ev={(float)s.exposureCompensation()};
         if(s.minMm()!=s.maxMm())changed|=ImGui.dragFloat("焦距",mm,.1f,s.minMm(),s.maxMm(),"%.1f mm");
         if(s.minAperture()!=s.maxAperture())changed|=ImGui.dragFloat("光圈",iris,.05f,s.minAperture(),s.maxAperture(),"F%.2f");
-        changed|=ImGui.dragFloat("对焦",focus,Math.max(.01f,focus[0]*.008f),s.minimumFocus(),10000,"%.2f m");
+        boolean focusChanged=ImGui.dragFloat("对焦",focus,Math.max(.01f,focus[0]*.008f),s.minimumFocus(),10000,"%.2f m");
+        changed|=focusChanged;
         changed|=ImGui.dragFloat("快门",speed,1,1,16000,"1/%.0f s");
         changed|=ImGui.dragFloat("曝光",ev,.02f,-12,12,"%+.2f EV");
         ImGui.textDisabled("快门仅记录 · EV 控制亮度");
-        return changed?new McooCameraState(lens,mm[0],iris[0],focus[0],1./Math.max(1,speed[0]),ev[0]).sanitized():s;
+        if(!changed)return new Edit(s,false);
+        if(focusChanged)return new Edit(s.focused(focus[0]),true);
+        return new Edit(new McooCameraState(lens,mm[0],iris[0],s.focusDistance(),1./Math.max(1,speed[0]),ev[0]).sanitized(),false);
     }
 }

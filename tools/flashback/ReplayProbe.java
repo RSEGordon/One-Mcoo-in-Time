@@ -50,6 +50,21 @@ public final class ReplayProbe {
         try{copy.getCurrentScene(stamp).keyframeTracks.getFirst().enabled=false;}finally{copy.release(stamp);}
         check(LensSampler.at(copy,10)==null,"disabled");
         System.out.println("STABLE Flashback registry, JSON, project copy, interpolation and disabled track OK");
+        check(LensPanel.focus(state,5,2) && LensPanel.focus(state,15,10),"add focus track");
+        long lock=state.acquireWrite();
+        try{
+            var scene=state.getCurrentScene(lock);
+            check(scene.keyframeTracks.size()==2 && scene.keyframeTracks.getFirst().keyframesByTick.size()==2,"focus modified lens keys");
+            scene.keyframeTracks.getLast().keyframesByTick.values().forEach(k->k.interpolationType(InterpolationType.LINEAR));
+        }finally{state.release(lock);}
+        state.save(file);var focused=EditorState.load(file).copy();
+        var midpoint=LensSampler.at(focused,10);
+        check(Math.abs(midpoint.focusDistance()-10./3)<1e-4 && midpoint.focalLength()==47 && midpoint.exposureCompensation()==0,"independent focus interpolation");
+        check(LensSampler.at(focused,0).equals(start) && LensSampler.at(focused,20).equals(end.focused(10)),"focus boundaries");
+        lock=focused.acquireWrite();
+        try{focused.getCurrentScene(lock).keyframeTracks.getLast().enabled=false;}finally{focused.release(lock);}
+        check(LensSampler.at(focused,10).focusDistance()==21.5,"restore lens focus");
+        System.out.println("STABLE independent focus track, JSON, dioptres and fallback OK");
     }
     public static void tick(Minecraft mc)throws Exception{
         if(tick>=145 && !Flashback.isInReplay())return;
@@ -77,6 +92,7 @@ public final class ReplayProbe {
             case 145 -> Flashback.openReplayWorld(recording);
             case 180 -> {
                 var state=EditorStateManager.getCurrent();check(state!=null,"editor");keys(state);
+                LensPanel.focus(state,0,3);LensPanel.focus(state,20,12);
                 long stamp=state.acquireWrite();
                 try{
                     var camera=new KeyframeTrack(CameraKeyframeType.INSTANCE);

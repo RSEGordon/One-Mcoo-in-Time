@@ -15,8 +15,8 @@ import java.util.function.Consumer;
 @com.google.gson.annotations.JsonAdapter(McooFlashbackKeyframe.HistoryWriter.class)
 public final class McooFlashbackKeyframe extends Keyframe {
     // History serializes by concrete type; tracks use the Keyframe adapter directly.
-    public static final class HistoryWriter implements com.google.gson.JsonSerializer<McooFlashbackKeyframe> {
-        @Override public com.google.gson.JsonElement serialize(McooFlashbackKeyframe key,java.lang.reflect.Type type,com.google.gson.JsonSerializationContext context){
+    public static final class HistoryWriter implements com.google.gson.JsonSerializer<Keyframe> {
+        @Override public com.google.gson.JsonElement serialize(Keyframe key,java.lang.reflect.Type type,com.google.gson.JsonSerializationContext context){
             return context.serialize(key,Keyframe.class);
         }
     }
@@ -56,7 +56,8 @@ public final class McooFlashbackKeyframe extends Keyframe {
                 sample.applyAsDouble(McooCameraState::shutterSpeed),sample.applyAsDouble(McooCameraState::exposureCompensation)));
     }
     @Override public void renderEditKeyframe(Consumer<Consumer<Keyframe>> update){
-        var edited=McooFlashbackKeyframeType.edit(value);if(edited!=value)update.accept(key->((McooFlashbackKeyframe)key).value=edited.sanitized());
+        var edited=McooFlashbackKeyframeType.edit(value).value();
+        if(edited!=value)update.accept(key->((McooFlashbackKeyframe)key).value=edited);
     }
     static McooCameraState state(Keyframe key){return ((McooFlashbackKeyframe)key).value;}
 }

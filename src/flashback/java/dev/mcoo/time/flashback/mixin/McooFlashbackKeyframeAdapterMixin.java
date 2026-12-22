@@ -8,6 +8,7 @@ import com.moulberry.flashback.keyframe.Keyframe;
 import com.moulberry.flashback.keyframe.interpolation.InterpolationType;
 import dev.mcoo.time.McooCameraState;
 import dev.mcoo.time.flashback.McooFlashbackKeyframe;
+import dev.mcoo.time.flashback.FocusKeyframe;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -20,18 +21,26 @@ import java.lang.reflect.Type;
 public final class McooFlashbackKeyframeAdapterMixin {
     @Inject(method="serialize(Lcom/moulberry/flashback/keyframe/Keyframe;Ljava/lang/reflect/Type;Lcom/google/gson/JsonSerializationContext;)Lcom/google/gson/JsonElement;",at=@At("HEAD"),cancellable=true,remap=false)
     private void oneMcoo$serialize(Keyframe keyframe,Type type,JsonSerializationContext context,CallbackInfoReturnable<JsonElement> cir){
-        if(!(keyframe instanceof McooFlashbackKeyframe mcoo))return;
-        var json=new JsonObject();json.addProperty("type",McooFlashbackKeyframe.ID);
-        json.add("value",context.serialize(mcoo.value(),McooCameraState.class));
+        if(!(keyframe instanceof McooFlashbackKeyframe || keyframe instanceof FocusKeyframe))return;
+        var json=new JsonObject();json.addProperty("type",keyframe.keyframeType().id());
+        if(keyframe instanceof FocusKeyframe f)json.addProperty("metres",f.metres());
+        else json.add("value",context.serialize(((McooFlashbackKeyframe)keyframe).value(),McooCameraState.class));
         json.add("interpolation_type",context.serialize(keyframe.interpolationType()));cir.setReturnValue(json);
     }
     @Inject(method="deserialize(Lcom/google/gson/JsonElement;Ljava/lang/reflect/Type;Lcom/google/gson/JsonDeserializationContext;)Lcom/moulberry/flashback/keyframe/Keyframe;",at=@At("HEAD"),cancellable=true,remap=false)
     private void oneMcoo$deserialize(JsonElement element,Type type,com.google.gson.JsonDeserializationContext context,CallbackInfoReturnable<Keyframe> cir){
         if(!element.isJsonObject())return;
-        var json=element.getAsJsonObject();if(!json.has("type")||!McooFlashbackKeyframe.ID.equals(json.get("type").getAsString()))return;
+        var json=element.getAsJsonObject();if(!json.has("type"))return;
+        String id=json.get("type").getAsString();
+        if(!McooFlashbackKeyframe.ID.equals(id) && !FocusKeyframe.ID.equals(id))return;
+        InterpolationType interpolation=context.deserialize(json.get("interpolation_type"),InterpolationType.class);
+        if(interpolation==null)interpolation=InterpolationType.getDefault();
+        if(FocusKeyframe.ID.equals(id)){
+            if(!json.has("metres"))throw new JsonParseException("Missing One Mcoo focus distance");
+            cir.setReturnValue(new FocusKeyframe(json.get("metres").getAsDouble(),interpolation));return;
+        }
         McooCameraState value=context.deserialize(json.get("value"),McooCameraState.class);
         if(value==null)throw new JsonParseException("Missing One Mcoo lens state");
-        InterpolationType interpolation=context.deserialize(json.get("interpolation_type"),InterpolationType.class);
-        cir.setReturnValue(new McooFlashbackKeyframe(value,interpolation==null?InterpolationType.getDefault():interpolation));
+        cir.setReturnValue(new McooFlashbackKeyframe(value,interpolation));
     }
 }

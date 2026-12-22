@@ -8,6 +8,7 @@ import dev.mcoo.time.McooReplayState;
 public final class McooFlashbackEntrypoint implements ClientModInitializer {
     @Override public void onInitializeClient(){
         KeyframeRegistry.register(McooFlashbackKeyframeType.INSTANCE);
+        KeyframeRegistry.register(FocusKeyframe.TYPE);
         ClientPlayConnectionEvents.DISCONNECT.register((listener,mc)->mc.execute(()->{
             LensPanel.clear();McooReplayState.reset();
         }));
