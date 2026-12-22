@@ -61,6 +61,24 @@ public final class CameraRegression {
         check(gray==186,"sRGB must be linearized before averaging");
     }
 
+    private static void fieldOfView(){
+        for(double window:new double[]{.5625,1,4./3,1.5,16./9,2560./1352,2.39}){
+            for(double ratio:new double[]{9./16,1,4./3,1.5,16./9,2.39}){
+                double visible=Math.min(1,ratio/window);
+                for(var lens:LensSpec.values()){
+                    double width=lens.super35()?24.9:36,height=lens.super35()?18.675:24;
+                    float render=LensGeometry.renderWidth(width,height,lens.squeeze,ratio,visible);
+                    for(int mm=lens.min;mm<=lens.max;mm++){
+                        double span=LensGeometry.span(render,lens,mm,1)*visible;
+                        if(lens==LensSpec.FISH)span*=.5;
+                        double expected=Math.min(width*lens.squeeze,height*ratio)/mm;
+                        check(Math.abs(span/expected-1)<1e-5,"field of view");
+                    }
+                }
+            }
+        }
+    }
+
     private static void gallery() throws Exception {
         var root=Files.createTempDirectory("camera-catalog");
         try {
@@ -162,7 +180,7 @@ public final class CameraRegression {
                 }
             }
         }
-        flash();
+        flash();fieldOfView();
         exposure(); memory(); crop(); gallery(); assets();
         System.out.println("Camera regression passed");
     }

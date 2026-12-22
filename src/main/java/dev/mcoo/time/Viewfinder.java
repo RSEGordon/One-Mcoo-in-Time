@@ -229,12 +229,23 @@ public final class Viewfinder extends Screen {
     float shiftU(){return shiftLens()?session.optics.shiftX/sensorWidth():0;}
     float shiftV(){var win=minecraft.getWindow();return shiftLens()?session.optics.shiftY/sensorWidth()*win.getWidth()/Math.max(1,win.getHeight()):0;}
     float sensorWidth() {
+        var win=minecraft.getWindow();double aspect=(double)Math.max(1,win.getWidth())/Math.max(1,win.getHeight());
         if(!kit.digital()) {
-            var win=minecraft.getWindow();float aspect=(float)win.getWidth()/Math.max(1,win.getHeight());
-            return kit.body==CameraKit.Body.INSTANT?62*Math.max(1,aspect):(float)Math.max(kit.gate.width,kit.gate.height*aspect);
+            return (float)(kit.body==CameraKit.Body.INSTANT?62*Math.max(1,aspect):Math.max(kit.gate.width,kit.gate.height*aspect));
         }
-        if(kit.lens.super35())return 24.9f;
-        return kit.action()?36:Exposure.WIDTHS[session.ae.sensor];
+        int sensor=kit.action()?0:session.ae.sensor;
+        boolean s35=kit.lens.super35();
+        double width=s35?24.9:Exposure.WIDTHS[sensor];
+        double height=width*(s35 || sensor==2?.75:2./3);
+        double ratio=aspect,visible=1;
+        if(videoFraming()){
+            var frame=videoBounds();
+            ratio=frame.ratio();visible=(double)frame.width()/(frame.width()+2*frame.x());
+        }else{
+            ratio=session.timing.aspect==0?aspect*kit.lens.squeeze:TimedDrive.RATIOS[session.timing.aspect];
+            visible=Math.min(1,ratio/aspect);
+        }
+        return LensGeometry.renderWidth(width,height,kit.lens.squeeze,ratio,visible);
     }
     double photoRatio(int w,int h) {
         if(session.timing.aspect!=0)return TimedDrive.RATIOS[session.timing.aspect];
@@ -324,7 +335,7 @@ public final class Viewfinder extends Screen {
     }
     private float transmission(){return kit.body==CameraKit.Body.INSTANT?1:kit.lens.transmission;}
     String iris(float f){return kit.body==CameraKit.Body.INSTANT?"F8":kit.lens.iris(f);}
-    float horizontalSpan(){return sensorWidth()*kit.lens.squeeze*(kit.action()?actionRig.span():1)/mm();}
+    float horizontalSpan(){return LensGeometry.span(sensorWidth(),kit.lens,mm(),kit.action()?actionRig.span():1);}
     float diffraction() { return session.optics.diffraction(aperture(),maxAperture(),starLevel()); }
     Exposure.Reading reading() {
         var job=capture.drive();

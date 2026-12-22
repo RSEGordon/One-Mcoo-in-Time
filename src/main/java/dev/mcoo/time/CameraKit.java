@@ -25,9 +25,9 @@ final class CameraKit {
     static final int[] RATES={24,25,30,50,60};
     static final int[] VIDEO_EDGES={0,2560,1920,1600,1280};
     private CameraMemory output(){return new CameraMemory(memory,"output."+body);}
-    int videoSize(){return output().get("videoSize",0,0,VIDEO_EDGES.length-1);}
+    int videoSize(){var out=output();return out.has("videoSize")?out.get("videoSize",0,0,VIDEO_EDGES.length-1):0;}
     void videoSize(int index){output().put("videoSize",index);}
-    int videoAspect(){return output().get("videoAspect",0,0,VideoFrame.NAMES.length-1);}
+    int videoAspect(){var out=output();return out.has("videoAspect")?out.get("videoAspect",0,0,VideoFrame.NAMES.length-1):0;}
     void videoAspect(int index){
         var out=output();out.put("videoAspect",index);
         out.put(index<VideoFrame.PORTRAIT?"videoWide":"videoTall",index);
