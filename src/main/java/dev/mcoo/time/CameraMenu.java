@@ -229,7 +229,7 @@ final class CameraMenu {
                 if(n==edit.current) label(g,"✓",684,y+6,18,WHITE);
             }
         }
-        label(g,edit==null?"点击 / Enter 进入     滚轮选择     右键 / Esc 返回     Tab 退出":"滚轮 调节     PgUp / PgDn 快调     点击 / Enter 确认     Esc 取消",18,445,15,view.kit.body==CameraKit.Body.INSTANT?DARK:DIM);
+        label(g,edit==null?"左键 / 空格 / Enter 进入     滚轮选择     右键 / Esc 返回     Tab 退出":"滚轮 调节     PgUp / PgDn 快调     左键 / 空格 / Enter 确认     Esc 取消",18,445,15,view.kit.body==CameraKit.Body.INSTANT?DARK:DIM);
     }
 
     private Rectangle analogCell(int i) {

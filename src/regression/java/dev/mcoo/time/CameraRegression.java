@@ -107,7 +107,29 @@ public final class CameraRegression {
         for(var body:CameraKit.Body.values())check(FlashUnit.options(body).contains(FlashUnit.BULB)==(body==CameraKit.Body.FILM),"bulb mount");
     }
 
+    private static void selection(){
+        var free=new CropSelection(1344,756,null);
+        free.begin(free.sx(0),free.sy(378));free.drag(free.sx(256),free.sy(460));free.end();
+        check(free.box().equals(new CropSelection.Box(256,0,1088,756,0)),"left edge only changes width");
+        free.begin(free.sx(640),free.sy(380));free.drag(-100,-100);free.end();
+        check(free.box().equals(new CropSelection.Box(0,0,1088,756,0)),"pan clamps to image");
+        free.preset(6);check(free.box().width()==425 && free.box().height()==756,"vertical frame");
+        free.reset();check(free.box().equals(new CropSelection.Box(0,0,1344,756,0)),"reset crop");
+        for(int w:new int[]{720,1280,4000})for(int h:new int[]{720,1280,3000}){
+            var draft=new CropSelection(w,h,null);
+            for(int i=0;i<CropSelection.NAMES.length;i++){
+                draft.preset(i);var b=draft.box();
+                draft.begin(draft.sx(b.x()),draft.sy(b.y()));draft.drag(172,111);draft.end();
+                draft.zoom(1);var next=draft.box();
+                check(next.x()>=0 && next.y()>=0 && next.x()+next.width()<=w && next.y()+next.height()<=h,"crop bounds");
+                if(i!=0)check(Math.abs((double)next.width()/next.height()-(double)b.width()/b.height())<.04,"locked ratio");
+                var reopened=new CropSelection(w,h,next);check(next.equals(reopened.box()),"crop re-open");
+                draft.reset();
+            }
+        }
+    }
     public static void main(String[] args) throws Exception {
+        selection();
         for(var curve:CameraCurve.ALL){
             int last=-1;byte[] pixel=new byte[6];
             for(float x:new float[]{0,.001f,.01f,.18f,1,4,16}){

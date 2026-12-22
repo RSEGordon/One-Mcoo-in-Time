@@ -73,7 +73,7 @@ final class QuickGuide {
         var amber=new Color(255,187,66);var dim=new Color(192,202,211);var normal=new Color(39,45,52);
         try{
             g.setColor(new Color(12,16,21,250));g.fillRoundRect(-350,-245,700,490,18,18);
-            text(g,v.kit.body.label+"   /   常用功能",-223,-213,18,amber);text(g,"方向键选项    Enter 进入    Esc 返回",182,-214,14,dim);
+            text(g,v.kit.body.label+"   /   常用功能",-223,-213,18,amber);text(g,"方向键选项    空格 / Enter 进入    Esc 返回",164,-214,14,dim);
             var items=entries(v);
             for(int i=0;i<items.length;i++){
                 var r=cell(i);var e=items[i];boolean hot=r.contains(mx,my);

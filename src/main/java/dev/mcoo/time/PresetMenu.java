@@ -228,6 +228,6 @@ final class PresetMenu {
             text(g,edit.option().apply(val),370,y+31,18,n==0?BLACK:WHITE,true);
             if(val==edit.current()) text(g,"✓",503,y+31,16,n==0?BLACK:accent,true);
         }
-        text(g,"滚轮调节    点击选项或 Enter 确认    Esc 取消",370,425,15,WHITE,true);
+        text(g,"滚轮调节    左键 / 空格 / Enter 确认    Esc 取消",370,425,15,WHITE,true);
     }
 }

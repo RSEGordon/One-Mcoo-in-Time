@@ -228,7 +228,8 @@ final class Album {
     void click(double x,double y,int w,int h,boolean back){
         release();
         if(back){key(GLFW_KEY_ESCAPE);return;}
-        if(loading || typing() || saving)return;
+        if(typing()){key(GLFW_KEY_ENTER);return;}
+        if(loading || saving)return;
         int px=(int)(x*w),py=(int)(y*h);
         if(share.confirming){
             if(AlbumShare.button(w,h,false).contains(px,py))key(GLFW_KEY_ESCAPE);
@@ -302,6 +303,7 @@ final class Album {
         });
     }
     void key(int k) {
+        if(k==GLFW_KEY_SPACE && !typing())k=GLFW_KEY_ENTER;
         if(loading){if(k==GLFW_KEY_ESCAPE || k==GLFW_KEY_BACKSPACE)close();return;}
         if(mounting){
             switch(k){
@@ -447,7 +449,7 @@ final class Album {
     private List<Action> actions(){
         var items=new ArrayList<Action>();
         if(develop){
-            items.add(new Action("C 配方",GLFW_KEY_C));items.add(new Action("Enter 另存",GLFW_KEY_ENTER));items.add(new Action("Esc 返回",GLFW_KEY_ESCAPE));
+            items.add(new Action("C 配方",GLFW_KEY_C));items.add(new Action("空格 / Enter 另存",GLFW_KEY_ENTER));items.add(new Action("Esc 返回",GLFW_KEY_ESCAPE));
         }else if(grid){
             items.add(new Action(compact?"Z  大图 9":"Z  小图 20",GLFW_KEY_Z));
             items.add(new Action("‹ 上一页",GLFW_KEY_PAGE_UP));items.add(new Action("下一页 ›",GLFW_KEY_PAGE_DOWN));
@@ -503,7 +505,7 @@ final class Album {
         if(mount.style()!=4){
             chip(g,matButton(5,w,h),"−",false);chip(g,matButton(6,w,h),"+",false);g.setColor(FAINT);g.drawString("边距   "+mount.padding()+" / 128",w/2-47,h-84);
         }
-        chip(g,matButton(7,w,h),"Enter   保存样式",true);chip(g,matButton(8,w,h),"F9   挂画 / 取下",false);
+        chip(g,matButton(7,w,h),"空格 / Enter 保存样式",true);chip(g,matButton(8,w,h),"F9   挂画 / 取下",false);
     }
     void paint(Graphics2D g,int w,int h) {
         Page p=page;var list=photos;
@@ -550,14 +552,14 @@ final class Album {
         chip(g,new Rectangle(w-98,10,85,34),"Esc 返回",false);
         var actions=actions();for(int i=0;i<actions.size();i++)chip(g,button(i,actions.size(),w,h),actions.get(i).name,actions.get(i).key==GLFW_KEY_U);
         g.setColor(FAINT);g.setFont(new Font("SansSerif",Font.PLAIN,14));
-        g.drawString(grid?"方向键选片   ·   X 放大   ·   V 视频   ·   0–5 评级   ·   Tab 分类"+(GalleryClient.sharing()?"   ·   U 分享":""):p.caption,20,h-78);
+        g.drawString(grid?"方向键选片   ·   空格查看   ·   X 放大   ·   V 视频   ·   0–5 评级   ·   Tab 分类"+(GalleryClient.sharing()?"   ·   U 分享":""):p.caption,20,h-78);
         if(!grid && !list.isEmpty())g.drawString(zoom>1?"左键拖动 / 方向键平移    Home 居中    X / Z 缩放":develop?String.format(Locale.ROOT,"↑↓ 曝光 %+.1f EV    [ ] 白平衡 %d K    %s",ev/3.,kelvin,recipe().name()):"← → 翻片    X / Z 放大    0–5 评级    F4 备注    "+library.note(list.get(index)),20,h-57);
         String message=saving?"正在处理…":share.status().isEmpty()?p.status:share.status();
         if(!message.isEmpty())chip(g,new Rectangle(w/2-260,h/2-20,520,40),message,true);
         if(confirm){g.setColor(new Color(MediaTheme.BACKGROUND));g.fillRoundRect(w/2-266,h/2-76,532,136,14,14);g.setColor(GOLD);g.drawString("将选中照片及同名原片移到回收站？",w/2-118,h/2-46);
             g.setColor(FAINT);g.drawString(list.get(index).getFileName().toString(),w/2-155,h/2-18);
-            chip(g,new Rectangle(w/2-160,h/2+4,152,39),"Esc 取消",false);chip(g,new Rectangle(w/2+8,h/2+4,152,39),"Enter 删除",true);}
-        if(typing()){g.setColor(Color.BLACK);g.fillRect(0,h/2-44,w,88);g.setColor(Color.WHITE);g.drawString("拍摄备注   /   Enter 保存   Esc 取消",30,h/2-12);g.drawString(draft+"_",30,h/2+19);}
+            chip(g,new Rectangle(w/2-160,h/2+4,152,39),"Esc 取消",false);chip(g,new Rectangle(w/2+8,h/2+4,152,39),"空格 / Enter 删除",true);}
+        if(typing()){g.setColor(Color.BLACK);g.fillRect(0,h/2-44,w,88);g.setColor(Color.WHITE);g.drawString("拍摄备注   /   左键或 Enter 保存   右键或 Esc 取消",30,h/2-12);g.drawString(draft+"_",30,h/2+19);}
         if(share.confirming){
             g.setColor(new Color(9,13,19,248));g.fillRoundRect(w/2-250,h-159,500,151,14,14);
             g.setColor(GOLD);g.setFont(new Font("SansSerif",Font.BOLD,18));
@@ -565,7 +567,7 @@ final class Album {
             g.setColor(FAINT);g.setFont(new Font("SansSerif",Font.PLAIN,15));
             g.drawString(share.printing?"128 × 128 原版地图 · 生存消耗一张空地图，创造模式免费":"本服玩家均可下载 · 仅发送整张 JPEG，不含 RAW、备注和评分",w/2-222,h-98);
             chip(g,AlbumShare.button(w,h,false),"Esc   取消",false);
-            chip(g,AlbumShare.button(w,h,true),p.image==null?"等待照片载入":share.printing?"Enter   确认打印":"Enter   确认分享",p.image!=null);
+            chip(g,AlbumShare.button(w,h,true),p.image==null?"等待照片载入":share.printing?"空格 / Enter 确认打印":"空格 / Enter 确认分享",p.image!=null);
         }
     }
 }

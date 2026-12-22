@@ -26,7 +26,7 @@ final class ColorPanel {
     void key(Viewfinder v,int k){
         switch(k){
             case GLFW_KEY_ESCAPE,GLFW_KEY_BACKSPACE -> cancel(v);
-            case GLFW_KEY_ENTER,GLFW_KEY_F5 -> open=false;
+            case GLFW_KEY_ENTER,GLFW_KEY_SPACE,GLFW_KEY_F5 -> open=false;
             case GLFW_KEY_LEFT,GLFW_KEY_RIGHT,GLFW_KEY_TAB -> white=!white;
             case GLFW_KEY_C -> white=false;
             case GLFW_KEY_W -> white=true;
@@ -61,7 +61,7 @@ final class ColorPanel {
             g.setFont(new Font("SansSerif",Font.PLAIN,14));g.setColor(DIM);
             String detail=white?(v.session.ae.mode==Exposure.Mode.AUTO?"AUTO 档锁定自动白平衡":"当前 "+v.kelvin()+" K    ·    取景时 Shift + W 灰卡"):NOTES[v.session.look];
             g.drawString(detail,15,374);g.drawString((current(v)+1)+" / "+count()+"    滚轮预览    ← → 切页",15,396);
-            g.setColor(Color.WHITE);g.drawString("Esc   取消",43,434);g.setColor(GOLD);g.drawString("Enter   确定",219,434);
+            g.setColor(Color.WHITE);g.drawString("Esc   取消",43,434);g.setColor(GOLD);g.drawString("空格 / Enter 确定",196,434);
         }finally{g.dispose();}
     }
 }

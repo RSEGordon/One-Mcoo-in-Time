@@ -248,7 +248,7 @@ final class FinderDisplay {
                 box(w/2-265,h/2-70,530,140,new Color(38,36,32,250));
                 text("相纸签名    /    最多 18 字",w/2,h/2-41,16,AMBER);
                 text(v.signing+"_",w/2,h/2,22,WHITE);
-                text("Enter 保存    Esc 取消    清空后保存可移除签名",w/2,h/2+44,14,DIM);
+                text("左键 / Enter 保存    右键 / Esc 取消    清空可移除签名",w/2,h/2+44,14,DIM);
             }
             g.dispose();
             int[] pixels = ((DataBufferInt)surface.getRaster().getDataBuffer()).getData();
@@ -522,7 +522,7 @@ final class FinderDisplay {
             text(edit.option().apply(n),cx,y,17,i==0?BLACK:WHITE);
             if(n==edit.current())text("✓",cx+161,y,17,i==0?BLACK:AMBER);
         }
-        text("滚轮 / ↑↓ 选择    点击或 Enter 确认    右键取消",cx,cy+133,14,DIM);
+        text("滚轮 / ↑↓ 选择    左键 / 空格 / Enter 确认    右键取消",cx,cy+133,14,DIM);
     }
     private void quick(Viewfinder v,int hover) {
         int x=(w-700)/2,y=h-235;

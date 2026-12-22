@@ -29,7 +29,7 @@ final class AlbumTest {
             case 60 -> key(GLFW_KEY_TAB);
             case 70 -> {initial=GalleryClient.works.size();key(GLFW_KEY_U);}
             case 90 -> {net.minecraft.client.Screenshot.grab(mc.gameDirectory,"album111.png",mc.gameRenderer.mainRenderTarget(),1,c->{});key(GLFW_KEY_ESCAPE);GalleryClient.send(LIST,NONE);}
-            case 100 -> {count(0);key(GLFW_KEY_U);key(GLFW_KEY_ENTER);}
+            case 100 -> {count(0);key(GLFW_KEY_U);key(GLFW_KEY_SPACE);}
             case 136 -> GalleryClient.send(LIST,NONE);
             case 148 -> {count(1);key(GLFW_KEY_D);key(GLFW_KEY_UP);}
             case 175 -> {key(GLFW_KEY_U);key(GLFW_KEY_ENTER);}
@@ -43,14 +43,14 @@ final class AlbumTest {
             case 325 -> {snap(mc,"grid");key(GLFW_KEY_DELETE);key(GLFW_KEY_ENTER);}
             case 345 -> key(GLFW_KEY_Y);
             case 370 -> key(GLFW_KEY_V);
-            case 395 -> {snap(mc,"videos");key(GLFW_KEY_DELETE);key(GLFW_KEY_ENTER);}
-            case 409 -> {key(GLFW_KEY_Y);key(GLFW_KEY_ENTER);}
-            case 440 -> {key(GLFW_KEY_EQUAL);key(GLFW_KEY_EQUAL);key(GLFW_KEY_EQUAL);key(GLFW_KEY_EQUAL);}
+            case 395 -> {snap(mc,"videos");key(GLFW_KEY_DELETE);key(GLFW_KEY_SPACE);}
+            case 409 -> {key(GLFW_KEY_Y);key(GLFW_KEY_SPACE);}
+            case 440 -> {key(GLFW_KEY_C);key(GLFW_KEY_EQUAL);key(GLFW_KEY_EQUAL);key(GLFW_KEY_EQUAL);key(GLFW_KEY_EQUAL);key(GLFW_KEY_SPACE);}
             case 462 -> {snap(mc,"crop");key(GLFW_KEY_ENTER);}
             case 516 -> {key(GLFW_KEY_ESCAPE);key(GLFW_KEY_ESCAPE);if(!v.album.open)throw new AssertionError("return to photos");}
             case 540 -> {snap(mc,"restored");key(GLFW_KEY_ENTER);cmd(mc,"omt share off","omt wall on","omt print on","gamemode survival @s","clear @s minecraft:map","give @s minecraft:map 1");}
             case 560 -> {check(!GalleryClient.sharing() && GalleryClient.printing() && GalleryClient.hanging(),"switches");key(GLFW_KEY_M);}
-            case 568 -> {snap(mc,"print");key(GLFW_KEY_ENTER);}
+            case 568 -> {snap(mc,"print");key(GLFW_KEY_SPACE);}
             case 600 -> {
                 check(GalleryClient.status.contains("已放入背包"),"print");
                 var inventory=mc.player.getInventory();boolean found=false;

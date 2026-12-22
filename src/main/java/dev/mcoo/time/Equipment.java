@@ -106,7 +106,7 @@ final class Equipment {
         if(tab==FLASH && FlashShelf.key(v,key))return;
         switch(key) {
             case GLFW_KEY_ESCAPE, GLFW_KEY_B -> choose(v,20);
-            case GLFW_KEY_ENTER -> choose(v,tab==4?row:20);
+            case GLFW_KEY_ENTER,GLFW_KEY_SPACE -> choose(v,tab==4?row:20);
             case GLFW_KEY_LEFT,GLFW_KEY_RIGHT,GLFW_KEY_TAB -> {
                 int[] pages=tabs();
                 int idx=java.util.Arrays.binarySearch(pages,tab);

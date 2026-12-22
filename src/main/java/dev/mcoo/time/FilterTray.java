@@ -21,7 +21,7 @@ final class FilterTray {
     }
     void key(Viewfinder v,int key){
         switch(key){
-            case GLFW_KEY_ESCAPE,GLFW_KEY_F10,GLFW_KEY_ENTER,GLFW_KEY_TAB -> open=false;
+            case GLFW_KEY_ESCAPE,GLFW_KEY_F10,GLFW_KEY_ENTER,GLFW_KEY_SPACE,GLFW_KEY_TAB -> open=false;
             case GLFW_KEY_UP,GLFW_KEY_DOWN -> row=Math.floorMod(row+(key==GLFW_KEY_UP?-1:1),count(v));
             case GLFW_KEY_LEFT,GLFW_KEY_RIGHT -> step(v,key==GLFW_KEY_LEFT?-1:1);
             case GLFW_KEY_R -> {
@@ -84,7 +84,7 @@ final class FilterTray {
             };
             label(g,message.isEmpty()?hint:message,16,total-86,13,DIM);
             label(g,"悬停滚轮调值    ↑ ↓ 换项    ← → 调整",16,total-64,13,DIM);
-            label(g,"R   全部卸下",28,total-22,16,Color.WHITE);label(g,"Enter   完成",240,total-22,16,AMBER);
+            label(g,"R   全部卸下",28,total-22,16,Color.WHITE);label(g,"空格 / Enter 完成",212,total-22,16,AMBER);
         }finally{g.dispose();}
     }
 }

@@ -115,7 +115,9 @@ final class Flash {
             double distance=Math.sqrt(strength(v)*(.2126*red()+.7152*green()+.0722*blue()));
             label(g,String.format(Locale.ROOT,"参考距离 %.1f m    %s    ISO %d",distance,v.value(Viewfinder.Setting.APERTURE),v.iso()),20,321,15,gold);
             label(g,(sync(v)<1?"高速同步衰减":"前帘同步")+"   ·   单张拍摄    录像与多帧合成不闪",20,349,14,Color.LIGHT_GRAY);
-            label(g,"B  选灯    空格  开关    ← →  调节    Enter  完成",20,396,14,Color.WHITE);
+            label(g,"B 选灯    空格 开关    ← → 调节",20,396,14,Color.WHITE);
+            g.setColor(gold);g.fillRoundRect(254,373,110,34,7,7);
+            label(g,"Enter  完成",271,396,14,Color.BLACK);
         }finally{g.dispose();}
     }
 }

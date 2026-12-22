@@ -6,8 +6,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /** Immutable edit decision. Preview, local export and the sharing proxy use the same filters. */
-record MediaEdit(Path source,double start,double end,int exposure,int contrast,int saturation,int warmth,int crop,double zoom,double anchorX,double anchorY) {
-    static final String[] CROPS={"原画幅","16:9","4:3","1:1","9:16"};
+record MediaEdit(Path source,double start,double end,int exposure,int contrast,int saturation,int warmth,CropSelection.Box crop) {
     static final int W=512,H=288;
     boolean video(){return source.toString().matches("(?i).*\\.(mov|mp4)$");}
     private String format(){
@@ -16,12 +15,15 @@ record MediaEdit(Path source,double start,double end,int exposure,int contrast,i
             case "png"->"png_pipe";case "tif"->"tiff_pipe";case "jpg"->"jpeg_pipe";default->throw new IllegalArgumentException();
         };
     }
-    double duration()throws Exception{
-        if(!video())return 0;
-        var p=new ProcessBuilder("ffprobe","-v","error","-f","mov","-protocol_whitelist","file","-show_entries","format=duration","-of","csv=p=0",source.toString()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    record Info(int width,int height,double seconds){}
+    Info probe()throws Exception{
+        var p=new ProcessBuilder("ffprobe","-v","error","-f",format(),"-protocol_whitelist","file","-select_streams","v:0","-show_entries","stream=width,height:format=duration","-of","default=noprint_wrappers=1",source.toString()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         await(p,15);
-        double value=Double.parseDouble(new String(p.getInputStream().readNBytes(64)).strip());
-        if(!Double.isFinite(value)||value<=0)throw new IOException("没有可用的视频时长");return value;
+        var fields=new Properties();try(var input=p.getInputStream()){fields.load(input);}
+        double d=video()?Double.parseDouble(fields.getProperty("duration")):0;
+        int w=Integer.parseInt(fields.getProperty("width")),h=Integer.parseInt(fields.getProperty("height"));
+        if(w<=0 || h<=0 || !Double.isFinite(d) || video() && d<=0)throw new IOException("无法识别素材");
+        return new Info(w,h,d);
     }
     private static void await(Process p,int seconds)throws Exception{
         try{if(!p.waitFor(seconds,TimeUnit.SECONDS) || p.exitValue()!=0)throw new IOException("FFmpeg 处理失败");}
@@ -37,11 +39,7 @@ record MediaEdit(Path source,double start,double end,int exposure,int contrast,i
             var dir=source.getParent().resolve("LUTs");c.writeLut(dir);
             filters.add("lut3d=file="+c.lut());break;
         }
-        if(crop>0 || zoom>1){
-            String ratio=crop==0?"iw/ih":CROPS[crop].replace(':','/');
-            String w="min(iw,ih*("+ratio+"))/"+zoom,h="min(ih,iw/("+ratio+"))/"+zoom;
-            filters.add("crop='"+w+"':'"+h+"':'(iw-ow)*"+anchorX+"':'(ih-oh)*"+anchorY+"'");
-        }
+        if(crop!=null)filters.add("crop="+crop.width()+":"+crop.height()+":"+crop.x()+":"+crop.y()+":exact=1");
         if(exposure!=0)filters.add("exposure=exposure="+(exposure/3.));
         if(warmth!=0)filters.add("colorbalance=rm="+(warmth*.025)+":bm="+(-warmth*.025));
         if(contrast!=0 || saturation!=0)filters.add("eq=contrast="+(1+contrast*.05)+":saturation="+(1+saturation*.1));

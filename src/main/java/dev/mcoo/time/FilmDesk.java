@@ -96,7 +96,7 @@ final class FilmDesk {
             if(name.length()>=20)label(g,name.substring(5,20).replace('_',' '),r.x+95,r.y+84,12,DIM);
             label(g,"展开胶片   ›",r.x+95,r.y+112,14,AMBER);
         }
-        label(g,"滚轮 / ← → 选卷     点击 / Enter 展开     Esc 返回",30,h-25,15,DIM);
+        label(g,"滚轮 / ← → 选卷     左键 / 空格 / Enter 展开     Esc 返回",30,h-25,15,DIM);
     }
     static Rectangle button(int i,int w,int h){return new Rectangle(w/2-345+i*138,h-65,130,38);}
     int frameAt(int x,int w){return Math.round(position()+(x-w/2f)/PITCH);}

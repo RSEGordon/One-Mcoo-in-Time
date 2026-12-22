@@ -12,8 +12,13 @@ final class CameraInput {
     private final Viewfinder v;
     private final Minecraft minecraft=Minecraft.getInstance();
     private int pressedTrigger=-1;
+    private int heldConfirm=-1;
     CameraInput(Viewfinder view){v=view;}
-    void reset(){pressedTrigger=-1;}
+    void reset(){pressedTrigger=heldConfirm=-1;}
+    private void finishSignature(boolean save){
+        if(save){v.kit.signature=v.signing.strip();v.kit.save();}
+        v.signing=null;v.overlay.invalidate();
+    }
     boolean mouseScrolled(double x, double y, double dx, double dy) {
         if(v.signing!=null || v.folders.open || dy==0)return true;
         if(v.colorPanel.open){v.colorPanel.step(v,dy>0?-1:1);return true;}
@@ -48,7 +53,11 @@ final class CameraInput {
         return true;
     }
     boolean mouseClicked(MouseButtonEvent e, boolean twice) {
-        if(v.signing!=null || v.capture.exposing())return true;
+        if(v.signing!=null){
+            if(e.button()==GLFW_MOUSE_BUTTON_LEFT || e.button()==GLFW_MOUSE_BUTTON_RIGHT)finishSignature(e.button()==GLFW_MOUSE_BUTTON_LEFT);
+            return true;
+        }
+        if(v.capture.exposing())return true;
         if(v.folders.open || v.colorPanel.open){v.overlay.panelClick(v,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if(v.flash.open){v.overlay.flashClick(v,e.x(),e.y(),0,e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if(v.filters.open){v.overlay.filterClick(v,e.x(),e.y(),0,e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
@@ -59,7 +68,7 @@ final class CameraInput {
             else v.picker=null;
             v.overlay.invalidate();return true;
         }
-        if(v.album.open) {v.overlay.albumClick(v,e.x(),e.y(),e.button()==1);return true;}
+        if(v.album.open) {if(e.button()==0 || e.button()==1)v.overlay.albumClick(v,e.x(),e.y(),e.button()==1);return true;}
         if(v.capture.drive()!=null || v.countdown!=0) return true;
         if(v.settings.open) {v.overlay.clickMenu(v,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if (v.help) {v.overlay.hubClick(v,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
@@ -129,6 +138,7 @@ final class CameraInput {
         return true;
     }
     boolean keyReleased(KeyEvent event) {
+        if(event.key()==heldConfirm)heldConfirm=-1;
         if(event.key()==GLFW_KEY_Q && v.mount.rolling>0 || event.key()==GLFW_KEY_E && v.mount.rolling<0){v.mount.rolling=0;return true;}
         v.action.release(event.key());
         if(event.key()==pressedTrigger) {
@@ -148,7 +158,13 @@ final class CameraInput {
         return false;
     }
     boolean handleKey(KeyEvent event) {
-        if(handleModal(event))return true;
+        // A repeat after closing a panel must not reach the shutter or movement controls.
+        boolean confirm=event.key()==GLFW_KEY_SPACE || event.key()==GLFW_KEY_ENTER;
+        if(confirm && heldConfirm==event.key())return true;
+        if(handleModal(event)){
+            if(confirm)heldConfirm=event.key();
+            return true;
+        }
         if(handleCapture(event))return true;
         if (v.equipment.open) { v.equipment.key(v,event.key()); return true; }
         if (v.help) {boolean directory=v.hub;v.help=v.hub=false;if(!directory || event.key()==GLFW_KEY_ESCAPE || event.key()==GLFW_KEY_SLASH)return true;}
@@ -195,8 +211,7 @@ final class CameraInput {
             v.overlay.invalidate();return true;
         }
         if(v.signing!=null){
-            if(event.key()==GLFW_KEY_ESCAPE)v.signing=null;
-            else if(event.key()==GLFW_KEY_ENTER){v.kit.signature=v.signing.strip();v.signing=null;v.kit.save();}
+            if(event.key()==GLFW_KEY_ESCAPE || event.key()==GLFW_KEY_ENTER){finishSignature(event.key()==GLFW_KEY_ENTER);return true;}
             else if(event.key()==GLFW_KEY_BACKSPACE && !v.signing.isEmpty())v.signing=v.signing.substring(0,v.signing.offsetByCodePoints(v.signing.length(),-1));
             v.overlay.invalidate();return true;
         }

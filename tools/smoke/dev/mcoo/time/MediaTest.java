@@ -80,7 +80,7 @@ final class MediaTest {
                 check(frames.stream().anyMatch(f->WallPrint.lookup(f)!=null),"shared wall");log("mounted="+GalleryClient.status);shot(mc,"gallery110");
             }
             case 465 -> mc.setScreenAndShow(new MediaConsole(still));
-            case 485 -> {for(int i=0;i<4;i++)key(mc,GLFW_KEY_DOWN);key(mc,GLFW_KEY_RIGHT);key(mc,GLFW_KEY_RIGHT);key(mc,GLFW_KEY_RIGHT);key(mc,GLFW_KEY_ENTER);}
+            case 485 -> {key(mc,GLFW_KEY_C);key(mc,GLFW_KEY_DOWN);key(mc,GLFW_KEY_DOWN);key(mc,GLFW_KEY_SPACE);key(mc,GLFW_KEY_ENTER);}
             case 510 -> {key(mc,GLFW_KEY_S);key(mc,GLFW_KEY_S);}
             case 550 -> {key(mc,GLFW_KEY_TAB);log("photo "+GalleryClient.status);}
             case 560 -> {check(GalleryClient.works.stream().anyMatch(w->w.kind()==PHOTO),"photo sharing");key(mc,GLFW_KEY_ESCAPE);}
