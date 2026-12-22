@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.mcoo.time.flashback.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["McooFlashbackKeyframeAdapterMixin", "VisualsMixin", "ReplayCameraMixin"],
+  "injectors": {"defaultRequire": 1}
+}

@@ -4,11 +4,13 @@ import java.nio.file.*;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
 
 /** Immutable edit decision. Preview, local export and the sharing proxy use the same filters. */
 record MediaEdit(Path source,double start,double end,int exposure,int contrast,int saturation,int warmth,CropSelection.Box crop) {
     static final int W=512,H=288;
     boolean video(){return source.toString().matches("(?i).*\\.(mov|mp4)$");}
+    boolean simpleStill(){return source.toString().matches("(?i).*\\.(jpg|png)$");}
     private String format(){
         if(video())return "mov";
         return switch(source.toString().toLowerCase(Locale.ROOT).substring(source.toString().lastIndexOf('.')+1)){
@@ -17,6 +19,13 @@ record MediaEdit(Path source,double start,double end,int exposure,int contrast,i
     }
     record Info(int width,int height,double seconds){}
     Info probe()throws Exception{
+        if(simpleStill()){
+            try(var in=ImageIO.createImageInputStream(source.toFile())){
+                var decoder=ImageIO.getImageReaders(in).next();
+                try{decoder.setInput(in,true,true);return new Info(decoder.getWidth(0),decoder.getHeight(0),0);}
+                finally{decoder.dispose();}
+            }
+        }
         var p=new ProcessBuilder("ffprobe","-v","error","-f",format(),"-protocol_whitelist","file","-select_streams","v:0","-show_entries","stream=width,height:format=duration","-of","default=noprint_wrappers=1",source.toString()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         await(p,15);
         var fields=new Properties();try(var input=p.getInputStream()){fields.load(input);}

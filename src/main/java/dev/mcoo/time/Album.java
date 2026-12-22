@@ -61,17 +61,19 @@ final class Album {
     private volatile int stripTicket;
     boolean animating(){return open && strip && desk.animating();}
     private boolean grid,favorites,confirm;
+    private final SharedAlbum shared=new SharedAlbum();
     private final AlbumShare share=new AlbumShare();
     private String draft;
     boolean typing(){return draft!=null;}
     void type(int codepoint){if(typing() && !Character.isISOControl(codepoint) && draft.codePointCount(0,draft.length())<36)draft+=Character.toString(codepoint);}
     private volatile BufferedImage[] cells;
-    Object state() {return share.state(page);}
-    void close() {share.reset();open=strip=shelf=mounting=false;revision++;stripTicket++;previewTicket++;page=null;photos=all=legacy=List.of();cells=stripCells=null;framePreview=null;library=null;}
+    Object state() {return shared.active?shared.state():share.state(page);}
+    void close() {shared.close();share.reset();open=strip=shelf=mounting=false;revision++;stripTicket++;previewTicket++;page=null;photos=all=legacy=List.of();cells=stripCells=null;framePreview=null;library=null;}
     private Recipe custom;
     private int style;
     private Recipe recipe(){return style==Recipe.PRESETS.length?custom:Recipe.PRESETS[style];}
     void show(Path folder,Recipe current,CameraKit.Body camera) {
+        shared.close();share.reset();photos=all=legacy=List.of();cells=null;raws=Set.of();
         body=camera;category=0;mounting=false;loading=true;filmOnly=camera==CameraKit.Body.FILM;roll=-1;rolls=List.of();
         compact=CameraKit.INSTANCE.ui.flag("compact");
         shelf=filmOnly;strip=positive=false;loadedRoll=-1;stripCells=null;
@@ -95,6 +97,10 @@ final class Album {
         });
     }
     private void reset() {ev=style=0;kelvin=5600;zoom=1;center();develop=false;draft=null;}
+    boolean showingShared(){return open && shared.active;}
+    void sharedChanged(){if(showingShared())shared.changed();}
+    void openShared(){if(open && !saving){release();shared.open();}}
+    void sharedDownloaded(Path path){if(showingShared())shared.downloaded(path,reader);}
     static Path find(Path base,String... extensions) {
         for(String ext:extensions) {
             Path p=Path.of(base+"."+ext);
@@ -225,12 +231,14 @@ final class Album {
             if(favorites && key==GLFW_KEY_S)filter();
         }catch(java.io.IOException error){confirm=false;page=new Page(page.image,page.caption,"无法保存相册变更");}
     }
-    void click(double x,double y,int w,int h,boolean back){
+    void click(double x,double y,int w,int h,boolean back){click(x,y,w,h,back,false);}
+    void click(double x,double y,int w,int h,boolean back,boolean twice){
         release();
         if(back){key(GLFW_KEY_ESCAPE);return;}
         if(typing()){key(GLFW_KEY_ENTER);return;}
-        if(loading || saving)return;
         int px=(int)(x*w),py=(int)(y*h);
+        if(shared.active){shared.click(px,py,w,h,twice);return;}
+        if(loading || saving)return;
         if(share.confirming){
             if(AlbumShare.button(w,h,false).contains(px,py))key(GLFW_KEY_ESCAPE);
             if(AlbumShare.button(w,h,true).contains(px,py))key(GLFW_KEY_ENTER);
@@ -246,6 +254,7 @@ final class Album {
             return;
         }
         if(shelf){
+            if(sharedTab().contains(px,py)){openShared();return;}
             int hit=FilmDesk.boxHit(px,py,w,h,roll,rolls.size());
             if(hit>=0){roll=hit;openStrip(true);}return;
         }
@@ -259,7 +268,8 @@ final class Album {
         if(py<54){
             if(px>w-98){key(GLFW_KEY_ESCAPE);return;}
             if(videoButton(w).contains(px,py)){key(GLFW_KEY_V);return;}
-            if(grid)for(int i:categories())if(tab(i).contains(px,py)){chooseCategory(i);return;}
+            if(sharedTab().contains(px,py)){openShared();return;}
+            if(grid)for(int i:categories())if(tab(i,w).contains(px,py)){chooseCategory(i);return;}
             return;
         }
         var actions=actions();
@@ -304,6 +314,7 @@ final class Album {
     }
     void key(int k) {
         if(k==GLFW_KEY_SPACE && !typing())k=GLFW_KEY_ENTER;
+        if(shared.active){shared.key(k);return;}
         if(loading){if(k==GLFW_KEY_ESCAPE || k==GLFW_KEY_BACKSPACE)close();return;}
         if(mounting){
             switch(k){
@@ -327,6 +338,14 @@ final class Album {
         if(share.confirming){
             if(k==GLFW_KEY_ESCAPE || k==GLFW_KEY_BACKSPACE)share.reset();
             else if(k==GLFW_KEY_ENTER || k==(share.printing?GLFW_KEY_M:GLFW_KEY_U))share.publish(page.image,reader);
+            return;
+        }
+        if(k==GLFW_KEY_TAB && !saving && !strip){openShared();return;}
+        if(k==GLFW_KEY_F7 && !saving && !strip && !shelf && !develop){
+            var finder=Viewfinder.active();
+            Path print=photos.isEmpty()?null:find(photos.get(index),"png","jpg","tif");
+            if(print==null){share.message("请先选择直出照片，RAW 请先显影另存");return;}
+            if(finder!=null)net.minecraft.client.Minecraft.getInstance().setScreenAndShow(new MediaConsole(finder,print,false));
             return;
         }
         if(k==GLFW_KEY_V && !saving){
@@ -380,7 +399,7 @@ final class Album {
         }
         if(grid && !saving){
             if(k==GLFW_KEY_Z){compact=!compact;CameraKit.INSTANCE.ui.put("compact",compact);load();return;}
-            if(k==GLFW_KEY_TAB){var choices=categories();chooseCategory(choices[(Arrays.binarySearch(choices,category)+1)%choices.length]);return;}
+            if(k==GLFW_KEY_C){var choices=categories();chooseCategory(choices[(Arrays.binarySearch(choices,category)+1)%choices.length]);return;}
             if(!photos.isEmpty() && (k==GLFW_KEY_PAGE_UP || k==GLFW_KEY_PAGE_DOWN)){
                 select(Math.clamp(index+(k==GLFW_KEY_PAGE_UP?-pageSize():pageSize()),0,photos.size()-1));return;
             }
@@ -442,7 +461,9 @@ final class Album {
         }
     }
     private int[] categories(){return body==CameraKit.Body.DIGITAL?new int[]{0,1,2,3,4}:digital()?new int[]{0,1,2,3}:new int[]{0};}
-    private static Rectangle tab(int id){return new Rectangle(146+id*72,10,68,34);}
+    static Rectangle localTab(){return new Rectangle(130,10,80,34);}
+    static Rectangle sharedTab(){return new Rectangle(216,10,86,34);}
+    private static Rectangle tab(int id,int w){int step=Math.min(70,(w-310-248)/5);return new Rectangle(310+id*step,10,step-3,34);}
     private static Rectangle videoButton(int w){return new Rectangle(w-248,10,82,34);}
     private void chooseCategory(int i){category=i;index=0;favorites=false;filter();}
     private record Action(String name,int key){}
@@ -463,6 +484,7 @@ final class Album {
             items.add(new Action(!photos.isEmpty() && library.favorite(photos.get(index))?"S 取消收藏":"S 收藏",GLFW_KEY_S));
             if(!filmOnly)items.add(new Action("Del 删除",GLFW_KEY_DELETE));
         }
+        if(!develop && !photos.isEmpty())items.add(new Action("F7 编辑",GLFW_KEY_F7));
         if(grid && !photos.isEmpty() && !filmOnly)items.add(new Action("Del 删除",GLFW_KEY_DELETE));
         if(!photos.isEmpty() && GalleryClient.printing())items.add(new Action("M 印图",GLFW_KEY_M));
         if(!photos.isEmpty() && GalleryClient.sharing())items.add(new Action("U 分享",GLFW_KEY_U));
@@ -470,7 +492,7 @@ final class Album {
         return items;
     }
     private static Rectangle button(int i,int count,int w,int h){int step=Math.min(123,(w-24)/count);return new Rectangle((w-step*count)/2+i*step,h-49,step-5,36);}
-    private static void chip(Graphics2D g,Rectangle r,String text,boolean active){
+    static void chip(Graphics2D g,Rectangle r,String text,boolean active){
         g.setColor(active?GOLD:PANEL);g.fillRoundRect(r.x,r.y,r.width,r.height,9,9);
         g.setColor(active?Color.BLACK:Color.WHITE);g.setFont(new Font("SansSerif",Font.BOLD,14));
         int length=g.getFontMetrics().stringWidth(text);
@@ -510,9 +532,10 @@ final class Album {
     void paint(Graphics2D g,int w,int h) {
         Page p=page;var list=photos;
         g.setColor(new Color(MediaTheme.BACKGROUND));g.fillRect(0,0,w,h);
+        if(shared.active){shared.paint(g,w,h);return;}
         if(p==null)return;
         if(mounting){paintMount(g,w,h);return;}
-        if(shelf){FilmDesk.shelf(g,rolls,roll,w,h);return;}
+        if(shelf){FilmDesk.shelf(g,rolls,roll,w,h);chip(g,localTab(),"本地胶卷",true);chip(g,sharedTab(),"本服共享",false);return;}
         if(strip && !list.isEmpty()){desk.paint(g,w,h,list,stripCells,p.image,positive,saving?"正在导出…":p.status);return;}
         if(grid && cells!=null) {
             var batch=cells;int cw=w/columns(),ch=(h-152)/rows();
@@ -539,20 +562,21 @@ final class Album {
             g.setClip(0,54,w,h-152);g.drawImage(p.image,(w-iw)/2+(int)panX,54+(h-152-ih)/2+(int)panY,iw,ih,null);g.setClip(null);
         }
         g.setFont(new Font("SansSerif",Font.BOLD,16));g.setColor(Color.WHITE);
-        g.drawString(body.label+"  /  回放",16,33);
+        g.drawString(body.label,16,33);
+        chip(g,localTab(),"本地素材",true);chip(g,sharedTab(),"本服共享",false);
         if(grid){
             String[] labels={"全部","RAW","序列","编辑版","旧片"};
-            for(int i:categories())chip(g,tab(i),labels[i],i==category);
+            for(int i:categories())chip(g,tab(i,w),labels[i],i==category);
         }else if(!list.isEmpty()){
-            var clip=g.getClip();g.clipRect(148,0,w-400,54);
-            g.drawString("×"+zoom+"  "+list.get(index).getFileName()+"    "+library.badge(list.get(index)),151,33);g.setClip(clip);
+            var clip=g.getClip();g.clipRect(310,0,w-566,54);
+            g.drawString("×"+zoom+"  "+list.get(index).getFileName()+"    "+library.badge(list.get(index)),312,33);g.setClip(clip);
         }
         chip(g,videoButton(w),"V 视频",false);
         g.setColor(FAINT);g.drawString((list.isEmpty()?0:index+1)+" / "+list.size(),w-160,32);
         chip(g,new Rectangle(w-98,10,85,34),"Esc 返回",false);
         var actions=actions();for(int i=0;i<actions.size();i++)chip(g,button(i,actions.size(),w,h),actions.get(i).name,actions.get(i).key==GLFW_KEY_U);
         g.setColor(FAINT);g.setFont(new Font("SansSerif",Font.PLAIN,14));
-        g.drawString(grid?"方向键选片   ·   空格查看   ·   X 放大   ·   V 视频   ·   0–5 评级   ·   Tab 分类"+(GalleryClient.sharing()?"   ·   U 分享":""):p.caption,20,h-78);
+        g.drawString(grid?"方向键选片   ·   空格查看   ·   X 放大   ·   C 分类   ·   0–5 评级   ·   Tab 本服共享"+(GalleryClient.sharing()?"   ·   U 分享":""):p.caption,20,h-78);
         if(!grid && !list.isEmpty())g.drawString(zoom>1?"左键拖动 / 方向键平移    Home 居中    X / Z 缩放":develop?String.format(Locale.ROOT,"↑↓ 曝光 %+.1f EV    [ ] 白平衡 %d K    %s",ev/3.,kelvin,recipe().name()):"← → 翻片    X / Z 放大    0–5 评级    F4 备注    "+library.note(list.get(index)),20,h-57);
         String message=saving?"正在处理…":share.status().isEmpty()?p.status:share.status();
         if(!message.isEmpty())chip(g,new Rectangle(w/2-260,h/2-20,520,40),message,true);

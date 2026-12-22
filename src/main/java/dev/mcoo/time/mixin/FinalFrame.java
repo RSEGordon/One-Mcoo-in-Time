@@ -24,9 +24,10 @@ abstract class FinalFrame {
     private void time$finish(CallbackInfo ci) {
         var view = Viewfinder.active();
         try {
-            if(view==null)return;
+            if(view==null && dev.mcoo.time.McooReplayState.current()==null)return;
             var input=new FrameInput(renderTargets.getDepthTextureNoTranslucents() instanceof GlTexture tex?tex.glId():0,
                     net.irisshaders.iris.uniforms.CapturedRenderingState.INSTANCE.getGbufferProjection(),false);
+            if(view==null){dev.mcoo.time.McooReplayState.render(input);return;}
             view.focusFrame();
             Capture.expose(view,input);
             view.preview(input);

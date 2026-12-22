@@ -43,6 +43,11 @@ public final class GalleryClient implements ClientModInitializer {
             if((download!=null || requested!=null) && System.nanoTime()-lastChunk>10_000_000_000L){download=null;requested=null;status="下载超时，请重试";}
         });
     }
+    static boolean request(UUID id){
+        if(!sharing() || !online()){status="本服未启用共享";return false;}
+        if(download!=null || requested!=null){status="正在传输，请稍后重试";return false;}
+        send(GET,id);return true;
+    }
     static void send(int op,UUID id){
         if(!online()){status="本服未启用共享";return;}
         if(op==GET){if(download!=null || requested!=null)return;requested=id;lastChunk=System.nanoTime();status="正在请求作品…";}
@@ -66,26 +71,33 @@ public final class GalleryClient implements ClientModInitializer {
     private static void receive(MediaPacket p){
         switch(p.op()){
             case FLAGS -> {
+                boolean wasSharing=sharing();
                 flags=p.total()&7;
                 if(!hanging()){queried.clear();WallPrint.clear();}
                 if(!sharing()){works.clear();requested=null;}
                 if(upload!=null && !(upload.op==WALL?hanging():upload.op==PRINT?printing():sharing())){upload=null;status="服务器已关闭此功能";}
                 if(download!=null && !(download.op==WALL?hanging():sharing()))download=null;
                 var view=Viewfinder.active();if(view!=null)view.overlay.invalidate();
+                if(view!=null && view.album.showingShared() && sharing()!=wasSharing){
+                    view.album.sharedChanged();if(sharing())send(LIST,NONE);
+                }
             }
             case INVALIDATE -> {queried.remove(p.id());WallPrint.removeShared(p.id());}
             case NOTICE -> {
                 receiptDeadline=0;
                 status=new String(p.bytes(),StandardCharsets.UTF_8);RideRecorder.hint(status);
                 if(upload!=null && (status.startsWith("上传忙") || status.startsWith("请靠近") || status.startsWith("服务器已关闭")))upload=null;
-                if(sharing() && Minecraft.getInstance().gui.screen() instanceof MediaConsole)send(LIST,NONE);
+                var view=Viewfinder.active();
+                if(sharing() && view!=null && view.album.showingShared())send(LIST,NONE);
             }
             case LIST -> {
+                if(!sharing())return;
                 works.clear();
                 for(String line:new String(p.bytes(),StandardCharsets.UTF_8).split("\n")){
                     var a=line.split("\\|");if(a.length!=4)continue;
                     try{works.addFirst(new Work(UUID.fromString(a[0]),Integer.parseInt(a[1]),a[2],Boolean.parseBoolean(a[3])));}catch(IllegalArgumentException ignored){}
                 }
+                var view=Viewfinder.active();if(view!=null && view.album.open){view.album.sharedChanged();view.overlay.invalidate();}
             }
             case PHOTO,VIDEO,WALL -> {
                 if(p.op()==WALL?!queried.containsKey(p.id()):!p.id().equals(requested))return;
@@ -95,7 +107,7 @@ public final class GalleryClient implements ClientModInitializer {
                 var file=download;download=null;
                 if(file.op==WALL){WallPrint.receive(file.id,file.data);return;}
                 requested=null;
-                if(!GalleryServer.signature(file.data,file.op))return;
+                if(!GalleryServer.signature(file.data,file.op)){status="共享文件格式异常，请重试";return;}
                 var dir=MediaFolders.root().resolve("Inbox");
                 var dest=dir.resolve(file.id+(file.op==PHOTO?".jpg":".mp4"));
                 var connection=Minecraft.getInstance().getConnection();
@@ -106,7 +118,9 @@ public final class GalleryClient implements ClientModInitializer {
                         Minecraft.getInstance().execute(()->{
                             var mc=Minecraft.getInstance();if(mc.getConnection()!=connection)return;
                             status="已保存至 Inbox";
-                            if(mc.gui.screen() instanceof MediaConsole desk)desk.select(dest);
+                            if(mc.gui.screen() instanceof Viewfinder view && view.album.showingShared()){
+                                view.album.sharedDownloaded(dest);view.overlay.invalidate();
+                            }
                         });
                     }catch(java.io.IOException e){Minecraft.getInstance().execute(()->status="无法保存收到的文件");}
                 });

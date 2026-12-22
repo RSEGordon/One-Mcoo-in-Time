@@ -83,7 +83,7 @@ final class FilmDesk {
     }
     static void shelf(Graphics2D g,List<Path> rolls,int roll,int w,int h){
         int size=pageSize(w,h),first=roll/size*size;
-        label(g,"胶卷暗盒    /    ARCHIVE",30,45,21,AMBER);
+        label(g,"胶卷暗盒",16,33,18,AMBER);
         label(g,rolls.isEmpty()?"还没有已归档的胶卷":(roll+1)+"  /  "+rolls.size()+"   卷",w-205,44,15,DIM);
         for(int i=first;i<Math.min(rolls.size(),first+size);i++){
             Path folder=rolls.get(i);Stock stock=FilmRoll.stock(folder);var r=card(i-first,w,h);

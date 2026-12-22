@@ -1,0 +1,37 @@
+package dev.mcoo.time.flashback.mixin;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonSerializationContext;
+import com.moulberry.flashback.keyframe.Keyframe;
+import com.moulberry.flashback.keyframe.interpolation.InterpolationType;
+import dev.mcoo.time.McooCameraState;
+import dev.mcoo.time.flashback.McooFlashbackKeyframe;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.lang.reflect.Type;
+
+/** Keeps the optional track inside Flashback project JSON without touching base camera code. */
+@Mixin(value=Keyframe.TypeAdapter.class,remap=false)
+public final class McooFlashbackKeyframeAdapterMixin {
+    @Inject(method="serialize(Lcom/moulberry/flashback/keyframe/Keyframe;Ljava/lang/reflect/Type;Lcom/google/gson/JsonSerializationContext;)Lcom/google/gson/JsonElement;",at=@At("HEAD"),cancellable=true,remap=false)
+    private void oneMcoo$serialize(Keyframe keyframe,Type type,JsonSerializationContext context,CallbackInfoReturnable<JsonElement> cir){
+        if(!(keyframe instanceof McooFlashbackKeyframe mcoo))return;
+        var json=new JsonObject();json.addProperty("type",McooFlashbackKeyframe.ID);
+        json.add("value",context.serialize(mcoo.value(),McooCameraState.class));
+        json.add("interpolation_type",context.serialize(keyframe.interpolationType()));cir.setReturnValue(json);
+    }
+    @Inject(method="deserialize(Lcom/google/gson/JsonElement;Ljava/lang/reflect/Type;Lcom/google/gson/JsonDeserializationContext;)Lcom/moulberry/flashback/keyframe/Keyframe;",at=@At("HEAD"),cancellable=true,remap=false)
+    private void oneMcoo$deserialize(JsonElement element,Type type,com.google.gson.JsonDeserializationContext context,CallbackInfoReturnable<Keyframe> cir){
+        if(!element.isJsonObject())return;
+        var json=element.getAsJsonObject();if(!json.has("type")||!McooFlashbackKeyframe.ID.equals(json.get("type").getAsString()))return;
+        McooCameraState value=context.deserialize(json.get("value"),McooCameraState.class);
+        if(value==null)throw new JsonParseException("Missing One Mcoo lens state");
+        InterpolationType interpolation=context.deserialize(json.get("interpolation_type"),InterpolationType.class);
+        cir.setReturnValue(new McooFlashbackKeyframe(value,interpolation==null?InterpolationType.getDefault():interpolation));
+    }
+}

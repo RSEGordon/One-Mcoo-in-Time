@@ -593,6 +593,7 @@ public final class Viewfinder extends Screen {
         touching=middle=false;
         album.show(Capture.albumRoot(),session.recipe,kit.body);
     }
+    void sharedPlayback(){playback();album.openShared();}
     void cycleDial(int d) {
         if(capture.recordingLabel()!=null) return;
         if(kit.stock()!=null) {notify("当前机身仅支持静止影像");return;}

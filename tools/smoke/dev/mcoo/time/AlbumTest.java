@@ -26,7 +26,7 @@ final class AlbumTest {
         switch(++t){
             case 10 -> cmd(mc,"omt","omt share on","omt print off","omt wall off");
             case 40 -> {mc.setScreenAndShow(v=new Viewfinder());v.changeBody(CameraKit.Body.DIGITAL);GalleryClient.send(LIST,NONE);key(GLFW_KEY_BACKSPACE);}
-            case 60 -> key(GLFW_KEY_TAB);
+            case 60 -> key(GLFW_KEY_C);
             case 70 -> {initial=GalleryClient.works.size();key(GLFW_KEY_U);}
             case 90 -> {net.minecraft.client.Screenshot.grab(mc.gameDirectory,"album111.png",mc.gameRenderer.mainRenderTarget(),1,c->{});key(GLFW_KEY_ESCAPE);GalleryClient.send(LIST,NONE);}
             case 100 -> {count(0);key(GLFW_KEY_U);key(GLFW_KEY_SPACE);}
@@ -58,9 +58,22 @@ final class AlbumTest {
                     var stack=inventory.getItem(i);check(!stack.is(net.minecraft.world.item.Items.MAP),"cost");
                     if(stack.is(net.minecraft.world.item.Items.FILLED_MAP))found=true;
                 }
-                check(found,"map in bag");cmd(mc,"omt print off","omt wall off","omt share on","gamemode creative @s");
+                 check(found,"map in bag");cmd(mc,"omt print off","omt wall on","omt share on","gamemode creative @s");
+             }
+            case 620 -> {check(!GalleryClient.printing() && GalleryClient.hanging() && GalleryClient.sharing(),"switches");GalleryClient.send(LIST,NONE);}
+            case 640 -> {v.album.click(.25,.05,1000,600,false);check(v.album.showingShared(),"shared tab");}
+            case 660 -> {
+                count(3);snap(mc,"shared");
+                v.album.click(.5,.15,1000,600,false,true);
             }
-            case 620 -> {check(!GalleryClient.printing() && !GalleryClient.hanging() && GalleryClient.sharing(),"disable");System.out.println("STABLE done");mc.stop();}
+            case 700 -> {check(GalleryClient.status.contains("已保存至 Inbox"),"shared album download");snap(mc,"download");key(GLFW_KEY_ESCAPE);}
+            case 708 -> {check(v.album.showingShared(),"photo returns to list");key(GLFW_KEY_DELETE);key(GLFW_KEY_DELETE);}
+            case 723 -> {count(2);v.album.click(.16,.05,1000,600,false);check(!v.album.showingShared(),"local tab");}
+            case 730 -> {snap(mc,"local");key(GLFW_KEY_TAB);cmd(mc,"omt share off");}
+            case 746 -> {key(GLFW_KEY_ESCAPE);check(!v.album.showingShared(),"exit disabled gallery");cmd(mc,"omt share on");}
+            case 754 -> {key(GLFW_KEY_F7);check(mc.gui.screen() instanceof MediaConsole,"edit selected local photo");}
+            case 760 -> {mc.setScreenAndShow(new MediaConsole(null));key(GLFW_KEY_TAB);}
+            case 780 -> {check(mc.gui.screen() instanceof Viewfinder viewer && viewer.album.showingShared(),"F7 gallery");System.out.println("STABLE done");mc.stop();}
         }
     }
 }

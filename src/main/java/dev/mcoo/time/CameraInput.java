@@ -68,7 +68,7 @@ final class CameraInput {
             else v.picker=null;
             v.overlay.invalidate();return true;
         }
-        if(v.album.open) {if(e.button()==0 || e.button()==1)v.overlay.albumClick(v,e.x(),e.y(),e.button()==1);return true;}
+        if(v.album.open) {if(e.button()==0 || e.button()==1)v.overlay.albumClick(v,e.x(),e.y(),e.button()==1,twice);return true;}
         if(v.capture.drive()!=null || v.countdown!=0) return true;
         if(v.settings.open) {v.overlay.clickMenu(v,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
         if (v.help) {v.overlay.hubClick(v,e.x(),e.y(),e.button()==GLFW_MOUSE_BUTTON_RIGHT);return true;}
@@ -159,7 +159,8 @@ final class CameraInput {
     }
     boolean handleKey(KeyEvent event) {
         // A repeat after closing a panel must not reach the shutter or movement controls.
-        boolean confirm=event.key()==GLFW_KEY_SPACE || event.key()==GLFW_KEY_ENTER;
+        boolean confirm=event.key()==GLFW_KEY_SPACE || event.key()==GLFW_KEY_ENTER ||
+                v.album.open && (event.key()==GLFW_KEY_DELETE || event.key()==GLFW_KEY_TAB);
         if(confirm && heldConfirm==event.key())return true;
         if(handleModal(event)){
             if(confirm)heldConfirm=event.key();

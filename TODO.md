@@ -40,16 +40,14 @@
 - [x] 14：回放照片在本地空展示框中挂放、取下；录像复用显示和浮点缓冲区。[实拍与验收](docs/beta14.md)
 - [x] 0.1.3：移除地图导出与服务端组件，仅保留客户端 F6 本地挂画及装裱。
 
-## Flashback 联动（暂缓）
+## Flashback 联动（初始设想，进度见下方）
 
-- [ ] 确认 MC 26.2 可用版本、回放相机和导出扩展点，作为可选依赖接入。
+- [x] MC 26.2 + Flashback 0.43.6 的独立客户端附属已接入回放相机和透视导出，见[开发版说明](docs/flashback.md)。
 - [ ] 在 Flashback 回放中暂停选帧，选择「One Mcoo in Time 摄影机」或沿用 Flashback 当前镜头。由一端控制位姿，避免重复应用横滚、焦距和位移。
 - [ ] 在回放中选择镜头、对焦、曝光、画幅、风格配方，选 PNG、Linear DNG、EXR 或同帧组合导出静帧。验证 Iris、Clair HDR 及 Fly/Jagger 载具姿态同步。
 - [ ] 后续评估 Flashback 时间轴关键帧与离线导出（EXR 序列、M-Log）。由 Flashback 管理时间轴和回放速度，摄影端提供镜头与色彩处理。
 
 ---
-
-# One Mcoo in Time 开发路线
 
 ## Flashback 附属与 Vector3 联动
 
@@ -57,26 +55,27 @@
 
 ### 阶段 0：接口可行性探针
 
-- [ ] 确认 Flashback 26.2 的当前回放 tick、导出 tick、相机变换和目标输出画幅接口。
-- [ ] 确认能否在 Flashback 色调映射前取得场景颜色、深度和可用的渲染目标。
-- [ ] 创建最小自定义关键帧，验证保存、重载、时间轴插值和导出时应用。
-- [ ] 在没有 Vector3 的客户端中验证 One Mcoo 自己的 Flashback 轨道。
+- [x] 确认 Flashback 0.43.6 的当前回放 tick、导出 tick、相机变换和目标输出画幅接口。
+- [x] 在 Iris 兼容光影下，用独立测试代码读取预览及导出时的色调映射前浮点目标，验证深度可用。HDR 输出仍待开发。
+- [x] 创建最小自定义关键帧，验证保存、重载、撤销重做、时间轴插值和 PNG 序列导出时应用。
+- [x] 在没有 Vector3 的客户端中验证 One Mcoo 自己的 Flashback 轨道。
 - [ ] 在装有 Vector3 的客户端中验证 Vector3 `CustomKeyframeType` 和 `ChannelSpec` 桥接。
 
 ### 阶段 1：镜头状态轨道
 
-- [ ] 新建独立的 `McooCameraState`，脱离 `Viewfinder` 和普通拍摄 UI。
-- [ ] 侧边栏显示镜头标题、焦段、焦距、光圈、对焦距离、快门和 EV。
-- [ ] 镜头型号使用保持式关键帧，焦距、光圈、对焦距离和 EV 支持插值。
-- [ ] Flashback 相机轨道负责位置和旋转，One Mcoo 轨道负责镜头 FOV 和光学表现。
-- [ ] 处理 Flashback 原生 FOV 与 One Mcoo 焦距之间的优先级。
+- [x] 新建独立的 `McooCameraState`，脱离 `Viewfinder` 和普通拍摄 UI。
+- [x] 侧边栏显示镜头标题、焦段、焦距、光圈、对焦距离、快门和 EV。
+- [x] 镜头型号使用保持式关键帧，焦距、光圈、对焦距离和 EV 支持插值。
+- [x] Flashback 相机轨道负责位置和旋转，One Mcoo 轨道负责镜头 FOV 和光学表现。
+- [x] 镜头轨道启用且有生效的关键帧时由 One Mcoo 控制 FOV，禁用后恢复 Flashback 原生视角。
 
 ### 阶段 2：成像接入
 
-- [ ] 将 One Mcoo 光学渲染器接到 Flashback 虚拟相机。
-- [ ] 接入焦距、画幅、光圈和对焦距离。
+- [x] 通过独立的 `ReplayOptics` 复用景深分层及成像着色器。
+- [x] 接入焦距、Flashback 透视输出比例、光圈和对焦距离。
 - [ ] 接入镜头畸变、呼吸、柔光、星芒、衍射和镜头特性。
-- [ ] 接入 EV 后期补偿，并确认 Flashback 是否提供色调映射前的线性输入。
+- [x] 接入显示画面的 EV 后期补偿。
+- [ ] 让线性曝光和 EXR / Log 输出在 Flashback 导出时保留高光，验证色域、白平衡和音画同步。
 - [ ] 再决定快门是只驱动运动模糊，还是参与更完整的时间采样。
 
 ### 阶段 3：Vector3 协作
@@ -84,7 +83,7 @@
 - [ ] 使用 Vector3 的属性通道显示单独的焦距、光圈、对焦距离和 EV 关键帧。
 - [ ] 只复用 Vector3 的时间轴和属性编辑框架，不把 One Mcoo 参数塞进 Screen VFX 数据结构。
 - [ ] 向 Ryan100c 提交稳定的第三方注册 API 建议，见 `docs/vector3-api-request.md`。
-- [ ] 保留 Vector3 未安装时的 One Mcoo 原生 Flashback 编辑器。
+- [x] 保留 Vector3 未安装时的 One Mcoo 原生 Flashback 编辑器。
 
 ## 真正 CFA RAW
 
@@ -93,3 +92,11 @@
 - [ ] 增加 BlackLevel、WhiteLevel、CFA pattern、ColorMatrix 和 AsShotNeutral 标签。
 - [ ] 实现 RAW 去马赛克和兼容旧 Linear DNG 的显影路径。
 - [ ] 静态 CFA RAW 稳定后，再单独评估 RAW 视频。
+
+## 共享传输与配额
+
+- [ ] 服务器共享照片 / 视频和印制地图画各自设置可配置的每人限额，通过 `/omt` 查询上限与剩余额度。允许删除自己的发布以释放空间。
+- [ ] 为服务器共享与地图打印评估独立的传输通道，比较 Fabric 自定义 Payload、可靠 TCP 流和受控 UDP 数据通道的实现成本。普通共享先保持现有可靠协议，不因实验通道影响兼容客户端。
+- [ ] 设计高清原图的点对点分享模式：双方明确同意后传输，不占服务器发布配额，不设发布件数和 16 MiB 代理文件上限，支持单次授权、身份校验、加密、断线续传、接收目录和可用空间确认。
+- [ ] 评估类似 Simple Voice Chat 的独立隧道方案，处理 NAT 穿透、无法直连时的中继、连接超时、带宽限制和玩家隐私。
+- [ ] 明确“原图”范围：允许 PNG、Linear DNG、EXR、CFA RAW 和 Log 文件分别选择，默认仍分享压缩 JPEG / MP4，避免无意上传大型原片。

@@ -23,7 +23,11 @@ abstract class StillTarget {
     @Inject(method="renderLevel",at=@At(value="INVOKE",target="Lcom/mojang/blaze3d/systems/CommandEncoder;clearDepthTexture(Lcom/mojang/blaze3d/textures/GpuTexture;D)V"))
     private void time$baseFrame(CallbackInfo ci){
         var v=Viewfinder.active();
-        if(v==null || Capture.shaders())return;
+        if(Capture.shaders())return;
+        if(v==null){
+            if(dev.mcoo.time.McooReplayState.current()!=null)dev.mcoo.time.McooReplayState.render(FrameInput.vanillaFrame());
+            return;
+        }
         var input=FrameInput.vanillaFrame();
         v.beginOptics();v.focusFrame();v.preview(input);Capture.finish();v.assist(input);
     }

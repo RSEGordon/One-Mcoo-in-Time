@@ -11,6 +11,8 @@ import net.minecraft.resources.Identifier;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.awt.image.BufferedImage;
+import javax.imageio.ImageIO;
 import static dev.mcoo.time.share.MediaPacket.*;
 import static org.lwjgl.glfw.GLFW.*;
 
@@ -35,11 +37,10 @@ final class MediaConsole extends Screen {
     private Path deleted;
     private final List<Path> videos=new ArrayList<>();
     private Path file;
-    private int row,remote,confirm;
+    private int row,confirm;
     private final Set<Integer> heldKeys=new HashSet<>();
-    private UUID deleteId;
     private double start,end,time,duration;
-    private boolean shared,playing,busy,closed,loaded,help;
+    private boolean playing,busy,closed,loaded,help,fromShared;
     private volatile int revision;
     private volatile Process preview;
     private DynamicTexture texture;
@@ -47,9 +48,10 @@ final class MediaConsole extends Screen {
     private final Minecraft mc=Minecraft.getInstance();
     MediaConsole(Path initial){super(Component.literal("影像监控台"));this.initial=initial;}
     MediaConsole(Viewfinder previous,boolean showVideos){this((Path)null);returnTo=previous;videoList=videoOnly=showVideos;}
+    MediaConsole(Viewfinder previous,Path media,boolean shared){this(media);returnTo=previous;fromShared=shared;}
     @Override public void onClose(){
         if(returnTo==null){super.onClose();return;}
-        mc.setScreenAndShow(returnTo);returnTo.playback();
+        mc.setScreenAndShow(returnTo);if(fromShared)returnTo.sharedPlayback();else returnTo.playback();
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override protected void init(){
@@ -77,14 +79,14 @@ final class MediaConsole extends Screen {
         mc.execute(()->{
             if(closed)return;
             files.addAll(sorted);sorted.stream().filter(MediaConsole::video).forEach(videos::add);
-            if(!shared && !videoList && file==null)select(initial!=null?initial:files.isEmpty()?null:files.getFirst());
+            if(!videoList && file==null)select(initial!=null?initial:files.isEmpty()?null:files.getFirst());
             else note="";
         });
     }
     private static boolean video(Path p){return p.toString().matches("(?i).*\\.(mov|mp4)$");}
     private MediaEdit edit(){return new MediaEdit(file,start,end,values[0],values[1],values[2],values[3],draft==null?crop:null);}
     void select(Path next){
-        cancel();file=next;shared=videoList=false;confirm=0;time=start=end=duration=0;Arrays.fill(values,0);
+        cancel();file=next;videoList=false;confirm=0;time=start=end=duration=0;Arrays.fill(values,0);
         info=null;crop=null;draft=null;
         if(next!=null && !video(next))videoOnly=false;
         if(texture!=null){mc.getTextureManager().release(PREVIEW);texture=null;}
@@ -100,11 +102,12 @@ final class MediaConsole extends Screen {
     private void cancel(){revision++;playing=false;var p=preview;if(p!=null)p.destroyForcibly();}
     @Override public void removed(){closed=true;cancel();if(texture!=null)mc.getTextureManager().release(PREVIEW);}
     private void refresh(boolean play){
-        if(file==null || shared || info==null)return;
+        if(file==null || info==null)return;
         cancel();confirm=0;
         playing=play && duration>0;if(playing && (time>=end-.02 || time<start))time=start;
         var item=edit();double pos=time;int ticket=revision;boolean loop=playing;
         note="";
+        if(item.simpleStill() && item.crop()==null && Arrays.stream(values).allMatch(n->n==0)){previewStill(item.source(),ticket);return;}
         Thread.startVirtualThread(()->{
             Process proc=null;
             try{
@@ -131,8 +134,34 @@ final class MediaConsole extends Screen {
             finally{if(proc!=null)proc.destroyForcibly();mc.execute(()->{if(ticket==revision)playing=false;});}
         });
     }
+    private void previewStill(Path source,int ticket){
+        Thread.startVirtualThread(()->{
+            try{
+                var sourceImage=ImageIO.read(source.toFile());
+                if(sourceImage==null)throw new java.io.IOException("无法读取图片");
+                var rendered=new BufferedImage(MediaEdit.W,MediaEdit.H,BufferedImage.TYPE_INT_ARGB);
+                var graphics=rendered.createGraphics();
+                try{
+                    graphics.setColor(java.awt.Color.BLACK);graphics.fillRect(0,0,MediaEdit.W,MediaEdit.H);
+                    double scale=Math.min((double)MediaEdit.W/sourceImage.getWidth(),(double)MediaEdit.H/sourceImage.getHeight());
+                    int w=Math.max(1,(int)Math.round(sourceImage.getWidth()*scale)),h=Math.max(1,(int)Math.round(sourceImage.getHeight()*scale));
+                    graphics.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    graphics.drawImage(sourceImage,(MediaEdit.W-w)/2,(MediaEdit.H-h)/2,w,h,null);
+                }finally{graphics.dispose();}
+                byte[] pixels=new byte[MediaEdit.W*MediaEdit.H*4];int at=0;
+                for(int y=0;y<MediaEdit.H;y++)for(int x=0;x<MediaEdit.W;x++){
+                    int argb=rendered.getRGB(x,y);pixels[at++]=(byte)(argb>>16);pixels[at++]=(byte)(argb>>8);pixels[at++]=(byte)argb;pixels[at++]=(byte)(argb>>24);
+                }
+                mc.execute(()->{
+                    if(ticket!=revision)return;
+                    if(texture==null){texture=new DynamicTexture("Media preview",MediaEdit.W,MediaEdit.H,true);mc.getTextureManager().register(PREVIEW,texture);}
+                    texture.getPixels().getPixelBytes().duplicate().clear().put(pixels);texture.upload();
+                });
+            }catch(Exception ex){mc.execute(()->{if(ticket==revision)note="图片预览失败 · 检查文件";});}
+        });
+    }
     private void export(boolean publish){
-        if(busy || file==null || info==null || shared || edit().video() && end<=start)return;
+        if(busy || file==null || info==null || edit().video() && end<=start)return;
         if(publish && !GalleryClient.sharing()){note="本服未启用共享 · /omt 查看";return;}
         if(publish && confirm!=1){confirm=1;note="再次按 S 确认：向本服所有玩家发布当前剪辑（含音轨）";return;}
         confirm=0;cancel();busy=true;note=publish?"生成共享副本…":"导出中 · 原件保留";
@@ -156,8 +185,7 @@ final class MediaConsole extends Screen {
     }
     private void next(int delta){
         confirm=0;
-        if(shared){int n=GalleryClient.works.size();if(n>0)remote=Math.floorMod(remote+delta,n);}
-        else if(videoList){if(!videos.isEmpty())videoIndex=Math.floorMod(videoIndex+delta,videos.size());}
+        if(videoList){if(!videos.isEmpty())videoIndex=Math.floorMod(videoIndex+delta,videos.size());}
         else if(!collection().isEmpty())select(collection().get(Math.floorMod(collection().indexOf(file)+delta,collection().size())));
     }
     private List<Path> collection(){return videoOnly?videos:files;}
@@ -184,7 +212,7 @@ final class MediaConsole extends Screen {
         }catch(java.io.IOException e){note="恢复失败 · 请检查是否已有同名文件";}
     }
     private void openCrop(){
-        if(shared || busy || file==null || info==null || texture==null)return;
+        if(busy || file==null || info==null || texture==null)return;
         draft=new CropSelection(info.width(),info.height(),crop);
         if(crop!=null){mc.getTextureManager().release(PREVIEW);texture=null;refresh(false);}
         else cancel();
@@ -194,6 +222,11 @@ final class MediaConsole extends Screen {
         if(accept)crop=draft.box();
         draft=null;refresh(false);
         note=accept?"已应用裁切 · C 继续调整，点击「另存」保存副本":"已取消本次裁切";
+    }
+    private void sharedPlayback(){
+        if(busy)return;
+        Viewfinder view=returnTo!=null?returnTo:new Viewfinder();
+        mc.setScreenAndShow(view);view.sharedPlayback();
     }
     @Override public void tick(){
         long now=System.nanoTime();
@@ -216,11 +249,10 @@ final class MediaConsole extends Screen {
             rig.put(key,Math.floorMod(rig.get(key,0,0,n-1)+d,n));CameraKit.INSTANCE.save();
             note="下次录像："+value(row)+" · 录制中按 P 可切换";return;
         }
-        if(shared)return;
         if(row==4){openCrop();return;}
         values[row]=Math.clamp(values[row]+d,-10,10);refresh(false);note=TIPS[row];
     }
-    private void seek(double pos){if(!shared && duration>0){time=Math.clamp(pos,0,Math.max(0,duration-.05));refresh(false);}}
+    private void seek(double pos){if(duration>0){time=Math.clamp(pos,0,Math.max(0,duration-.05));refresh(false);}}
     private void action(int key){
         if(draft!=null){
             switch(key){
@@ -235,10 +267,11 @@ final class MediaConsole extends Screen {
         }
         if(help){help=false;return;}
         if(confirm==3){if(key==GLFW_KEY_ENTER || key==GLFW_KEY_SPACE)localDelete();else confirm=0;return;}
-        if(key==GLFW_KEY_SPACE && (shared || file!=null && !video(file)))key=GLFW_KEY_ENTER;
-        if(!shared && key==GLFW_KEY_DELETE){localDelete();return;}
-        if(!shared && key==GLFW_KEY_Y){restore();return;}
-        if(key==GLFW_KEY_V && !shared){
+        if(key==GLFW_KEY_SPACE && file!=null && !video(file))key=GLFW_KEY_ENTER;
+        if(key==GLFW_KEY_DELETE){localDelete();return;}
+        if(key==GLFW_KEY_Y){restore();return;}
+        if(key==GLFW_KEY_TAB){sharedPlayback();return;}
+        if(key==GLFW_KEY_V){
             cancel();confirm=0;videoList=!videoList;videoOnly=videoList;
             if(videoList){videoIndex=Math.max(0,videos.indexOf(file));note="";}else select(file);
             return;
@@ -258,32 +291,18 @@ final class MediaConsole extends Screen {
         if(key!=GLFW_KEY_S && key!=GLFW_KEY_DELETE)confirm=0;
         switch(key){
             case GLFW_KEY_SLASH -> {if(playing)cancel();help=true;}
-            case GLFW_KEY_ESCAPE -> {if(shared)action(GLFW_KEY_TAB);else if(videoOnly)action(GLFW_KEY_V);else onClose();}
+            case GLFW_KEY_ESCAPE -> {if(videoOnly)action(GLFW_KEY_V);else onClose();}
             case GLFW_KEY_C -> openCrop();
-            case GLFW_KEY_TAB -> {
-                if(shared){select(file);return;}
-                if(!GalleryClient.sharing()){note="本服未启用共享 · /omt 查看";return;}
-                cancel();shared=true;remote=0;GalleryClient.status="";GalleryClient.send(LIST,NONE);
-            }
             case GLFW_KEY_PAGE_UP -> next(-1);
             case GLFW_KEY_PAGE_DOWN -> next(1);
-            case GLFW_KEY_UP,GLFW_KEY_DOWN -> {int d=key==GLFW_KEY_UP?-1:1;if(shared)next(d);else{row=Math.floorMod(row+d,7);note=TIPS[row];}}
+            case GLFW_KEY_UP,GLFW_KEY_DOWN -> {int d=key==GLFW_KEY_UP?-1:1;row=Math.floorMod(row+d,7);note=TIPS[row];}
             case GLFW_KEY_LEFT,GLFW_KEY_RIGHT -> change(key==GLFW_KEY_LEFT?-1:1);
             case GLFW_KEY_SPACE -> {if(playing)cancel();else refresh(true);}
-            case GLFW_KEY_I -> {if(!shared && time<end-.05){cancel();start=time;note="已设置入点 · 定位后按 O 设置出点";}}
-            case GLFW_KEY_O -> {if(!shared && time>start+.05){cancel();end=time;note="已设置出点 · 空格预览选段，Enter 另存";}}
-            case GLFW_KEY_R -> {if(!shared)select(file);}
+            case GLFW_KEY_I -> {if(time<end-.05){cancel();start=time;note="已设置入点 · 定位后按 O 设置出点";}}
+            case GLFW_KEY_O -> {if(time>start+.05){cancel();end=time;note="已设置出点 · 空格预览选段，Enter 另存";}}
+            case GLFW_KEY_R -> select(file);
             case GLFW_KEY_S -> export(true);
-            case GLFW_KEY_ENTER,GLFW_KEY_DELETE -> {
-                if(!shared){if(key==GLFW_KEY_ENTER)export(false);return;}
-                if(remote>=GalleryClient.works.size())return;
-                var work=GalleryClient.works.get(remote);
-                if(key==GLFW_KEY_ENTER)GalleryClient.send(GET,work.id());
-                else if(work.mine()){
-                    if(confirm==2 && work.id().equals(deleteId)){GalleryClient.send(DELETE,work.id());confirm=0;}
-                    else{confirm=2;deleteId=work.id();GalleryClient.status="再次按 Delete 删除自己的共享作品";}
-                }
-            }
+            case GLFW_KEY_ENTER -> export(false);
         }
     }
     @Override public boolean keyPressed(KeyEvent e){
@@ -300,7 +319,7 @@ final class MediaConsole extends Screen {
         if(help || confirm==3 || dy==0)return true;
         int d=dy>0?1:-1;
         if(draft!=null)draft.zoom(d);
-        else if(shared || videoList)next(-d);
+        else if(videoList)next(-d);
         else if(x(mx)<314)seek(time+d*.1);
         else{row=Math.clamp((y(my)-42)/24,0,6);if(row!=4)change(d);}
         return true;
@@ -328,23 +347,21 @@ final class MediaConsole extends Screen {
         if(help){help=false;return true;}
         if(confirm==3){if(e.button()==0 && y>=147 && y<172 && x>=246 && x<340)localDelete();else confirm=0;return true;}
         if(e.button()==1 || x>444 && y<32)action(GLFW_KEY_ESCAPE);
-        else if(!shared && y<30 && x>=95 && x<185)action(GLFW_KEY_V);
-        else if(!shared && y<30 && x>=275 && x<336)action(GLFW_KEY_DELETE);
+        else if(y<30 && x>=95 && x<185)action(GLFW_KEY_V);
+        else if(y<30 && x>=275 && x<336)action(GLFW_KEY_DELETE);
         else if(x>=190 && x<275 && y<32)action(GLFW_KEY_SLASH);
+        else if(x>=337 && y<27)action(GLFW_KEY_TAB);
         else if(videoList){
             if(y>=38 && y<218){int i=videoIndex/9*9+(y-38)/20;if(i<videos.size()){videoIndex=i;action(GLFW_KEY_ENTER);}}
             else if(y>=225 && y<250)action(x<235?GLFW_KEY_ENTER:GLFW_KEY_Y);
         }
-        else if(x>=337 && y<27)action(GLFW_KEY_TAB);
-        else if(shared && y>=226 && y<248)action(x<350?GLFW_KEY_ENTER:GLFW_KEY_DELETE);
-        else if(!shared && y>=226 && y<248 && x>=12 && x<468){
+        else if(y>=226 && y<248 && x>=12 && x<468){
             int key=KEYS[(x-12)/57];
             action(key==GLFW_KEY_SPACE && file!=null && !video(file)?GLFW_KEY_C:key);
         }
-        else if(shared && y>=38 && y<218){int i=remote/9*9+(y-38)/20;if(i<GalleryClient.works.size()){remote=i;confirm=0;if(twice)action(GLFW_KEY_ENTER);}}
-        else if(!shared && x>=314 && x<466 && y>=42 && y<210){row=(y-42)/24;change(x<421?-1:1);}
-        else if(!shared && duration>0 && x>=14 && x<298 && y>=203 && y<=221)seek((x-14)/284.*duration);
-        else if(!shared && x>=14 && x<298 && y>=42 && y<202 && file!=null){if(video(file))action(GLFW_KEY_SPACE);else openCrop();}
+        else if(x>=314 && x<466 && y>=42 && y<210){row=(y-42)/24;change(x<421?-1:1);}
+        else if(duration>0 && x>=14 && x<298 && y>=203 && y<=221)seek((x-14)/284.*duration);
+        else if(x>=14 && x<298 && y>=42 && y<202 && file!=null){if(video(file))action(GLFW_KEY_SPACE);else openCrop();}
         return true;
     }
     @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float partial){
@@ -352,10 +369,10 @@ final class MediaConsole extends Screen {
         g.pose().translate(width*.5f,height*.5f).scale(scale()).translate(-240,-144);
         g.fill(2,2,478,286,MediaTheme.BACKGROUND);
         if(draft!=null){paintCrop(g);g.pose().popMatrix();return;}
-        g.text(font,shared?"本服共享相册":videoList?"视频回放":"影像监控台",14,13,GOLD);
-        if(!shared){g.text(font,videoList?"V 全部素材":"V 视频列表",103,13,WHITE);g.text(font,"Del 删除",280,13,MediaTheme.DANGER);}
+        g.text(font,videoList?"视频回放":"影像监控台",14,13,GOLD);
+        g.text(font,videoList?"V 全部素材":"V 视频列表",103,13,WHITE);g.text(font,"Del 删除",280,13,MediaTheme.DANGER);
         g.text(font,"/ 操作指南",199,13,DIM);
-        if(!videoList)g.text(font,shared?"Tab 本地素材":"Tab 本服共享",339,13,WHITE);g.text(font,"×",454,13,DIM);
+        g.text(font,"Tab 共享相册",339,13,WHITE);g.text(font,"×",454,13,DIM);
         if(videoList){
             if(videos.isEmpty())g.centeredText(font,"没有录像 · 相机内按 V 录制，或上车后按 "+RideRecorder.recordKey(),240,110,DIM);
             for(int i=videoIndex/9*9;i<Math.min(videos.size(),videoIndex/9*9+9);i++){
@@ -365,16 +382,6 @@ final class MediaConsole extends Screen {
             }
             g.text(font,"空格 / Enter 播放与剪辑",16,232,GOLD);if(undo!=null)g.text(font,"Y 撤销删除",310,232,GOLD);
             g.text(font,note.isEmpty()?"↑↓ 选择    PgUp / PgDn 翻页    Del 删除    Esc 返回":note,16,257,DIM);
-        }else if(shared){
-            var list=GalleryClient.works;remote=Math.min(remote,Math.max(0,list.size()-1));
-            if(list.isEmpty())g.centeredText(font,"暂无作品 · 在本地素材中按 S 分享",240,105,DIM);
-            for(int i=remote/9*9;i<Math.min(list.size(),remote/9*9+9);i++){
-                int top=38+i%9*20;var w=list.get(i);g.fill(13,top,467,top+18,i==remote?MediaTheme.SELECTED:MediaTheme.PANEL);
-                g.text(font,(w.kind()==PHOTO?"照片":"视频")+"    "+w.author()+"    "+w.id().toString().substring(0,8)+(w.mine()?"   · 我的作品":""),21,top+5,WHITE);
-            }
-            g.text(font,"↑ ↓ 选择   双击 / 空格 / Enter 下载到 Inbox   Tab 返回",14,231,DIM);
-            g.text(font,"Delete 移除我的作品",353,231,GOLD);
-            g.text(font,GalleryClient.status,14,255,GOLD);
         }else{
             if(file!=null)g.text(font,font.plainSubstrByWidth((collection().indexOf(file)+1)+"/"+collection().size()+"  "+file.getFileName(),268),14,29,DIM);
             g.text(font,"C  裁切选框  ·  拖动边角调整",313,29,GOLD,false);

@@ -1,0 +1,62 @@
+package dev.mcoo.time.flashback;
+
+import com.moulberry.flashback.keyframe.Keyframe;
+import com.moulberry.flashback.keyframe.KeyframeType;
+import com.moulberry.flashback.keyframe.change.KeyframeChange;
+import com.moulberry.flashback.keyframe.interpolation.InterpolationType;
+import dev.mcoo.time.McooCameraState;
+import com.moulberry.flashback.spline.CatmullRom;
+import com.moulberry.flashback.spline.Hermite;
+import java.util.function.ToDoubleFunction;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.Consumer;
+
+@com.google.gson.annotations.JsonAdapter(McooFlashbackKeyframe.HistoryWriter.class)
+public final class McooFlashbackKeyframe extends Keyframe {
+    // History serializes by concrete type; tracks use the Keyframe adapter directly.
+    public static final class HistoryWriter implements com.google.gson.JsonSerializer<McooFlashbackKeyframe> {
+        @Override public com.google.gson.JsonElement serialize(McooFlashbackKeyframe key,java.lang.reflect.Type type,com.google.gson.JsonSerializationContext context){
+            return context.serialize(key,Keyframe.class);
+        }
+    }
+    public static final String ID="one_mcoo_camera";
+    McooCameraState value;
+    public McooFlashbackKeyframe(McooCameraState value){this(value,InterpolationType.getDefault());}
+    public McooFlashbackKeyframe(McooCameraState value,InterpolationType interpolation){this.value=value.sanitized();interpolationType(interpolation);}
+    public McooCameraState value(){return value;}
+    @Override public KeyframeType<?> keyframeType(){return McooFlashbackKeyframeType.INSTANCE;}
+    @Override public Keyframe copy(){return new McooFlashbackKeyframe(value,interpolationType());}
+    @Override public KeyframeChange createChange(){return new McooFlashbackChange(value);}
+    @Override public KeyframeChange createSmoothInterpolatedChange(Keyframe p1,Keyframe p2,Keyframe p3,float t0,float t1,float t2,float t3,float amount){
+        var a=state(p1);var b=state(p2);var d=state(p3);
+        if(!a.lensId().equals(b.lensId()))return new McooFlashbackChange(a);
+        var left=a.lensId().equals(value.lensId())?value:a;
+        var right=b.lensId().equals(d.lensId())?d:b;
+        return curve(a,fn->CatmullRom.value((float)fn.applyAsDouble(left),(float)fn.applyAsDouble(a),
+                (float)fn.applyAsDouble(b),(float)fn.applyAsDouble(right),t1-t0,t2-t0,t3-t0,amount));
+    }
+    @Override public KeyframeChange createHermiteInterpolatedChange(Map<Float,Keyframe> keys,float tick){
+        var sorted=new TreeMap<>(keys);var before=sorted.floorEntry(tick);var after=sorted.higherEntry(tick);
+        if(before==null)return sorted.firstEntry().getValue().createChange();
+        var a=state(before.getValue());
+        if(after==null || !a.lensId().equals(state(after.getValue()).lensId()))return new McooFlashbackChange(a);
+        var run=new TreeMap<Float,McooCameraState>();
+        for(var e:sorted.headMap(tick,true).descendingMap().entrySet()){
+            var s=state(e.getValue());if(!a.lensId().equals(s.lensId()))break;run.put(e.getKey(),s);
+        }
+        for(var e:sorted.tailMap(tick,false).entrySet()){
+            var s=state(e.getValue());if(!a.lensId().equals(s.lensId()))break;run.put(e.getKey(),s);
+        }
+        return curve(a,fn->{var points=new TreeMap<Float,Double>();run.forEach((k,s)->points.put(k,fn.applyAsDouble(s)));return Hermite.value(points,tick);});
+    }
+    private static KeyframeChange curve(McooCameraState a,ToDoubleFunction<ToDoubleFunction<McooCameraState>> sample){
+        return new McooFlashbackChange(new McooCameraState(a.lensId(),sample.applyAsDouble(McooCameraState::focalLength),
+                sample.applyAsDouble(McooCameraState::aperture),sample.applyAsDouble(McooCameraState::focusDistance),
+                sample.applyAsDouble(McooCameraState::shutterSpeed),sample.applyAsDouble(McooCameraState::exposureCompensation)));
+    }
+    @Override public void renderEditKeyframe(Consumer<Consumer<Keyframe>> update){
+        var edited=McooFlashbackKeyframeType.edit(value);if(edited!=value)update.accept(key->((McooFlashbackKeyframe)key).value=edited.sanitized());
+    }
+    static McooCameraState state(Keyframe key){return ((McooFlashbackKeyframe)key).value;}
+}

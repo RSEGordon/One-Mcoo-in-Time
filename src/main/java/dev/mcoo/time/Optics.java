@@ -59,8 +59,8 @@ final class Optics {
         return vignette*.1f+design.shade*(.15f+.85f*r*r)*.1824f;
     }
     float lateral(Viewfinder v){return fringe*.1f+(automatic && v.kit.digital() && !correctColor?design.lateral:0);}
-    void profile(LensSpec lens, boolean instant) {
-        design=switch(lens) {
+    static Design designFor(LensSpec lens) {
+        return switch(lens) {
             case FREE -> new Design(0,0,.86f,.35f);
             case WIDE -> new Design(1.8f,.22f,.78f,.35f);
             case STANDARD -> new Design(1.2f,.12f,.73f,.38f);
@@ -115,6 +115,9 @@ final class Optics {
             case VENUS75 -> new Design(1.3f,.11f,.57f,.85f);
             case SATURN35,VENUS35,VENUS100,VENUS135 -> new Design(1.5f,.12f,.6f,.9f);
         };
+    }
+    void profile(LensSpec lens, boolean instant) {
+        design=designFor(lens);
         if(!automatic) return;
         near=8; cat=3; axial=sphere=breath=warp=coating=0;
         if(instant) { warp=-3; sphere=-3; coating=2; return; }

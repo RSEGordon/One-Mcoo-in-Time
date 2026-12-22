@@ -29,14 +29,20 @@ final class GalleryTest {
             if(t==1500)mc.stop();return;
         }
         if(!dir.endsWith("galleryGuest"))throw new AssertionError();
-        if(t==35)GalleryClient.send(LIST,NONE);
+        if(t==35){var view=new Viewfinder();mc.setScreenAndShow(view);view.sharedPlayback();}
         if(t==65){
             System.out.println("STABLE LAN LIST "+GalleryClient.works.size());
-                var w=GalleryClient.works.stream().filter(a->a.kind()==VIDEO).findFirst().orElseThrow();if(w.mine())throw new AssertionError("ownership");
-            GalleryClient.send(GET,w.id());
+            var view=Viewfinder.active();if(view==null || !view.album.showingShared())throw new AssertionError("shared tab");
+            var w=GalleryClient.works.stream().filter(a->a.kind()==PHOTO).findFirst().orElseThrow();if(w.mine())throw new AssertionError("ownership");
+            for(int i=0;i<GalleryClient.works.indexOf(w);i++)view.album.key(org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN);
+            view.album.key(org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE);
+            if(!GalleryClient.status.contains("只能删除") && !GalleryClient.status.contains("只能移除"))throw new AssertionError("delete");
+            view.album.key(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER);
         }
         if(t==100){
-            var w=GalleryClient.works.stream().filter(a->a.kind()==PHOTO).findFirst().orElseThrow();
+            if(!GalleryClient.status.contains("已保存至 Inbox"))throw new AssertionError(GalleryClient.status);
+            net.minecraft.client.Screenshot.grab(mc.gameDirectory,"guest114.png",mc.gameRenderer.mainRenderTarget(),1,c->{});
+            var w=GalleryClient.works.stream().filter(a->a.kind()==VIDEO).findFirst().orElseThrow();
             GalleryClient.send(GET,w.id());
         }
         if(t==140){

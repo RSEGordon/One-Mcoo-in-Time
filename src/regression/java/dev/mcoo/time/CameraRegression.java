@@ -161,7 +161,21 @@ public final class CameraRegression {
             }
         }
     }
+    private static void replayLens(){
+        var standard=McooCameraState.defaults();
+        var helios=new McooCameraState("SWIRL",999,1,.01,0,100).sanitized();
+        check(helios.focalLength()==58 && helios.aperture()==2 && helios.focusDistance()==.5,"fixed replay lens");
+        check(standard.lerp(helios,.99).equals(standard) && standard.lerp(helios,1).equals(helios),"hold until lens cut");
+        check(new McooCameraState("STANDARD",Double.NaN,Double.NaN,10,1./125,0).sanitized().equals(standard),"finite defaults");
+        check(Math.abs(standard.verticalFov(16./9)-22.895)<.001,"replay full frame FOV");
+        for(var lens:McooCameraState.LENSES){
+            var sample=new McooCameraState(lens,0,0,0,0,0).sanitized();
+            check(sample.focalLength()==sample.minMm() && sample.aperture()>=sample.minAperture(),"lens bounds "+lens);
+            check(McooCameraState.label(lens).contains("mm") && Float.isFinite(sample.verticalFov(9./16)),"lens info "+lens);
+        }
+    }
     public static void main(String[] args) throws Exception {
+        replayLens();
         selection();
         for(var curve:CameraCurve.ALL){
             int last=-1;byte[] pixel=new byte[6];

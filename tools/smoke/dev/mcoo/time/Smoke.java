@@ -57,6 +57,7 @@ public final class Smoke {
         var mc=Minecraft.getInstance();
         if(mc.player==null || mc.level==null)return;
         if(Boolean.getBoolean("mcoo.galleryTest")){GalleryTest.tick(mc);return;}
+        if(Boolean.getBoolean("mcoo.flashbackTest")){FlashbackTest.tick(mc);return;}
         if(mc.getSingleplayerServer()==null || !mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("stableLab"))throw new AssertionError("sandbox only");
         if(Boolean.getBoolean("mcoo.soundTest")){SoundTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.mediaTest")){MediaTest.tick(mc);return;}
