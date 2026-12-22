@@ -10,6 +10,7 @@ public enum ShaderSource {
     MIST("optics/mist.frag"),
     MERGE("lighting/legacy_merge.frag"),
     PROBE("focus/probe.frag"),
+    REPLAY_METER("focus/replay_meter.frag"),
     ASSIST("focus/assist.frag"),
     FLASH("lighting/flash.frag"),
     FLASH_LENS("lighting/flash_lens.frag"),

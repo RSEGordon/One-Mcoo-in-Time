@@ -27,6 +27,11 @@ public final class ReplayProbe {
         finally{state.release(stamp);}
     }
     private static void test(Path dir){
+        var legacy=new com.google.gson.Gson().fromJson("""
+            {"lensId":"STANDARD","focalLength":35,"aperture":4,"focusDistance":9,"shutterSpeed":0.008,"exposureCompensation":0.5}
+            """,McooCameraState.class);
+        check(legacy.af().equals(ReplayFocus.MANUAL) && legacy.exposure().equals(ReplayExposure.LEGACY),"1.1.5 compatibility");
+        check(legacy.exposure().solve(legacy,60,-2).gainEv()==.5,"legacy exposure");
         check(KeyframeRegistry.getTypes().stream().filter(t->t.id().equals(INSTANCE.id())).count()==1,"registry");
         var state=new EditorState();keys(state);Path file=dir.resolve("omt-editor.json");state.save(file);
         var copy=EditorState.load(file).copy();
@@ -65,6 +70,40 @@ public final class ReplayProbe {
         try{focused.getCurrentScene(lock).keyframeTracks.getLast().enabled=false;}finally{focused.release(lock);}
         check(LensSampler.at(focused,10).focusDistance()==21.5,"restore lens focus");
         System.out.println("STABLE independent focus track, JSON, dioptres and fallback OK");
+        var auto=new EditorState();
+        var af=new ReplayFocus(ReplayFocus.Mode.CONTINUOUS,ReplayFocus.Area.SPOT,.3,.6);
+        var a=McooCameraState.defaults().withAf(af);
+        var b=a.withExposure(8,1./60,2,new ReplayExposure(ReplayExposure.Mode.M,true,1600,2,90));
+        LensPanel.put(auto,0,a);
+        for(var field:ExposureKeyframe.Field.values()){
+            check(LensPanel.exposure(auto,0,field,a),"add "+field);
+            check(LensPanel.exposure(auto,20,field,b),"write "+field);
+        }
+        lock=auto.acquireWrite();
+        try{for(var track:auto.getCurrentScene(lock).keyframeTracks)track.keyframesByTick.values().forEach(k->k.interpolationType(InterpolationType.LINEAR));}
+        finally{auto.release(lock);}
+        auto.save(dir.resolve("omt-automatic.json"));
+        var restored=EditorState.load(dir.resolve("omt-automatic.json")).copy();
+        var mid=LensSampler.at(restored,10);
+        check(mid.af().equals(af) && Math.abs(mid.aperture()-Math.sqrt(32))<.001 && mid.exposureCompensation()==1 &&
+                Math.abs(mid.exposure().iso()-800)<.01 && mid.exposure().nd()==1 &&
+                Math.abs(mid.exposure().angle()-Math.sqrt(90*180))<.001,"independent exposure "+mid);
+        var held=LensSampler.at(restored,30);
+        check(held.aperture()==8 && held.exposureCompensation()==2 && Math.abs(held.exposure().angle()-90)<.01,"last exposure "+held);
+        for(var interpolation:InterpolationType.values()){
+            lock=restored.acquireWrite();
+            try{for(var track:restored.getCurrentScene(lock).keyframeTracks)track.keyframesByTick.values().forEach(k->k.interpolationType(interpolation));}
+            finally{restored.release(lock);}
+            var sample=LensSampler.at(restored,10);
+            check(sample.af().equals(af) && sample.aperture()>=4 && sample.aperture()<=8 && sample.exposure().angle()>=89.99 && sample.exposure().angle()<=180.01,"exposure curve "+interpolation);
+        }
+        lock=restored.acquireWrite();
+        try{for(var track:restored.getCurrentScene(lock).keyframeTracks)if(track.keyframeType!=INSTANCE)track.enabled=false;}
+        finally{restored.release(lock);}
+        check(LensSampler.at(restored,10).equals(a),"disabled controls restore original lens");
+        LensPanel.lockFocus(restored,0,4);LensPanel.lockFocus(restored,20,20);
+        check(LensSampler.at(restored,19).focusDistance()==4 && LensSampler.at(restored,20).focusDistance()==20,"AF-S hold");
+        System.out.println("STABLE 1.1.5 fallback, AF, independent exposure keys, copy and interpolation OK");
     }
     public static void tick(Minecraft mc)throws Exception{
         if(tick>=145 && !Flashback.isInReplay())return;
@@ -92,19 +131,31 @@ public final class ReplayProbe {
             case 145 -> Flashback.openReplayWorld(recording);
             case 180 -> {
                 var state=EditorStateManager.getCurrent();check(state!=null,"editor");keys(state);
+                // Flashback draws the path wireframe into vanilla depth, exactly across the test target.
+                state.replayVisuals.cameraPath=false;
+                var af=new ReplayFocus(ReplayFocus.Mode.CONTINUOUS,ReplayFocus.Area.CENTER,.5,.5);
+                LensPanel.put(state,0,start.withExposure(2.8,1./60,-1,ReplayExposure.DEFAULT).withAf(af));
+                LensPanel.put(state,20,end.withExposure(8,1./60,1,ReplayExposure.DEFAULT).withAf(af));
                 LensPanel.focus(state,0,3);LensPanel.focus(state,20,12);
                 long stamp=state.acquireWrite();
                 try{
                     var camera=new KeyframeTrack(CameraKeyframeType.INSTANCE);
-                    for(int tick:new int[]{0,25})camera.keyframesByTick.put(tick,new CameraKeyframe(new org.joml.Vector3d(1700.5,270,214.5),0,0,0));
+                    for(int tick:new int[]{0,25})camera.keyframesByTick.put(tick,new CameraKeyframe(new org.joml.Vector3d(1700.5,270,214.5+tick*.2),0,0,0));
                     state.getCurrentScene(stamp).keyframeTracks.add(camera);
                 }finally{state.release(stamp);}
                 var server=Flashback.getReplayServer();server.replayPaused=true;server.goToReplayTick(10);
+            }
+            case 201,205 -> {
+                // Move clear of the recorded player's head, which can occlude vanilla depth at spawn.
+                mc.player.setPos(1700.5,270,216.5);mc.player.setYRot(0);mc.player.setXRot(0);
             }
             case 215 -> {
                 var s=McooReplayState.current();check(s!=null,"active sampling");
                 System.out.println("STABLE replay "+s+" FOV="+mc.gameRenderer.mainCamera().getFov());
                 check(Math.abs(s.focalLength()-47)<.01,"replay midpoint");
+                var r=McooReplayState.reading();
+                System.out.println("STABLE live AF "+McooReplayState.distance()+" linear="+McooReplayState.sceneLinear()+" "+r);
+                check(r!=null && Math.abs(r.seconds()*r.fps()-.5)<1e-5 && Math.abs(McooReplayState.distance()-10.5)<.1,"meter and AF-C");
                 check(Math.abs(mc.gameRenderer.mainCamera().getFov()-s.verticalFov(16./9))<.1,"FOV");
                 check(Viewfinder.active()==null,"camera UI opened");
                 System.out.println("STABLE replay camera "+mc.gameRenderer.mainCamera().position());
@@ -124,6 +175,7 @@ public final class ReplayProbe {
                 Flashback.EXPORT_JOB=new ExportJob(settings);
             }
             case 260 -> {
+                LinearProbe.verifyExport();
                 try(var list=Files.list(frames)){
                     var files=list.filter(p->p.toString().endsWith(".png")).sorted().toList();check(files.size()==10,"PNG export");
                     var first=javax.imageio.ImageIO.read(files.getFirst().toFile());var last=javax.imageio.ImageIO.read(files.getLast().toFile());

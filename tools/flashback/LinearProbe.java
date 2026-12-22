@@ -6,6 +6,30 @@ import static org.lwjgl.opengl.GL33C.*;
 /** Inspect the actual pre-tonemap source once per mode, without changing normal display. */
 public final class LinearProbe {
     private static int seen;
+    private static double near=Double.POSITIVE_INFINITY,far;
+    public static void verifyExport(){
+        if(!IrisReplay.supportsHdr())return;
+        if((seen&4)==0 || far-near<1)throw new AssertionError("Export gain or focus missing: "+near+".."+far);
+        System.out.println("STABLE export AF-C range "+near+".."+far);
+    }
+    public static void verifyGain(){
+        if(!IrisReplay.supportsHdr())return;
+        int program=glGetInteger(GL_CURRENT_PROGRAM),location=glGetUniformLocation(program,"mcooReplayEv");
+        if(location<0)return;
+        float gain=glGetUniformf(program,location);
+        var state=McooReplayState.current();
+        if((state==null || state.exposure().mode()==ReplayExposure.Mode.LEGACY) && gain!=0)throw new AssertionError("Leaked gain");
+        if(!Flashback.isExporting() || state==null)return;
+        var last=McooReplayState.reading();double z=McooReplayState.distance();
+        if(last!=null && last.fps()==Flashback.EXPORT_JOB.getSettings().framerate() && z>0 && z<100){
+            if(!McooReplayState.sceneLinear() || Math.abs(last.seconds()*last.fps()-.5)>1e-5)throw new AssertionError("export shutter or linear exposure");
+            near=Math.min(near,z);far=Math.max(far,z);
+        }
+        if((seen&4)!=0)return;
+        if(Math.abs(gain)>.001){
+            seen|=4;System.out.println("STABLE linear export gain="+gain+" fps="+Flashback.EXPORT_JOB.getSettings().framerate());
+        }
+    }
     public static void check(int mode,int count,int type,long offset){
         int bit=Flashback.isExporting()?2:1;
         if((seen&bit)!=0 || McooReplayState.current()==null || !IrisReplay.supportsHdr())return;

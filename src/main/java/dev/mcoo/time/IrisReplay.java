@@ -50,8 +50,8 @@ final class IrisReplay implements AutoCloseable {
                     """;
             end=bloom.end();
         }
-        return source.substring(0, main.start()) + "uniform bool mcooCapture;\nuniform float mcooScatter;\n"
-                + source.substring(main.start(),point.end()) + capture + source.substring(end);
+        return source.substring(0, main.start()) + "uniform bool mcooCapture;\nuniform float mcooScatter, mcooReplayEv;\n"
+                + source.substring(main.start(),point.end()) + capture + "\ncolor *= exp2(mcooReplayEv);\n" + source.substring(end);
     }
 
     @FunctionalInterface interface Receiver {void accept(int texture,int width,int height);}

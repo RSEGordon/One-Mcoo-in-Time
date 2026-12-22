@@ -10,4 +10,8 @@ abstract class LinearHook {
     private static void lab$probe(int mode,int count,int type,long offset,CallbackInfo ci){
         dev.mcoo.time.LinearProbe.check(mode,count,type,offset);
     }
+    @Inject(method="beforeToneMap",at=@At("RETURN"))
+    private static void lab$exposure(int mode,int count,int type,long offset,CallbackInfo ci){
+        dev.mcoo.time.LinearProbe.verifyGain();
+    }
 }

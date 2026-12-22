@@ -161,12 +161,57 @@ public final class CameraRegression {
             }
         }
     }
+    private static void replayExposure(){
+        var key=McooCameraState.defaults();var settings=key.exposure();
+        check(settings.autoIso() && settings.mode()==ReplayExposure.Mode.M && settings.angle()==180,"movie defaults");
+        for(double rate:new double[]{24,25,29.97,30,50,60}){
+            var r=settings.solve(key,rate,0);
+            check(Math.abs(r.seconds()*rate-.5)<1e-7 && Math.abs(r.gainEv())<1e-7,"180 degree shutter");
+        }
+        for(double iris:new double[]{2.8,4,5.6,8}){
+            var r=settings.solve(key.withExposure(iris,1./60,0,settings),30,0);
+            check(Math.abs(r.iso()-400*iris*iris/16)<.01 && Math.abs(r.gainEv())<1e-6,"Auto ISO across iris pull");
+        }
+        var manual=new ReplayExposure(ReplayExposure.Mode.M,false,400,0,0);
+        check(Math.abs(manual.solve(key,30,4).gainEv())<1e-6,"fixed controls ignore meter");
+        check(Math.abs(manual.solve(key.withExposure(8,1./120,0,manual),30,0).gainEv()+3)<1e-6,"physical exposure");
+        check(new ReplayExposure(ReplayExposure.Mode.M,false,400,2,180).solve(key,30,0).gainEv()==-2,"ND two stops");
+        check(settings.solve(key,60,4).limited(),"ISO ceiling");
+        for(var mode:ReplayExposure.Mode.values())for(boolean auto:new boolean[]{true,false}){
+            var e=new ReplayExposure(mode,auto,400,0,180);
+            var r=e.solve(key,30,0);
+            if(mode==ReplayExposure.Mode.LEGACY)continue;
+            check(Math.abs(r.gainEv())<1e-6,"neutral "+mode);
+            if(mode.manualIris())check(r.aperture()==4,"fixed aperture");
+            if(mode.manualTime())check(r.seconds()==1./60,"fixed shutter");
+            if(e.metered())check(Math.abs(e.solve(key.withExposure(4,1./60,1,e),30,0).gainEv()-1)<1e-6,"compensate once "+mode);
+        }
+        var meter=new ReplayMeter();var cells=meter.pixels();
+        for(int i=0;i<cells.length;i+=2){cells[i]=50;cells[i+1]=.09f;}
+        check(Math.abs(meter.correction()-1)<1e-5,"grey meter");
+        for(int row=4;row<=6;row++)for(int col=9;col<=12;col++)cells[2*(row*ReplayMeter.W+col)]=3;
+        check(meter.distance(ReplayFocus.Area.CENTER)==50 && meter.distance(ReplayFocus.Area.WIDE)==3,"wide catches foreground");
+        check(ReplayFocus.MANUAL.point(-1,2).x()==0 && ReplayFocus.MANUAL.point(-1,2).y()==1,"spot bounds");
+        var spot=new ReplayFocus(ReplayFocus.Mode.CONTINUOUS,ReplayFocus.Area.SPOT,.25,.5);
+        var middle=key.withAf(spot).lerp(key.withAf(spot.point(.75,1)),.5);
+        check(middle.af().equals(spot.point(.5,.75)) && middle.focusDistance()==key.focusDistance(),"spot interpolation");
+        check(key.lerp(middle,.999).af().equals(ReplayFocus.MANUAL) && key.lerp(middle,1).af().continuous(),"discrete AF mode");
+        java.util.Arrays.fill(cells,0);
+        check(Double.isNaN(meter.distance(ReplayFocus.Area.WIDE)),"missing wide AF depth");
+        cells[2*(ReplayMeter.W*ReplayMeter.H/2)]=10000;
+        check(meter.distance(ReplayFocus.Area.WIDE)==10000 && meter.distance(ReplayFocus.Area.SPOT)==10000,"sky focus");
+        var cine=new McooCameraState("CINE50",50,4,10,1./60,0,manual);
+        check(Math.abs(manual.solve(cine,30,0).gainEv()-2*Math.log(1.2/1.3)/Math.log(2))<1e-5,"T-stop transmission");
+        var initial=settings.solve(key,30,1);
+        settings.solve(cine,60,-3);
+        check(initial.equals(settings.solve(key,30,1)) && initial.iso()==800,"repeatable meter after seeking");
+    }
     private static void replayLens(){
         var standard=McooCameraState.defaults();
         var helios=new McooCameraState("SWIRL",999,1,.01,0,100).sanitized();
         check(helios.focalLength()==58 && helios.aperture()==2 && helios.focusDistance()==.5,"fixed replay lens");
         check(standard.lerp(helios,.99).equals(standard) && standard.lerp(helios,1).equals(helios),"hold until lens cut");
-        check(new McooCameraState("STANDARD",Double.NaN,Double.NaN,10,1./125,0).sanitized().equals(standard),"finite defaults");
+        check(new McooCameraState("STANDARD",Double.NaN,Double.NaN,10,1./60,0,ReplayExposure.DEFAULT).sanitized().equals(standard),"finite defaults");
         check(Math.abs(standard.verticalFov(16./9)-22.895)<.001,"replay full frame FOV");
         for(var lens:McooCameraState.LENSES){
             var sample=new McooCameraState(lens,0,0,0,0,0).sanitized();
@@ -175,7 +220,7 @@ public final class CameraRegression {
         }
     }
     public static void main(String[] args) throws Exception {
-        replayLens();
+        replayLens();replayExposure();
         selection();
         for(var curve:CameraCurve.ALL){
             int last=-1;byte[] pixel=new byte[6];

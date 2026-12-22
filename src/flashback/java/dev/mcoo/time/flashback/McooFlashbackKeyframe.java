@@ -5,6 +5,7 @@ import com.moulberry.flashback.keyframe.KeyframeType;
 import com.moulberry.flashback.keyframe.change.KeyframeChange;
 import com.moulberry.flashback.keyframe.interpolation.InterpolationType;
 import dev.mcoo.time.McooCameraState;
+import dev.mcoo.time.ReplayExposure;
 import com.moulberry.flashback.spline.CatmullRom;
 import com.moulberry.flashback.spline.Hermite;
 import java.util.function.ToDoubleFunction;
@@ -33,7 +34,7 @@ public final class McooFlashbackKeyframe extends Keyframe {
         if(!a.lensId().equals(b.lensId()))return new McooFlashbackChange(a);
         var left=a.lensId().equals(value.lensId())?value:a;
         var right=b.lensId().equals(d.lensId())?d:b;
-        return curve(a,fn->CatmullRom.value((float)fn.applyAsDouble(left),(float)fn.applyAsDouble(a),
+        return curve(a,b,amount,fn->CatmullRom.value((float)fn.applyAsDouble(left),(float)fn.applyAsDouble(a),
                 (float)fn.applyAsDouble(b),(float)fn.applyAsDouble(right),t1-t0,t2-t0,t3-t0,amount));
     }
     @Override public KeyframeChange createHermiteInterpolatedChange(Map<Float,Keyframe> keys,float tick){
@@ -48,15 +49,19 @@ public final class McooFlashbackKeyframe extends Keyframe {
         for(var e:sorted.tailMap(tick,false).entrySet()){
             var s=state(e.getValue());if(!a.lensId().equals(s.lensId()))break;run.put(e.getKey(),s);
         }
-        return curve(a,fn->{var points=new TreeMap<Float,Double>();run.forEach((k,s)->points.put(k,fn.applyAsDouble(s)));return Hermite.value(points,tick);});
+        double t=(tick-before.getKey())/(after.getKey()-before.getKey());
+        return curve(a,state(after.getValue()),t,fn->{var points=new TreeMap<Float,Double>();run.forEach((k,s)->points.put(k,fn.applyAsDouble(s)));return Hermite.value(points,tick);});
     }
-    private static KeyframeChange curve(McooCameraState a,ToDoubleFunction<ToDoubleFunction<McooCameraState>> sample){
+    private static KeyframeChange curve(McooCameraState a,McooCameraState b,double t,ToDoubleFunction<ToDoubleFunction<McooCameraState>> sample){
+        var e=a.exposure();
+        var settings=new ReplayExposure(e.mode(),e.autoIso(),sample.applyAsDouble(s->s.exposure().iso()),sample.applyAsDouble(s->s.exposure().nd()),
+                e.angle()>0 && b.exposure().angle()>0?Math.max(1,sample.applyAsDouble(s->s.exposure().angle())):e.angle());
         return new McooFlashbackChange(new McooCameraState(a.lensId(),sample.applyAsDouble(McooCameraState::focalLength),
                 sample.applyAsDouble(McooCameraState::aperture),sample.applyAsDouble(McooCameraState::focusDistance),
-                sample.applyAsDouble(McooCameraState::shutterSpeed),sample.applyAsDouble(McooCameraState::exposureCompensation)));
+                sample.applyAsDouble(McooCameraState::shutterSpeed),sample.applyAsDouble(McooCameraState::exposureCompensation),settings,a.af().interpolate(b.af(),t)));
     }
     @Override public void renderEditKeyframe(Consumer<Consumer<Keyframe>> update){
-        var edited=McooFlashbackKeyframeType.edit(value).value();
+        var edited=LensControls.edit(value,null).value();
         if(edited!=value)update.accept(key->((McooFlashbackKeyframe)key).value=edited);
     }
     static McooCameraState state(Keyframe key){return ((McooFlashbackKeyframe)key).value;}

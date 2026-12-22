@@ -32,6 +32,7 @@ public final class Capture {
     static boolean supportsHdr(){return IrisReplay.supportsHdr();}
     public static String prepare(String source){return IrisReplay.prepare(source);}
     public static void beforeToneMap(int mode,int count,int type,long offset){
+        McooReplayState.beforeToneMap(mode,count,type,offset);
         var capture=active();
         if(capture!=null)capture.beforeToneMap(mode,count,type,offset);
     }

@@ -7,6 +7,7 @@ import com.moulberry.flashback.state.EditorState;
 import com.moulberry.flashback.state.EditorStateManager;
 import dev.mcoo.time.McooCameraState;
 import dev.mcoo.time.McooReplayState;
+import dev.mcoo.time.ReplayFocus;
 import imgui.moulberry90.ImGui;
 import java.util.Locale;
 
@@ -27,6 +28,10 @@ public final class FocusPicker {
     private static void arm(EditorState state,int tick,McooCameraState lens){
         cancel();armed=new Target(state,state.getSceneIndex(),tick,lens);
     }
+    static void acquire(EditorState state,int tick,McooCameraState lens,ReplayFocus area){
+        arm(state,tick,lens);reading=true;deadline=System.nanoTime()+2_000_000_000L;
+        McooReplayState.requestFocus(area,value->result=value);
+    }
     public static void finish(){
         if(armed==null)return;
         var state=EditorStateManager.getCurrent();int tick=TimelineWindow.getCursorTick();
@@ -37,7 +42,8 @@ public final class FocusPicker {
             else{
                 var lens=armed.lens;
                 double metres=lens.focused(result).focusDistance();
-                if(LensPanel.focus(state,tick,metres))ReplayUI.setInfoOverlayShort(metres>=9999?"已对焦至无限远":
+                boolean saved=lens.af().mode()==ReplayFocus.Mode.SINGLE?LensPanel.lockFocus(state,tick,metres):LensPanel.focus(state,tick,metres);
+                if(saved)ReplayUI.setInfoOverlayShort(metres>=9999?"已对焦至无限远":
                         String.format(Locale.ROOT,"对焦 %.2f m%s",metres,result<lens.minimumFocus()?" · 最近对焦距离":""));
                 else ReplayUI.setInfoOverlayShort("请先启用对焦轨道");
             }
@@ -46,10 +52,15 @@ public final class FocusPicker {
     }
     static void draw(EditorState state,int tick,McooCameraState lens){
         validate(state,tick,lens);
-        if(ImGui.button(armed==null?"画面取焦":"取消取焦")){
+        if(lens.af().area()==ReplayFocus.Area.SPOT && lens.af().mode()!=ReplayFocus.Mode.MF)
+            ImGui.textDisabled(String.format(Locale.ROOT,"单点  X %.1f%%%%   Y %.1f%%%%",100*lens.af().x(),100*lens.af().y()));
+        if(lens.af().single() && ImGui.button("重新合焦"))acquire(state,tick,lens,lens.af());
+        if(lens.af().single())ImGui.sameLine();
+        if(ImGui.button(armed==null?(lens.af().continuous()?"选择对焦点":"画面取焦"):"取消取焦")){
             if(armed==null)arm(state,tick,lens);else cancel();
         }
-        ImGui.sameLine();ImGui.textDisabled(armed==null?"Ctrl + 左键":reading?"测距中…":"左键选点 · 右键取消");
+        if(!lens.af().single())ImGui.sameLine();
+        ImGui.textDisabled(armed==null?"Ctrl + 左键":reading?"测距中…":"左键选点 · 右键取消");
     }
     public static boolean handleClick(){
         if(Flashback.isExporting() || !ImGui.isWindowHovered())return false;
@@ -63,10 +74,13 @@ public final class FocusPicker {
         if(lens==null)return false;
         if(Math.abs(server.getPartialReplayTick()-tick)>.001){cancel();ReplayUI.setInfoOverlayShort("等待时间轴定位后再取焦");return true;}
         validate(state,tick,lens);
-        if(armed==null)arm(state,tick,lens);
         if(reading)return true;
-        reading=true;deadline=System.nanoTime()+2_000_000_000L;
-        McooReplayState.requestFocus(mouse.x,mouse.y,value->result=value);
+        var point=lens.af().point(mouse.x,mouse.y);
+        if(lens.af().mode()!=ReplayFocus.Mode.MF){
+            cancel();LensPanel.setPoint(state,tick,point);lens=LensSampler.at(state,tick);
+            if(lens==null || lens.af().continuous())return true;
+        }
+        acquire(state,tick,lens,point);
         return true;
     }
 }

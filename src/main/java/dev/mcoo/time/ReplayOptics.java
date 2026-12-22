@@ -9,6 +9,8 @@ import static org.lwjgl.opengl.GL33C.*;
 final class ReplayOptics implements AutoCloseable {
     private int image,separate,fbo,vao,copy,far,w,h;
     private int probe,focusTarget;
+    private final ReplayMeter meter=new ReplayMeter();
+    record Result(ReplayExposure.Reading exposure,double focus){}
     private final Optics model=new Optics();
     private LensSpec last;
     private boolean logged;
@@ -54,9 +56,9 @@ final class ReplayOptics implements AutoCloseable {
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target,0);
         if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Replay framebuffer incomplete");
     }
-    void draw(McooCameraState s,FrameInput input){
+    Result draw(McooCameraState s,FrameInput input,double fps,ReplayFocus pick,ReplayExposure.Reading beforeTone){
         var target=Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        if(!(target.getColorTexture() instanceof GlTexture color) || target.width<1 || target.height<1)return;
+        if(!(target.getColorTexture() instanceof GlTexture color) || target.width<1 || target.height<1)return new Result(null,Double.NaN);
         try(var ignored=new RenderState()){
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
             if(image==0){
@@ -72,6 +74,18 @@ final class ReplayOptics implements AutoCloseable {
             glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,w,h);glGenerateMipmap(GL_TEXTURE_2D);
             glActiveTexture(GL_TEXTURE1);glBindSampler(1,0);glBindTexture(GL_TEXTURE_2D,input.depth());
             glViewport(0,0,w,h);glBindVertexArray(vao);glDisablei(GL_BLEND,0);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glDisable(GL_SCISSOR_TEST);
+            var af=pick!=null?pick:s.af().continuous()?s.af():null;
+            double correction=0,distance=Double.NaN;
+            boolean meterDisplay=beforeTone==null && s.exposure().metered();
+            if(af!=null || meterDisplay){
+                measure(s,input,af);
+                if(meterDisplay)correction=meter.correction();
+                if(af!=null)distance=meter.distance(af.area());
+                attach(color.glId());glViewport(0,0,w,h);
+            }
+            var exposure=beforeTone!=null?beforeTone:s.exposure().solve(s,fps,correction);
+            if(s.af().continuous() && Double.isFinite(distance) && distance>0)s=s.focused(distance);
+            s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af());
             if(input.depth()!=0 && input.projection()!=null){
                 attach(far);parameters(separate,s,input);glDrawArrays(GL_TRIANGLES,0,3);
                 attach(color.glId());glActiveTexture(GL_TEXTURE4);glBindSampler(4,0);glBindTexture(GL_TEXTURE_2D,far);glGenerateMipmap(GL_TEXTURE_2D);
@@ -81,30 +95,32 @@ final class ReplayOptics implements AutoCloseable {
                 logged=true;
                 org.slf4j.LoggerFactory.getLogger("OneMcooInTime").info("Replay lens: {}x{}, depth={}, Iris HDR profile={}",w,h,input.depth()!=0,IrisReplay.supportsHdr());
             }
+            return new Result(exposure,distance);
         }
     }
-    // Run the same optical mapping and 3x3 depth probe as still autofocus, only on a click.
-    double measure(McooCameraState s,FrameInput frame,float x,float y){
-        if(frame.depth()==0 || frame.projection()==null || w<=0 || h<=0)return Double.NaN;
+    // Read a single compact grid for both AE and AF before drawing the depth layers.
+    private void measure(McooCameraState s,FrameInput frame,ReplayFocus focus){
         int pack=glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
         int[] keys={GL_PACK_SKIP_PIXELS,GL_PACK_SKIP_ROWS,GL_PACK_ROW_LENGTH,GL_PACK_SWAP_BYTES,GL_PACK_ALIGNMENT};
         int[] saved=java.util.Arrays.stream(keys).map(k->glGetInteger(k)).toArray();
-        try(var ignored=new RenderState()){
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
+        try{
+            glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
             for(int k:keys)glPixelStorei(k,k==GL_PACK_ALIGNMENT?1:0);
-            if(probe==0)probe=GpuPrograms.screenProgram(ShaderSource.PROBE);
+            if(probe==0)probe=GpuPrograms.screenProgram(ShaderSource.REPLAY_METER);
             if(focusTarget==0){
+                glActiveTexture(GL_TEXTURE0);
                 focusTarget=glGenTextures();glBindTexture(GL_TEXTURE_2D,focusTarget);
-                glTexImage2D(GL_TEXTURE_2D,0,GL_R32F,1,1,0,GL_RED,GL_FLOAT,0L);
+                glTexImage2D(GL_TEXTURE_2D,0,GL_RG32F,ReplayMeter.W,ReplayMeter.H,0,GL_RG,GL_FLOAT,0L);
+                glBindTexture(GL_TEXTURE_2D,copy);
             }
-            glBindFramebuffer(GL_FRAMEBUFFER,fbo);attach(focusTarget);
-            glBindSampler(0,0);glBindTexture(GL_TEXTURE_2D,copy);
-            glActiveTexture(GL_TEXTURE1);glBindSampler(1,0);glBindTexture(GL_TEXTURE_2D,frame.depth());
-            glViewport(0,0,1,1);glBindVertexArray(vao);glDisablei(GL_BLEND,0);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glDisable(GL_SCISSOR_TEST);
-            parameters(probe,s,frame);glUniform2f(uniform(probe,"focus"),x,1-y);
+            attach(focusTarget);glViewport(0,0,ReplayMeter.W,ReplayMeter.H);
+            parameters(probe,s,frame);
+            boolean spot=focus!=null && focus.area()==ReplayFocus.Area.SPOT;
+            glUniform1i(uniform(probe,"validDepth"),focus!=null && frame.depth()!=0 && frame.projection()!=null?1:0);
+            glUniform1i(uniform(probe,"spot"),spot?1:0);
+            if(spot)glUniform2f(uniform(probe,"focus"),(float)focus.x(),1-(float)focus.y());
             glDrawArrays(GL_TRIANGLES,0,3);
-            float[] distance=new float[1];glReadPixels(0,0,1,1,GL_RED,GL_FLOAT,distance);
-            return distance[0];
+            glReadPixels(0,0,ReplayMeter.W,ReplayMeter.H,GL_RG,GL_FLOAT,meter.pixels());
         }finally{
             glBindBuffer(GL_PIXEL_PACK_BUFFER,pack);
             for(int i=0;i<keys.length;i++)glPixelStorei(keys[i],saved[i]);

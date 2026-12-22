@@ -10,6 +10,7 @@ import com.moulberry.flashback.state.EditorState;
 import com.moulberry.flashback.state.EditorStateManager;
 import dev.mcoo.time.McooCameraState;
 import dev.mcoo.time.McooReplayState;
+import dev.mcoo.time.ReplayExposure;
 import dev.mcoo.time.Viewfinder;
 import net.minecraft.client.Minecraft;
 
@@ -17,14 +18,25 @@ import net.minecraft.client.Minecraft;
 public final class LensSampler implements KeyframeHandler {
     McooCameraState value;
     double focus=Double.NaN;
-    @Override public boolean supportsKeyframeChange(Class<? extends KeyframeChange> type){return type==McooFlashbackChange.class || type==FocusKeyframe.Change.class;}
+    final java.util.EnumMap<ExposureKeyframe.Field,ExposureKeyframe.Change> overrides=new java.util.EnumMap<>(ExposureKeyframe.Field.class);
+    @Override public boolean supportsKeyframeChange(Class<? extends KeyframeChange> type){return type==McooFlashbackChange.class || type==FocusKeyframe.Change.class || ExposureKeyframe.Change.class.isAssignableFrom(type);}
     @Override public boolean alwaysApplyLastKeyframe(){return true;}
     static LensSampler sample(EditorState state,float tick){
         var sample=new LensSampler();state.applyKeyframes(sample,tick);return sample;
     }
     public static McooCameraState at(EditorState state,float tick){
-        var sample=sample(state,tick);
-        return sample.value==null || !Double.isFinite(sample.focus)?sample.value:sample.value.focused(sample.focus);
+        return sample(state,tick).composed();
+    }
+    McooCameraState composed(){
+        if(value==null)return null;
+        var result=Double.isFinite(focus)?value.focused(focus):value;
+        for(var change:overrides.values())result=change.applyTo(result);
+        return result;
+    }
+    static double frameRate(){
+        if(Flashback.isExporting())return ReplayExposure.fps(Flashback.EXPORT_JOB.getSettings().framerate());
+        float[] rate=Flashback.getConfig().internalExport.framerate;
+        return rate!=null && rate.length>0?ReplayExposure.fps(rate[0]):60;
     }
     public static float fov(float original){
         McooReplayState.apply(null);
@@ -51,6 +63,6 @@ public final class LensSampler implements KeyframeHandler {
         if(value==null)FocusPicker.cancel();
         else FocusPicker.validate(state,tick,value);
         if(value==null)return original;
-        McooReplayState.apply(value);return value.verticalFov(aspect);
+        McooReplayState.apply(value,frameRate());return value.verticalFov(aspect);
     }
 }

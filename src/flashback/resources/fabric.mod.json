@@ -6,5 +6,5 @@
   "environment": "client",
   "entrypoints": {"client": ["dev.mcoo.time.flashback.McooFlashbackEntrypoint"]},
   "mixins": ["one_mcoo_in_time_flashback.mixins.json"],
-  "depends": {"minecraft": "26.2", "fabricloader": ">=0.19.3", "one_mcoo_in_time": ">=1.1.5", "flashback": "0.43.6"}
+  "depends": {"minecraft": "26.2", "fabricloader": ">=0.19.3", "one_mcoo_in_time": ">=1.1.6", "flashback": "0.43.6"}
 }
