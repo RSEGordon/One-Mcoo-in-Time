@@ -57,6 +57,7 @@ public final class Smoke {
         var mc=Minecraft.getInstance();
         if(mc.player==null || mc.level==null || Capture.busy())return;
         if(mc.getSingleplayerServer()==null || !mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("stableLab"))throw new AssertionError("sandbox only");
+        if(Boolean.getBoolean("mcoo.flashTest")){FlashTest.tick(mc);return;}
         switch(++t){
             case 8 -> fixture(mc);
             case 45 -> {

@@ -8,7 +8,7 @@ import static org.lwjgl.glfw.GLFW.*;
 final class Flash {
     enum Gel {
         CLEAR("无色",1,1,1), HALF_CTO("半橙  ½ CTO",1,.75f,.48f), CTO("暖橙  CTO",1,.52f,.23f),
-        CTB("冷蓝  CTB",.38f,.65f,1), RED("红色",1,.055f,.025f), BLUE("蓝色",.055f,.19f,1),
+        CTB("冷蓝  CTB",.65f,.82f,1), RED("红色",1,.055f,.025f), BLUE("蓝色",.24f,.44f,.90f),
         CYAN("青色",.065f,.88f,1), GREEN("绿色",.12f,1,.18f), MAGENTA("洋红",1,.08f,.57f);
         final String label;
         final float r,g,b;
@@ -36,7 +36,7 @@ final class Flash {
     }
     String power(){return "1/"+(1<<(steps/3))+(steps%3==0?"":" -"+(steps%3)+"/3");}
     String summary(){return enabled?power()+"  "+gel.label:"关闭";}
-    private int gn(Viewfinder v){return v.kit.body==CameraKit.Body.INSTANT?10:32;}
+    private int gn(Viewfinder v){return v.kit.body==CameraKit.Body.INSTANT?6:16;}
     private double sync(Viewfinder v){return v.kit.body==CameraKit.Body.INSTANT?1:Math.min(1,250./Math.max(1,v.shutter()));}
     float strength(Viewfinder v){
         double t=v.aperture()*v.kit.lens.transmission;
