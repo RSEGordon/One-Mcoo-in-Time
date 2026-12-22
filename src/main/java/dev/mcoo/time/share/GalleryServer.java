@@ -29,6 +29,7 @@ public final class GalleryServer implements ModInitializer {
         boolean wall(){return kind==WALL;}
     }
     public void onInitialize(){
+        GalleryPolicy.register();
         PayloadTypeRegistry.serverboundPlay().register(TYPE,CODEC);
         PayloadTypeRegistry.clientboundPlay().register(TYPE,CODEC);
         ServerLifecycleEvents.SERVER_STARTED.register(GalleryServer::load);
@@ -41,7 +42,7 @@ public final class GalleryServer implements ModInitializer {
                 if(peer.out!=null){
                     try{
                         Entry entry=peer.out;
-                        if(library.get(entry.id)!=entry){peer.out=null;continue;}
+                        if(library.get(entry.id)!=entry || !GalleryPolicy.enabled(entry.wall()?HANGING:SHARING)){peer.out=null;continue;}
                         try(var file=new RandomAccessFile(entry.path().toFile(),"r")){
                             int size=Math.toIntExact(file.length());
                             if(size>MAX || peer.offset>=size){peer.out=null;continue;}
@@ -58,6 +59,7 @@ public final class GalleryServer implements ModInitializer {
     }
     private static void load(MinecraftServer server){
         library.clear();peers.clear();root=server.getWorldPath(LevelResource.ROOT).resolve("one_mcoo_gallery");
+        GalleryPolicy.load(root);
         if(!Files.isDirectory(root))return;
         try(var paths=Files.list(root)){
             for(Path f:paths.filter(x->x.toString().endsWith(".media") && Files.isRegularFile(x,LinkOption.NOFOLLOW_LINKS)).sorted(Comparator.comparingLong(x->x.toFile().lastModified())).toList()){
@@ -82,14 +84,30 @@ public final class GalleryServer implements ModInitializer {
     private static void refresh(MinecraftServer s,UUID id){
         for(var player:s.getPlayerList().getPlayers())if(ServerPlayNetworking.canSend(player,TYPE))ServerPlayNetworking.send(player,new MediaPacket(INVALIDATE,id));
     }
+    private static void flags(ServerPlayer p){
+        if(ServerPlayNetworking.canSend(p,TYPE))ServerPlayNetworking.send(p,new MediaPacket(FLAGS,NONE,0,GalleryPolicy.flags,new byte[0]));
+    }
+    static void changed(MinecraftServer s){
+        for(var p:s.getPlayerList().getPlayers())flags(p);
+        for(var peer:peers.values())if(peer.in!=null && !GalleryPolicy.enabled(peer.in.op==WALL?HANGING:SHARING))peer.in=null;
+    }
     private static void handle(MinecraftServer s,ServerPlayer p,MediaPacket m){
         if(root==null || !ServerPlayNetworking.canSend(p,TYPE))return;
         var peer=peers.computeIfAbsent(p.getUUID(),ignored->new Peer());long now=s.getTickCount();
         if(now-peer.window>=20){peer.window=now;peer.requests=0;}
         if(++peer.requests>80)return;
+        if(m.op()==FLAGS){flags(p);return;}
+        int feature=switch(m.op()){
+            case PRINT->PRINTING;case WALL,REMOVE,QUERY->HANGING;case GET,LIST,DELETE,PHOTO,VIDEO->SHARING;default->0;
+        };
+        if(!GalleryPolicy.enabled(feature)){
+            if(m.op()!=QUERY && m.offset()==0)text(p,NOTICE,"服务器已关闭此功能 · /omt 查看");
+            return;
+        }
         var existing=library.get(m.id());
         try{
             switch(m.op()){
+                case PRINT -> text(p,NOTICE,MapPrinter.message(MapPrinter.print(p,m.bytes(),s.getTickCount())));
                 case LIST -> {
                     var list=new StringBuilder();
                     for(var e:library.values())if(!e.wall())list.append(e.id).append('|').append(e.kind).append('|').append(e.author).append('|').append(e.owner.equals(p.getUUID())).append('\n');
@@ -103,7 +121,7 @@ public final class GalleryServer implements ModInitializer {
                 }
                 case REMOVE,DELETE -> {
                     if(existing==null || existing.wall()!=(m.op()==REMOVE))return;
-                    if(!existing.owner.equals(p.getUUID()) || existing.wall()&&!visible(p,m.id(),true)){text(p,NOTICE,"仅发布者可移除，请靠近展示框");return;}
+                    if(!existing.owner.equals(p.getUUID()) || existing.wall()&&!visible(p,m.id(),true)){text(p,NOTICE,existing.wall()?"仅发布者可移除，请靠近展示框":"只能删除自己发布的作品");return;}
                     Files.deleteIfExists(existing.path());library.remove(existing.id);
                     if(existing.wall())refresh(s,m.id());text(p,NOTICE,"已移除共享内容");
                 }
@@ -116,7 +134,8 @@ public final class GalleryServer implements ModInitializer {
                     peer.last=now;peer.in=Transfer.receive(peer.in,m);
                     if(peer.in==null || !peer.in.done())return;
                     var upload=peer.in;peer.in=null;
-                    if(library.size()>=128 || library.values().stream().filter(e->e.owner.equals(p.getUUID())).count()>=24){text(p,NOTICE,"共享空间已满，请先移除旧作品");return;}
+                    boolean wall=m.op()==WALL;
+                    if(library.values().stream().filter(e->e.wall()==wall).count()>=128 || library.values().stream().filter(e->e.wall()==wall && e.owner.equals(p.getUUID())).count()>=24){text(p,NOTICE,"共享空间已满，请先移除旧作品");return;}
                     if(m.op()==WALL && (!visible(p,m.id(),true)||existing!=null))return;
                     if(m.op()!=WALL && !signature(upload.data,m.op())){text(p,NOTICE,"仅支持 JPEG 和 MP4");return;}
                     var entry=new Entry(m.op()==WALL?m.id():UUID.randomUUID(),p.getUUID(),m.op(),p.getGameProfile().name().replaceAll("[^a-zA-Z0-9_]","_"));

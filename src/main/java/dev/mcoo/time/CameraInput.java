@@ -105,12 +105,14 @@ final class CameraInput {
         return true;
     }
     boolean mouseReleased(MouseButtonEvent e) {
+        if(v.album.open)v.album.release();
         v.equipment.rotating=false;
         if (e.button() == GLFW_MOUSE_BUTTON_MIDDLE) v.middle = false;
         if (e.button() == GLFW_MOUSE_BUTTON_LEFT) v.touching=false;
         return true;
     }
     boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
+        if(v.album.open){if(e.button()==GLFW_MOUSE_BUTTON_LEFT)v.overlay.albumDrag(v,dx,dy);return true;}
         if(v.signing!=null || v.folders.open || v.colorPanel.open)return true;
         if(v.equipment.open && v.equipment.rotating){v.equipment.rotate(dx/v.width);v.overlay.invalidate();return true;}
         if(v.capture.drive()!=null && (v.capture.tiles()!=null || v.capture.drive().stack!=TimedDrive.Stack.OFF))return true;

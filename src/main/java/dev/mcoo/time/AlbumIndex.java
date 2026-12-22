@@ -6,6 +6,7 @@ import java.util.function.BooleanSupplier;
 
 /** Background catalog scan: group companions by path, never by bare file name. */
 record AlbumIndex(List<Path> shots,List<Path> legacy,Set<Path> raws,List<Path> rolls) {
+    static boolean edited(Path base){return base.getParent().endsWith("Edits") || base.getFileName().toString().contains("_EDIT_");}
     static AlbumIndex scan(Path folder,CameraKit.Body camera,Library catalog,BooleanSupplier cancelled) throws java.io.IOException {
         Files.createDirectories(folder);
         Map<Path,Long> shots=new HashMap<>();
@@ -30,6 +31,7 @@ record AlbumIndex(List<Path> shots,List<Path> legacy,Set<Path> raws,List<Path> r
         for(var path:ordered){
             if(cancelled.getAsBoolean())return null;
             if(FilmRoll.published(path.getParent())!=(camera==CameraKit.Body.FILM))continue;
+            if(path.getParent().endsWith("Edits")){list.add(path);continue;}
             var source=Library.source(path);
             if(source==expected)list.add(path);
             else if(source==Library.Source.LEGACY && camera==CameraKit.Body.DIGITAL)unknown.add(path);

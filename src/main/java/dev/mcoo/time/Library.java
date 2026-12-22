@@ -56,21 +56,18 @@ final class Library {
             Files.move(tmp,root.resolve(".ratings.properties"),StandardCopyOption.REPLACE_EXISTING);
         } catch(IOException e){marks.setProperty(key,old);throw e;}
     }
-    void archive(Path base) throws IOException {
-        Path dir=owner(base).resolve(".trash").resolve(Long.toString(System.currentTimeMillis()));
-        Files.createDirectories(dir);
-        var moved=new ArrayList<Path>();
-        try {
-            for(String ext:List.of("png","jpg","tif","exr","dng")) {
-                Path file=Path.of(base+"."+ext);
-                if(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)) {
-                    Files.move(file,dir.resolve(file.getFileName()));moved.add(file);
-                }
-            }
-        }catch(IOException error){
-            for(Path file:moved)Files.move(dir.resolve(file.getFileName()),file);
-            throw error;
+    MediaTrash archive(Path base) throws IOException {
+        var files=new ArrayList<Path>();
+        for(String ext:List.of("png","jpg","tif","exr","dng")) {
+            Path file=Path.of(base+"."+ext);
+            if(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))files.add(file);
         }
+        var log=base.getParent().resolve("Log");
+        if(Files.isDirectory(log,LinkOption.NOFOLLOW_LINKS))for(var curve:CameraCurve.ALL){
+            var file=log.resolve(base.getFileName()+"_"+curve.id+".tif");
+            if(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))files.add(file);
+        }
+        return MediaTrash.move(owner(base),files);
     }
     Path contactSheet(Path folder,List<Path> frames)throws IOException {
         int columns=Math.min(6,Math.max(2,(int)Math.ceil(Math.sqrt(frames.size()))));

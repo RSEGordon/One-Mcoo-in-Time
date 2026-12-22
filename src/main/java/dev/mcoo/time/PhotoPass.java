@@ -23,6 +23,7 @@ final class PhotoPass {
     private int probe, focusTexture, magnifier;
     private int flashProgram,flashLens,flashScene,flashLayer;
     private final MistPass mist=new MistPass();
+    private final VideoLogPass logPass=new VideoLogPass();
     boolean flashed;
     private void init() {
         probe=screenProgram(PROBE);
@@ -370,7 +371,7 @@ final class PhotoPass {
             glActiveTexture(GL_TEXTURE2);
             glBindSampler(2,0);
             glBindTexture(GL_TEXTURE_2D,glow);
-            bindLut(raw&&!stacking?null:o.lut);
+            bindLut(raw&&!stacking&&!capture.asyncLog()?null:o.lut);
             opticalUniforms(program,v,depth,projection,linearInput);
             glUniform1i(uniform("resolveStack"),0);
             glUniform1i(uniform("pulse"),11);
@@ -432,7 +433,22 @@ final class PhotoPass {
                 stackDrawn=true;
             } else {
                 glDrawArrays(GL_TRIANGLES, 0, 3);
+                if(raw && capture.asyncLog())logPass.draw(capture.recordingCurve(),sensor,width,height);
                 if (raw) transfer(exposure.rgb,false);
+                if(raw && capture.asyncLog()){
+                    // This frame already has optics, exposure and WB. Reuse the linear
+                    // sensor image for display instead of repeating the lens pipeline.
+                    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color.glId(),0);
+                    glUseProgram(program);
+                    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,sensor);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+                    glUniform1i(uniform("resolveStack"),1);
+                    glUniform1f(uniform("elapsedGain"),1);
+                    glUniform1i(uniform("rawOutput"),0);
+                    glUniform1f(uniform("warmth"),0);glUniform1f(uniform("wbTint"),0);
+                    glDrawArrays(GL_TRIANGLES,0,3);
+                    rawGuide=false;stackDrawn=true;
+                }
             }
         } catch (RuntimeException e) {
             failed = true;
@@ -605,6 +621,7 @@ final class PhotoPass {
             if (upload) glTexSubImage2D(GL_TEXTURE_2D,0,0,0,width,height,GL_RGB,GL_FLOAT,rgb);
             else {
                 if(capture.tiles()!=null)capture.tiles().readRaw();
+                else if(capture.asyncLog())capture.enqueueLog(width,height);
                 else {
                     glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
                     glReadPixels(0,0,width,height,GL_RGB,GL_FLOAT,rgb);
@@ -617,6 +634,7 @@ final class PhotoPass {
     }
 
     private void releaseSensor() {
+        logPass.resize();
         mist.resize();
         if(flashScene!=0)glDeleteTextures(flashScene);
         if(flashLayer!=0)glDeleteTextures(flashLayer);
@@ -633,6 +651,7 @@ final class PhotoPass {
     }
 
     void close() {
+        logPass.close();
         mist.close();
         if(flashProgram!=0)glDeleteProgram(flashProgram);
         if(flashLens!=0)glDeleteProgram(flashLens);

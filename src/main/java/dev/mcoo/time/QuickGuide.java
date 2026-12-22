@@ -90,12 +90,13 @@ final class QuickGuide {
                 text(g,hint,r.x+80,r.y+47,13,hot?Color.BLACK:amber);
             }
             if(v.film())text(g,"滚轮调焦    A 光圈    − / = 快门    D 纯取景",77,113,15,dim);
-            else if(!v.kit.digital())text(g,"固定泛焦    [ / ] 曝光补偿    回放单张按 B 装裱",0,55,15,dim);
+            else if(!v.kit.digital())text(g,"固定泛焦    [ / ] 曝光补偿    Backspace 回放",0,55,15,dim);
             if(v.kit.digital()){
                 g.setColor(amber);g.fillRoundRect(-332,142,177,36,7,7);
                 text(g,"影像监控台 · 剪辑 / 分享",-244,165,14,Color.BLACK);
             }
-            text(g,"游戏中 "+RideRecorder.monitorKey()+" 监控台   上车 "+RideRecorder.recordKey()+" 录像   ·   回放 B 装裱   F6 本地   F9 全服",v.kit.digital()?87:0,164,13,dim);
+            String shortcuts="回放 V 视频"+(GalleryClient.sharing()?"   U 分享":"")+(GalleryClient.hanging()?"   F9 挂画":"")+(GalleryClient.printing()?"   M 印图":"");
+            text(g,"游戏中 "+RideRecorder.monitorKey()+" 监控台   上车 "+RideRecorder.recordKey()+" 录像   ·   "+shortcuts,v.kit.digital()?87:0,164,13,dim);
             text(g,"界面大小",-293,207,14,Color.WHITE);
             for(int i=0;i<CameraKit.SCALES.length;i++){
                 var r=scale(i);boolean active=v.kit.uiScale()==i;

@@ -8,7 +8,8 @@ import java.util.*;
 
 /** No client-supplied filenames. Frame images are fixed size RGB, not compressed media. */
 public record MediaPacket(int op,UUID id,int offset,int total,byte[] bytes) implements CustomPacketPayload {
-    public static final int LIST=1,GET=2,PHOTO=3,VIDEO=4,WALL=5,QUERY=6,REMOVE=7,NOTICE=8,INVALIDATE=9,DELETE=10;
+    public static final int LIST=1,GET=2,PHOTO=3,VIDEO=4,WALL=5,QUERY=6,REMOVE=7,NOTICE=8,INVALIDATE=9,DELETE=10,PRINT=11,FLAGS=12;
+    public static final int SHARING=1,HANGING=2,PRINTING=4;
     public static final int SIDE=256,RGB=SIDE*SIDE*3,CHUNK=24576,MAX=16*1024*1024;
     public static final UUID NONE=new UUID(0,0);
     public static final Type<MediaPacket> TYPE=new Type<>(Identifier.fromNamespaceAndPath("one_mcoo_in_time","gallery_v1"));

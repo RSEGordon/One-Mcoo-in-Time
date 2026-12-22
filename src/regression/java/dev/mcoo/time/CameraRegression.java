@@ -61,6 +61,19 @@ public final class CameraRegression {
             check(reopened.favorite(a) && reopened.rating(a)==5 && reopened.note(a).isEmpty(),"current catalog");
             check(!reopened.favorite(b) && reopened.note(b).equals("previous"),"legacy catalog");
             check(!reopened.sequence(b) && reopened.sequence(previous.resolve("BURST_DIGITAL/000001")),"sequence owner");
+            var print=Files.writeString(current.resolve("same_DIGITAL.png"),"preview");
+            var raw=Files.writeString(current.resolve("same_DIGITAL.exr"),"linear");
+            var log=Files.writeString(Files.createDirectory(current.resolve("Log")).resolve("same_DIGITAL_LogC4.tif"),"log");
+            var trash=reopened.archive(a);
+            check(!Files.exists(print) && !Files.exists(raw) && !Files.exists(log),"group deletion");
+            Files.writeString(print,"another photo");
+            try{trash.restore();throw new AssertionError("restore overwrote photo");}catch(java.nio.file.FileAlreadyExistsException expected){}
+            check(!Files.exists(raw) && !Files.exists(log) && Files.readString(print).equals("another photo"),"undo rollback");
+            Files.delete(print);trash.restore();
+            check(Files.readString(raw).equals("linear") && Files.readString(log).equals("log"),"recover companions");
+            var jpeg=AlbumShare.jpeg(new java.awt.image.BufferedImage(2000,1000,java.awt.image.BufferedImage.TYPE_INT_RGB));
+            var copy=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
+            check(copy.getWidth()==1280 && copy.getHeight()==640,"share dimensions");
         } finally {
             try(var paths=Files.walk(root)){
                 for(var path:paths.sorted(java.util.Comparator.reverseOrder()).toList())Files.delete(path);

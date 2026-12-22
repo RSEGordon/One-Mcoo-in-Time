@@ -19,30 +19,40 @@ public final class GalleryClient implements ClientModInitializer {
     private static Transfer upload,download;
     private static UUID requested;
     private static long lastQuery,lastChunk;
+    private static long receiptDeadline;
+    private static int flags=-1;
+    private static int retries;
+    static boolean hanging(){return flags>=0 && (flags&HANGING)!=0;}
+    static boolean printing(){return flags>=0 && (flags&PRINTING)!=0;}
+    static boolean sharing(){return flags>=0 && (flags&SHARING)!=0;}
     static boolean online(){return Minecraft.getInstance().getConnection()!=null && ClientPlayNetworking.canSend(TYPE);}
     public void onInitializeClient(){
         ClientPlayNetworking.registerGlobalReceiver(TYPE,(packet,c)->receive(packet));
         ClientPlayConnectionEvents.DISCONNECT.register((connection,mc)->mc.execute(()->{
-            upload=download=null;requested=null;works.clear();queried.clear();status="";WallPrint.clear();
+            upload=download=null;requested=null;works.clear();queried.clear();status="";receiptDeadline=0;flags=-1;retries=0;WallPrint.clear();
         }));
         ClientTickEvents.END_CLIENT_TICK.register(mc->{
             RideRecorder.tick(mc);
+            if(mc.player!=null && flags<0 && retries<3 && mc.player.tickCount%20==1 && online()){send(FLAGS,NONE);retries++;}
             if(upload!=null && online()){
                 for(int i=0;i<2 && !upload.done();i++)ClientPlayNetworking.send(upload.next());
-                if(upload.done())upload=null;
+                if(upload.done()){upload=null;receiptDeadline=System.nanoTime()+12_000_000_000L;}
                 else status="上传中  "+upload.progress()+"%";
             }
+            if(receiptDeadline!=0 && System.nanoTime()>receiptDeadline){receiptDeadline=0;status="服务器响应超时，请检查后重试";}
             if((download!=null || requested!=null) && System.nanoTime()-lastChunk>10_000_000_000L){download=null;requested=null;status="下载超时，请重试";}
         });
     }
     static void send(int op,UUID id){
         if(!online()){status="本服未启用共享";return;}
         if(op==GET){if(download!=null || requested!=null)return;requested=id;lastChunk=System.nanoTime();status="正在请求作品…";}
+        if(op==REMOVE)status="已请求取下共享画";
         ClientPlayNetworking.send(new MediaPacket(op,id));
     }
     static String upload(int op,UUID id,byte[] data){
         if(!online())return "本服未启用共享";
-        if(upload!=null)return "请等待上次上传完成";
+        if(op==PRINT?!printing():op==WALL?!hanging():!sharing())return "服务器已关闭此功能 · /omt 查看";
+        if(upload!=null || receiptDeadline!=0)return "请等待上次上传完成";
         if(data.length>MAX)return "超过 16 MiB，请缩短片段";
         upload=new Transfer(op,id,data);return status="正在上传到本服…";
     }
@@ -55,10 +65,20 @@ public final class GalleryClient implements ClientModInitializer {
     }
     private static void receive(MediaPacket p){
         switch(p.op()){
+            case FLAGS -> {
+                flags=p.total()&7;
+                if(!hanging()){queried.clear();WallPrint.clear();}
+                if(!sharing()){works.clear();requested=null;}
+                if(upload!=null && !(upload.op==WALL?hanging():upload.op==PRINT?printing():sharing())){upload=null;status="服务器已关闭此功能";}
+                if(download!=null && !(download.op==WALL?hanging():sharing()))download=null;
+                var view=Viewfinder.active();if(view!=null)view.overlay.invalidate();
+            }
             case INVALIDATE -> {queried.remove(p.id());WallPrint.removeShared(p.id());}
             case NOTICE -> {
+                receiptDeadline=0;
                 status=new String(p.bytes(),StandardCharsets.UTF_8);RideRecorder.hint(status);
-                if(Minecraft.getInstance().gui.screen() instanceof MediaConsole)send(LIST,NONE);
+                if(upload!=null && (status.startsWith("上传忙") || status.startsWith("请靠近") || status.startsWith("服务器已关闭")))upload=null;
+                if(sharing() && Minecraft.getInstance().gui.screen() instanceof MediaConsole)send(LIST,NONE);
             }
             case LIST -> {
                 works.clear();

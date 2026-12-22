@@ -107,7 +107,7 @@ final class CapturePipeline implements AutoCloseable {
         if(job.video() && kit.stock()!=null) { status="延时视频需要数码机身"; return false; }
         if(job.output.hdr && !supportsHdr()) { status="当前光影不支持 HDR"; return false; }
         if(kit.remaining()==0) { status="胶卷已用完，请换卷"; return false; }
-        if(job.video()) video.start(kit,true);
+        if(job.video()) video.start(kit,true,clair.gpuBase());
         run=job;
         status="正在定时拍摄…";
         return true;
@@ -127,6 +127,9 @@ final class CapturePipeline implements AutoCloseable {
     }
 
     void beginFrame() {
+        if(video.asynchronous()){
+            try{video.drain(false);}catch(RuntimeException e){fail(e);return;}
+        }
         if(run==null) return;
         long now=System.nanoTime();
         run.lastFrame=now;
@@ -168,7 +171,7 @@ final class CapturePipeline implements AutoCloseable {
         } else if (owner.kit.stock()!=null) status = "请切换到数码机身录像";
         else if (owner.kit.log && !supportsHdr()) status = "Log 录像需要兼容 HDR 光影 · 可切换 MP4";
         else if (!pending && !writing() && !LogRecorder.finishing) {
-            video.start(owner.kit,false);
+            video.start(owner.kit,false,clair.gpuBase());
         }
     }
 
@@ -255,7 +258,7 @@ final class CapturePipeline implements AutoCloseable {
         }
         try {
             if (clair.gpuBase()) {
-                if(!stacking() && tiles()==null) hdr=linearBuffer();
+                if(!stacking() && tiles()==null && !asyncLog()) hdr=linearBuffer();
                 lightAdded=view.layers.combined!=0;
             }
             view.pass.expose(view,targets,hdr,w,h,afterBeams,movieFrame);
@@ -298,8 +301,12 @@ final class CapturePipeline implements AutoCloseable {
         return hdr;
     }
 
+    boolean asyncLog(){return movieFrame && video.asynchronous() && video.log() && clair.gpuBase();}
+    CameraCurve recordingCurve(){return video.curve();}
+    void enqueueLog(int width,int height){video.enqueue(width,height);}
     private void finishFrame() {
         pending = false;
+        if(asyncLog()){cancelPending();return;}
         if (format.hdr && hdr == null && (tiles()==null || baseTexture==0)) { if(run!=null) stopDrive(false); cancelPending(); status = "未找到 composite5 输入，已取消"; return; }
         if (movieFrame && video.log()) {
             try {
@@ -353,6 +360,7 @@ final class CapturePipeline implements AutoCloseable {
                 if(tiles()!=null) {
                     tiles().readPrint();save(width,height,null,w,h,null,lightAdded);return;
                 }
+                if(movieFrame && video.asynchronous()){video.enqueue(width,height);return;}
                 int[] pixels = movieFrame?video.displayBuffer(width*height):new int[width*height];
                 glGetTexImage(GL_TEXTURE_2D, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
                 if (movieFrame) {

@@ -58,6 +58,7 @@ final class FinderDisplay {
 
     void invalidate() { dirty = true; }
     void albumClick(Viewfinder v,double x,double y,boolean back){v.album.click(x/v.width,y/v.height,w,h,back);invalidate();}
+    void albumDrag(Viewfinder v,double dx,double dy){v.album.drag(dx/v.width,dy/v.height,w,h);invalidate();}
     void close() {
         if (texture != null) Minecraft.getInstance().getTextureManager().release(ID);
         texture = null;

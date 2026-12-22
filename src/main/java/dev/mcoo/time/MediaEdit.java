@@ -6,7 +6,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /** Immutable edit decision. Preview, local export and the sharing proxy use the same filters. */
-record MediaEdit(Path source,double start,double end,int exposure,int contrast,int saturation,int warmth,int crop) {
+record MediaEdit(Path source,double start,double end,int exposure,int contrast,int saturation,int warmth,int crop,double zoom,double anchorX,double anchorY) {
     static final String[] CROPS={"原画幅","16:9","4:3","1:1","9:16"};
     static final int W=512,H=288;
     boolean video(){return source.toString().matches("(?i).*\\.(mov|mp4)$");}
@@ -37,7 +37,11 @@ record MediaEdit(Path source,double start,double end,int exposure,int contrast,i
             var dir=source.getParent().resolve("LUTs");c.writeLut(dir);
             filters.add("lut3d=file="+c.lut());break;
         }
-        if(crop>0){String ratio=CROPS[crop].replace(':','/');filters.add("crop='min(iw,ih*"+ratio+")':'min(ih,iw/("+ratio+"))'");}
+        if(crop>0 || zoom>1){
+            String ratio=crop==0?"iw/ih":CROPS[crop].replace(':','/');
+            String w="min(iw,ih*("+ratio+"))/"+zoom,h="min(ih,iw/("+ratio+"))/"+zoom;
+            filters.add("crop='"+w+"':'"+h+"':'(iw-ow)*"+anchorX+"':'(ih-oh)*"+anchorY+"'");
+        }
         if(exposure!=0)filters.add("exposure=exposure="+(exposure/3.));
         if(warmth!=0)filters.add("colorbalance=rm="+(warmth*.025)+":bm="+(-warmth*.025));
         if(contrast!=0 || saturation!=0)filters.add("eq=contrast="+(1+contrast*.05)+":saturation="+(1+saturation*.1));

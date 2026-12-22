@@ -9,9 +9,8 @@ import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.Vec3;
 
-/** Separate local and server textures, keyed by frame UUID. Never changes server items. */
+/** Server-backed textures only, keyed by frame UUID. */
 public final class WallPrint {
-    private static final Map<UUID,Identifier> prints=new HashMap<>();
     private static final Map<UUID,Identifier> shared=new LinkedHashMap<>();
     private static UUID confirmFrame;
     private static long confirmUntil;
@@ -19,8 +18,7 @@ public final class WallPrint {
     private static boolean confirmRemoval;
     static void clear(){
         var textures=Minecraft.getInstance().getTextureManager();
-        prints.values().forEach(textures::release);shared.values().forEach(textures::release);
-        prints.clear();shared.clear();
+        shared.values().forEach(textures::release);shared.clear();
         confirmFrame=null;confirmImage.clear();
     }
     static void removeShared(UUID id){var old=shared.remove(id);if(old!=null)Minecraft.getInstance().getTextureManager().release(old);}
@@ -32,9 +30,9 @@ public final class WallPrint {
         shared.put(id,register(image,"server/"+id));
     }
     public static Identifier lookup(ItemFrame frame){
-        if(!frame.getItem().isEmpty())return null;
+        if(!GalleryClient.hanging() || !frame.getItem().isEmpty())return null;
         var id=frame.getUUID();if(!shared.containsKey(id))GalleryClient.query(frame);
-        return shared.getOrDefault(id,prints.get(id));
+        return shared.get(id);
     }
     private static ItemFrame target(Minecraft mc){
         var camera=mc.gameRenderer.mainCamera();
@@ -49,13 +47,13 @@ public final class WallPrint {
         }
         return nearest;
     }
-    static String toggle(BufferedImage photo,boolean publish){
+    static String toggle(BufferedImage photo){
+        if(!GalleryClient.hanging())return "本服未启用挂画 · /omt wall on";
         var mc=Minecraft.getInstance();
         var frame=target(mc);
         if(frame==null || !frame.getItem().isEmpty())
             return "请对准空物品展示框";
-        if(publish){
-            if(!GalleryClient.online())return "本服未安装共享组件 · F6 可本地挂画";
+        {
             boolean removal=shared.containsKey(frame.getUUID());
             if(!frame.getUUID().equals(confirmFrame) || confirmImage.get()!=photo || removal!=confirmRemoval || System.nanoTime()>confirmUntil){
                 confirmFrame=frame.getUUID();confirmImage=new java.lang.ref.WeakReference<>(photo);confirmRemoval=removal;confirmUntil=System.nanoTime()+5_000_000_000L;
@@ -72,12 +70,6 @@ public final class WallPrint {
             }
             return GalleryClient.upload(dev.mcoo.time.share.MediaPacket.WALL,frame.getUUID(),rgb);
         }
-        if(shared.containsKey(frame.getUUID()))return "共享画 · F9 申请取下";
-        var old=prints.remove(frame.getUUID());
-        if(old!=null){mc.getTextureManager().release(old);return "已取下照片";}
-        if(prints.size()>=32)return "本次游戏已挂满 32 张，请先取下一张";
-        prints.put(frame.getUUID(),register(PrintMount.current().render(photo,512),"wall/"+frame.getUUID()));
-        return "已挂上照片 · 本次游戏本地可见";
     }
     private static Identifier register(BufferedImage paper,String name){
         var mc=Minecraft.getInstance();int side=paper.getWidth();

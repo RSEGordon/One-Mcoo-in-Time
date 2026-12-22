@@ -22,7 +22,7 @@ final class MediaTest {
     static void tick(Minecraft mc){
         if(Capture.busy())return;
         switch(++t){
-            case 10 -> command(mc,"gamemode creative @s","tp @s 1700.5 250 206.5 0 0","time set midnight","kill @e[tag=mediaTest]",
+            case 10 -> command(mc,"omt wall on","gamemode creative @s","tp @s 1700.5 250 206.5 0 0","time set midnight","kill @e[tag=mediaTest]",
                     "fill 1693 250 207 1707 260 224 air","fill 1696 249 205 1704 249 220 stone","fill 1699 250 209 1701 254 209 stone",
                     "summon sheep 1700.5 250 212 {Tags:[\"mediaTest\"],NoAI:1b,Silent:1b}");
             case 50 -> {
@@ -73,7 +73,7 @@ final class MediaTest {
             }
             case 423 -> {
                 var image=new java.awt.image.BufferedImage(300,300,1);var g=image.createGraphics();g.setColor(java.awt.Color.ORANGE);g.fillRect(0,0,300,300);g.dispose();
-                log("confirm "+WallPrint.toggle(image,true));log("frame "+WallPrint.toggle(image,true));
+                log("confirm "+WallPrint.toggle(image));log("frame "+WallPrint.toggle(image));
             }
             case 454 -> {
                 var frames=mc.level.getEntitiesOfClass(ItemFrame.class,mc.player.getBoundingBox().inflate(6));

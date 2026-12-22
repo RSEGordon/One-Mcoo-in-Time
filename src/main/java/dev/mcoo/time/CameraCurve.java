@@ -21,6 +21,8 @@ final class CameraCurve {
         default->name+" / "+gamut.replace("ITU-R BT.","Rec.").replace("ARRI Wide Gamut ","AWG");
     };}
     static CameraCurve find(String key){return ALL.stream().filter(c->c.id.equals(key)).findFirst().orElse(SONY);}
+    float[] primaries(){return this==SONY?new float[]{.64567948f,.25911455f,.09520598f,.08753000f,.75969956f,.15277045f,.03695742f,.12928090f,.83376167f}:matrix;}
+    float[] samples(){return table;}
     private static List<CameraCurve> load(){
         var list=new ArrayList<CameraCurve>();list.add(SONY);
         try(var in=new BufferedReader(new InputStreamReader(CameraCurve.class.getResourceAsStream(ROOT+"index.txt"),java.nio.charset.StandardCharsets.UTF_8))){

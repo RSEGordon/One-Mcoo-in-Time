@@ -60,6 +60,8 @@ public final class Smoke {
         if(mc.getSingleplayerServer()==null || !mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("stableLab"))throw new AssertionError("sandbox only");
         if(Boolean.getBoolean("mcoo.soundTest")){SoundTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.mediaTest")){MediaTest.tick(mc);return;}
+        if(Boolean.getBoolean("mcoo.albumTest")){AlbumTest.tick(mc);return;}
+        if(Boolean.getBoolean("mcoo.bench")){VideoBench.tick(mc);return;}
         if(Capture.busy())return;
         if(Boolean.getBoolean("mcoo.flashTest")){FlashTest.tick(mc);return;}
         switch(++t){

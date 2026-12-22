@@ -44,7 +44,14 @@ final class MediaFolders {
     static List<Path> sources(CameraKit.Body body){
         var result=new LinkedHashSet<Path>();
         for(String s:projects())result.add(GAME.resolve(s).resolve(subdir(body)));
+        if(body==CameraKit.Body.DIGITAL || body==CameraKit.Body.ACTION)
+            for(String s:projects())result.add(GAME.resolve(s).resolve("Edits"));
         result.add(oldPhotos());return List.copyOf(result);
+    }
+    static List<Path> videoSources(){
+        var dirs=new LinkedHashSet<Path>();
+        for(String s:projects())for(String sub:List.of("Videos","Edits","Inbox"))dirs.add(GAME.resolve(s).resolve(sub));
+        dirs.add(GAME.resolve("videos/OneMcooInTime"));return List.copyOf(dirs);
     }
     static Path pending(Path film,String roll){
         // Resume the actual cartridge, even if its first exposure predates the output setting.
