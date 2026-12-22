@@ -23,6 +23,10 @@ record Shot(LocalDateTime time,float mm,float aperture,double seconds,int iso,in
         return String.format(Locale.ROOT,"%.1fmm  F%s  %s  ISO %d  %+.1f EV  %dK",mm,aperture,speed,iso,thirds/3.,kelvin)+medium;
     }
     void print(BufferedImage image,String ext,OutputStream stream) throws IOException {
+        if(ext.equals("tif")){
+            if(!ImageIO.write(image,ext,stream))throw new IOException("TIFF encoder missing");
+            return;
+        }
         ByteArrayOutputStream encoded=new ByteArrayOutputStream();
         if(!ImageIO.write(image,ext,encoded))throw new IOException("Encoder unavailable: "+ext);
         byte[] data=encoded.toByteArray(),meta=Dng.metadata(this);

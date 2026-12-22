@@ -17,6 +17,8 @@ public final class CameraScreen extends Screen {
     public static final KeyMapping OPEN = new KeyMapping("key.one_mcoo_in_time.camera",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F8,
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath("one_mcoo_in_time", "camera")));
+    public static final KeyMapping RECORD=new KeyMapping("key.one_mcoo_in_time.ride",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_F6,OPEN.getCategory());
+    public static final KeyMapping MONITOR=new KeyMapping("key.one_mcoo_in_time.monitor",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_F7,OPEN.getCategory());
     private HiOreHost host;
     private OreLabel status;
     private String previous;

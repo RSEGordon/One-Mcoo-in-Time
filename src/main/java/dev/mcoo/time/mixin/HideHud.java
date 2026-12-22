@@ -11,6 +11,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class HideHud {
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
     private void time$hide(CallbackInfo ci) {
-        if (Viewfinder.active() != null) ci.cancel();
+        if (Viewfinder.active() != null && !dev.mcoo.time.RideRecorder.running()) ci.cancel();
     }
 }

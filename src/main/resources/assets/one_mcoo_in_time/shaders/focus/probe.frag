@@ -16,15 +16,16 @@ void main() {
     }
     measured=abs(a[4]-center)<.03*center ? center : a[4];
     if(subjectBox.z>0.0) {
-        // A flower or railing may cross the box center. Test the upper body
-        // and shoulders for a visible surface at the subject's depth.
+        // An occluder at the aim point cannot be overruled by a shoulder tap.
+        if(measured<subjectBox.z-subjectBox.w)return;
         float nearest=1e8;
+        int matches=0;
         for(int i=0;i<9;i++) {
             vec2 offset=vec2(i%3-1,i/3-1)*subjectBox.xy*.24;
             float tap=distanceAt(p+offset);
-            if(abs(tap-subjectBox.z)<=subjectBox.w) nearest=min(nearest,tap);
+            if(abs(tap-subjectBox.z)<=subjectBox.w){nearest=min(nearest,tap);matches++;}
         }
-        if(nearest<1e8) measured=nearest;
+        measured=matches>=2?nearest:1e8;
         return;
     }
     if((reverseDepth?textureLod(depthMap,p,0.0).r<=.0000001:textureLod(depthMap,p,0.0).r>=.9999999) && measured>=center*.999

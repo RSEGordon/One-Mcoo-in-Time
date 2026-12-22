@@ -101,7 +101,7 @@ final class Album {
             if(ticket!=revision)return;
             Page next;
             try {
-                Path print=find(base,"png","jpg");
+                Path print=find(base,"png","jpg","tif");
                 if(!raw && print!=null) next=new Page(ImageIO.read(print.toFile()),FilmRoll.blank(base)?"未曝光":Negative.caption(print),"");
                 else {
                     Path file=find(base,"exr","dng");
@@ -360,8 +360,8 @@ final class Album {
                 if(roll>=0){index=(int)all.stream().filter(p->p.getParent().equals(base.getParent()) && p.compareTo(base)<0).count();positive=false;loadedRoll=-1;openStrip(false);}return;
             }
         }
-        if(k==GLFW_KEY_F6 && !grid && !develop && page.image!=null){
-            page=new Page(page.image,page.caption,WallPrint.toggle(page.image));return;
+        if((k==GLFW_KEY_F6 || k==GLFW_KEY_F9) && !grid && !develop && page.image!=null){
+            page=new Page(page.image,page.caption,WallPrint.toggle(page.image,k==GLFW_KEY_F9));return;
         }
         if(k==GLFW_KEY_E && roll>=0 && !develop && (!grid || cells!=null)){contactSheet();return;}
         if(k==GLFW_KEY_F4 && !grid && !develop){draft=library.note(photos.get(index));return;}
@@ -401,7 +401,8 @@ final class Album {
             items.add(new Action(filmOnly?"G 胶片条":"G 索引",GLFW_KEY_G));items.add(new Action("Z 放大",GLFW_KEY_Z));
             if(filmOnly){items.add(new Action("P 扫描",GLFW_KEY_P));items.add(new Action("C 裁片",GLFW_KEY_C));}
             else if(!photos.isEmpty() && raws.contains(photos.get(index)))items.add(new Action("D 显影",GLFW_KEY_D));
-            items.add(new Action("B 装裱",GLFW_KEY_B));items.add(new Action("F6 挂画",GLFW_KEY_F6));
+            items.add(new Action("B 装裱",GLFW_KEY_B));items.add(new Action("F6 本地",GLFW_KEY_F6));
+            if(GalleryClient.online())items.add(new Action("F9 全服",GLFW_KEY_F9));
             items.add(new Action(!photos.isEmpty() && library.favorite(photos.get(index))?"S 取消收藏":"S 收藏",GLFW_KEY_S));
             if(!filmOnly)items.add(new Action("Del 移除",GLFW_KEY_DELETE));
         }

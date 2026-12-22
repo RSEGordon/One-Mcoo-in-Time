@@ -16,7 +16,7 @@ record AlbumIndex(List<Path> shots,List<Path> legacy,Set<Path> raws,List<Path> r
             try(var paths=Files.walk(source,2)) {
                 paths.filter(p->Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)).forEach(p->{
                     String n=p.getFileName().toString();
-                    if(n.matches(".+\\.(png|jpg|dng|exr)")){
+                    if(!p.getParent().getFileName().toString().equals("Log") && n.matches(".+\\.(png|jpg|tif|dng|exr)")){
                         var base=p.resolveSibling(n.substring(0,n.length()-4));
                         shots.merge(base,p.toFile().lastModified(),Math::max);
                         if(n.endsWith(".dng") || n.endsWith(".exr"))rawFiles.add(base);

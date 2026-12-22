@@ -92,7 +92,14 @@ final class CameraSession {
             timing.step=m.get("step",2,1,3);timing.planes=m.get("planes",5,3,15);timing.span=m.get("span",2,1,4);
             if(timing.burst!=0 || drive!=0 || timing.stack!=TimedDrive.Stack.OFF)timing.intervalPhotos=false;
         }
+        if(kit.action())panFocus();
         return true;
+    }
+    private void panFocus(){
+        af.select(Focus.Mode.MANUAL);af.manualDistance(2.5f);af.center();
+        af.peaking=false;af.zoom=0;af.target=Focus.Target.OFF;
+        if(timing.stack.focus())timing.stack=TimedDrive.Stack.OFF;
+        timing.continuous=false;
     }
     void resetShooting() {
         optics=new Optics();af=new Focus();timing=new TimedDrive();ae=new Exposure();
@@ -127,6 +134,7 @@ final class CameraSession {
         optics.blades=kit.body==CameraKit.Body.INSTANT || kit.lens==LensSpec.FREE?6:kit.lens.blades;
         optics.profile(kit.lens,kit.body==CameraKit.Body.INSTANT);
         af.minimum=optics.minimum();
+        if(kit.action())panFocus();
         if(!kit.digital()){
             af.area=Focus.Area.CENTER;af.target=Focus.Target.OFF;af.peaking=false;af.zoom=0;
             af.select(Focus.Mode.MANUAL);

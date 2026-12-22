@@ -20,22 +20,23 @@ final class QuickGuide {
             STAR=new Entry("星芒强度","Shift + O",v->v.filters.stars(v)),
             LOOK=new Entry("创意外观","F5  /  C 轮换",v->v.colorPanel.show(v,false)),
             WB=new Entry("白平衡","W  /  Shift+W 灰卡",v->v.colorPanel.show(v,true)),
-            QUALITY=new Entry("画幅 / 8K / HDR","静帧设置",v->v.settings.direct(v,0)),
+            QUALITY=new Entry("格式 / 画幅 / 8K","TIFF · RAW · Log",v->v.settings.direct(v,0)),
             TIMING=new Entry("定时 / 慢门 / 延时","拍摄模式",v->v.settings.direct(v,1)),
             GRADE=new Entry("配方与色温","自定义色彩",v->v.settings.direct(v,2)),
             MONITOR=new Entry("对焦与监看","峰值 / 直方图",v->v.settings.direct(v,3)),
             MODE=key("照片 / 视频 / S&Q","Y",GLFW_KEY_Y),
-            HELP=new Entry("按键速查","?",v->v.help=true);
+            HELP=new Entry("按键速查","?",v->v.help=true),
+            DESK=new Entry("影像监控台","裁切 / 调色 / 分享",v->net.minecraft.client.Minecraft.getInstance().setScreenAndShow(new MediaConsole(null)));
     private static final Entry[] DIGITAL={PLAY,BODY,LENS,FILES,
             LOOK,WB,GRADE,STAR,FILTER,FLASH,key("镜头特性","O",GLFW_KEY_O),key("对焦辅助","J",GLFW_KEY_J),
             QUALITY,TIMING,MONITOR,FORMAT,MODE,key("快捷设置","X",GLFW_KEY_X),MENU,HELP};
     private static final Entry[] FILM={key("胶卷暗盒","Backspace",GLFW_KEY_BACKSPACE),BODY,LENS,FILES,
             key("装卷 / 提前收卷","X",GLFW_KEY_X),key("切换画幅","Y",GLFW_KEY_Y),key("取景方式","W",GLFW_KEY_W),key("中央对焦屏","I",GLFW_KEY_I),
             key("手持测光表","J",GLFW_KEY_J),new Entry("自动测光","切换",v->{v.autoMeter(!v.kit.filmAutoMeter);v.notify(v.kit.filmAutoMeter?"自动测光已开":"自动测光关闭 · J 取表");}),
-            key("过片上弦","V",GLFW_KEY_V),FLASH,FILTER,STAR,MENU,HELP};
+            key("过片上弦","V",GLFW_KEY_V),FLASH,FILTER,STAR,MENU,HELP,DESK};
     private static final Entry[] INSTANT={key("相纸相册","Backspace",GLFW_KEY_BACKSPACE),BODY,key("更换相纸","X",GLFW_KEY_X),FILES,
             new Entry("签名落款","编辑",Viewfinder::editSignature),new Entry("日期印记","切换",v->{v.kit.stampDate=!v.kit.stampDate;v.kit.save();v.notify(v.kit.stampDate?"日期印记已开":"日期印记已关");}),
-            key("自拍定时","T",GLFW_KEY_T),FLASH,MENU,HELP};
+            key("自拍定时","T",GLFW_KEY_T),FLASH,MENU,HELP,DESK};
     private static final Entry[] ACTION={PLAY,BODY,FORMAT,FILES,MODE,key("载具机位","P / Shift + P",GLFW_KEY_P),key("地平线锁定","H",GLFW_KEY_H),key("电子防抖","K",GLFW_KEY_K),
             key("镜头视角","G",GLFW_KEY_G),FILTER,LOOK,WB,QUALITY,TIMING,MONITOR,GRADE,key("PRO 参数","X",GLFW_KEY_X),STAR,MENU,HELP};
     private static Entry[] entries(Viewfinder v){return switch(v.kit.body){case DIGITAL->DIGITAL;case ACTION->ACTION;case FILM->FILM;case INSTANT->INSTANT;};}
@@ -60,6 +61,7 @@ final class QuickGuide {
     }
     void click(Viewfinder v,int x,int y,boolean back){
         if(back || !v.hub || Math.abs(x)>350 || Math.abs(y)>245){v.hub=v.help=false;v.overlay.invalidate();return;}
+        if(v.kit.digital() && x>=-332 && x< -155 && y>=142 && y<178){v.hub=v.help=false;DESK.action.accept(v);return;}
         for(int i=0;i<CameraKit.SCALES.length;i++)if(scale(i).contains(x,y)){v.kit.scale(i);v.overlay.invalidate();return;}
         for(int i=0;i<entries(v).length;i++)if(cell(i).contains(x,y)){activate(v,i);return;}
     }
@@ -81,14 +83,19 @@ final class QuickGuide {
                 String title=e==QUALITY && movie?"视频录制":e==TIMING && movie?"延时与慢动作":e.title;
                 String hint=e==STAR?Optics.STARS[v.starLevel()]+" · Shift+O":e==QUALITY && movie?"帧率 / 格式":e==FLASH && movie?"限静帧":e.hint;
                 if(e==WB && v.kit.action())hint="F5 → 白平衡";
+                if(e==MONITOR && v.kit.action()){title="运动与监看";hint="固定泛焦 · 防抖";}
                 if(e==FILM[9])hint=v.kit.filmAutoMeter?"已开启":"已关闭";
                 if(e==INSTANT[5])hint=v.kit.stampDate?"已开启":"已关闭";
                 text(g,title,r.x+80,r.y+25,16,hot?Color.BLACK:Color.WHITE);
                 text(g,hint,r.x+80,r.y+47,13,hot?Color.BLACK:amber);
             }
-            if(v.film())text(g,"滚轮调焦    Shift 微调    A / Shift+A 光圈    − / = 快门    D 纯取景",0,113,15,dim);
+            if(v.film())text(g,"滚轮调焦    A 光圈    − / = 快门    D 纯取景",77,113,15,dim);
             else if(!v.kit.digital())text(g,"固定泛焦    [ / ] 曝光补偿    回放单张按 B 装裱",0,55,15,dim);
-            text(g,"Ctrl + / − 缩放    Ctrl + 0 自动    ·    单张回放：B 装裱    F6 挂画    F4 备注",0,164,13,dim);
+            if(v.kit.digital()){
+                g.setColor(amber);g.fillRoundRect(-332,142,177,36,7,7);
+                text(g,"影像监控台 · 剪辑 / 分享",-244,165,14,Color.BLACK);
+            }
+            text(g,"游戏中 "+RideRecorder.monitorKey()+" 监控台   上车 "+RideRecorder.recordKey()+" 录像   ·   回放 B 装裱   F6 本地   F9 全服",v.kit.digital()?87:0,164,13,dim);
             text(g,"界面大小",-293,207,14,Color.WHITE);
             for(int i=0;i<CameraKit.SCALES.length;i++){
                 var r=scale(i);boolean active=v.kit.uiScale()==i;

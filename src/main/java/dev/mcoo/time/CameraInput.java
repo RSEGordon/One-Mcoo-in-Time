@@ -96,7 +96,7 @@ final class CameraInput {
         else if (hit == FinderDisplay.HELP) v.help = true;
         else if (v.menu) v.menu = false;
         else if (e.button() == GLFW_MOUSE_BUTTON_MIDDLE) v.middle = true;
-        else if (e.button() == GLFW_MOUSE_BUTTON_LEFT && v.kit.digital()) {
+        else if (e.button() == GLFW_MOUSE_BUTTON_LEFT && v.kit.body==CameraKit.Body.DIGITAL) {
             v.touching=true;
             v.touchLeft=v.session.af.origin(v.session.af.x);
             v.touchBottom=v.session.af.origin(v.session.af.y);
@@ -288,6 +288,7 @@ final class CameraInput {
 
     private boolean handleAction(KeyEvent event,int key){
         switch(key){
+            case GLFW_KEY_J,GLFW_KEY_N,GLFW_KEY_COMMA,GLFW_KEY_PERIOD,GLFW_KEY_Z -> {v.notify("运动相机固定泛焦 · 滚轮变焦 · P 切机位");return true;}
             case GLFW_KEY_L,GLFW_KEY_O -> {v.filters.show(v);return true;}
             case GLFW_KEY_H -> {v.actionRig.horizon=!v.actionRig.horizon;v.notify(v.actionRig.horizon?"地平线锁定":"地平线自由");return true;}
             case GLFW_KEY_G -> {v.actionRig.field=(v.actionRig.field+1)%3;v.notify(ActionRig.FIELD[v.actionRig.field]);return true;}

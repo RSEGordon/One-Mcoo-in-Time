@@ -1,4 +1,6 @@
 {
+  "rec_start": {"sounds":["one_mcoo_in_time:rec_start"]},
+  "rec_stop": {"sounds":["one_mcoo_in_time:rec_stop"]},
   "shutter_1": {"sounds":["one_mcoo_in_time:shutter_1"]},
   "shutter_2": {"sounds":["one_mcoo_in_time:shutter_2"]},
   "shutter_3": {"sounds":["one_mcoo_in_time:shutter_3"]},

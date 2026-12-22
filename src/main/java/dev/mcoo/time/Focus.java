@@ -81,7 +81,8 @@ final class Focus {
     String kind="";
 
     int magnification() { return zoom==0?1:zoom==1?5:10; }
-    boolean tracking() { return subject!=null && mode==Mode.CONTINUOUS && state!=State.LOST; }
+    boolean occluded(){return subject!=null && (state==State.LOST || state==State.SEEK);}
+    boolean tracking() { return subject!=null && mode==Mode.CONTINUOUS && !occluded(); }
     Entity movingSubject() {return tracking() && subject.isAlive()?subject:null;}
     boolean manual() { return mode==Mode.MANUAL || fine; }
     boolean holdingPoint() { return touched && subject==null && !picking && area==Area.WIDE; }
@@ -192,7 +193,10 @@ final class Focus {
     private boolean visible(Candidate c) {
         var mc=Minecraft.getInstance();
         var eye=mc.gameRenderer.mainCamera().position();
-        return mc.level.clip(new ClipContext(eye,c.aim,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,mc.player)).getType()==HitResult.Type.MISS;
+        for(var shape:new ClipContext.Block[]{ClipContext.Block.VISUAL,ClipContext.Block.COLLIDER}){
+            if(mc.level.clip(new ClipContext(eye,c.aim,shape,ClipContext.Fluid.NONE,mc.player)).getType()!=HitResult.Type.MISS)return false;
+        }
+        return true;
     }
     private Candidate find(Viewfinder view) {
         Candidate best=null;
@@ -249,7 +253,7 @@ final class Focus {
     void measured(float z) {
         if(!Float.isFinite(z) || z<=0) { confirmPending=false;state=State.LOST; return; }
         if(subject!=null) {
-            if(z<expected-tolerance) { lost(System.nanoTime()); return; }
+            if(Math.abs(z-expected)>tolerance) { lost(System.nanoTime()); return; }
             z=Math.min(z,expected);
         }
         lostSince=0;

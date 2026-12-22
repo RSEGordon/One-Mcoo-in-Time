@@ -63,7 +63,7 @@ final class MenuCatalog {
         boolean still=v.session.dial==Dial.PHOTO;
         var a=v.session.ae;
         Item exposure=choices("照相模式",a.mode.ordinal(),Exposure.NAMES,i->v.mode(Exposure.Mode.values()[i]));
-        Item follow=choices("对焦",t.continuous?1:0,new String[]{"首帧锁定","持续"},i->t.continuous=i!=0);
+        Item follow=k.action()?action("镜头","固定泛焦",null):choices("对焦",t.continuous?1:0,new String[]{"首帧锁定","持续"},i->t.continuous=i!=0);
         Item ae=choices("AE跟踪灵敏度",t.ae,new String[]{"锁定","低","中","高"},i->t.ae=i);
         Item iso=choice("ISO",a.autoIso?0:v.session.sensitivity+1,0,Exposure.ISOS.length,i->i==0?"ISO AUTO":Exposure.isoName(i-1),i->{a.autoIso=i==0;if(i>0)v.session.sensitivity=i-1;});
         Item signal=choices("测光信号",a.signal,new String[]{"显示亮度","场景线性","高光优先"},i->{a.signal=i;if(k.meter==3)k.meter=0;});
@@ -82,7 +82,7 @@ final class MenuCatalog {
                 k.action()?action("传感器","行动广角",null):choices("数码片幅",a.sensor,Exposure.SENSORS,i->{a.sensor=i;v.session.af.center();}));
         Item monitor=group("监看与色彩",java.util.stream.Stream.concat(
                 monitorOptions.children().stream(),colorOptions.children().stream()).toArray(Item[]::new));
-        Item movie=choices("文件格式（动态影像）",k.log?1:0,new String[]{"H.264 MP4","S-Log3 MOV"},i->k.log=i==1);
+        Item movie=choices("录像格式 / Log 曲线",k.videoIndex(),CameraCurve.MOVIES,k::videoIndex);
         Item mode=group("照相模式",exposure);
         Item delay=choices(still?"拍摄模式":"自拍定时",v.driveIndex(),still?new String[]{"单张拍摄","自拍定时 2秒","自拍定时 10秒","低速连拍 3 fps","高速连拍 8 fps"}:new String[]{"关","2秒","10秒"},v::setDrive);
         Item steady=choices("取景防抖",t.stabilization,new String[]{"关","标准","仅俯仰"},i->t.stabilization=i);
@@ -90,7 +90,7 @@ final class MenuCatalog {
         Item slow=group("慢门合成",choices("合成方式",t.trails?1:0,new String[]{"时间平均","光轨 · 变亮"},i->t.trails=i!=0),
                 nd,follow);
         {
-            Item photo=choice("文件格式（静止影像）",k.selected().ordinal(),0,Capture.supportsHdr()?Capture.Format.values().length-1:1,
+            Item photo=choice("文件格式（静止影像）",k.selected().ordinal(),0,Capture.supportsHdr()?Capture.Format.values().length-1:Capture.Format.TIFF.ordinal(),
                     i->Capture.Format.values()[i].label,i->k.photo=Capture.Format.values()[i]);
             Item interval=group("间隔拍摄功能",toggle("间隔拍摄",t.intervalPhotos,i->{t.intervalPhotos=i==1;v.session.drive=t.burst=0;if(i==1)t.stack=TimedDrive.Stack.OFF;}),
                     choice("拍摄开始时间",t.delay,1,5999,i->i/60+"分 "+i%60+"秒",i->t.delay=i),
@@ -101,13 +101,20 @@ final class MenuCatalog {
                     choices("渲染长边",t.size,new String[]{"窗口原生","1920 px","2560 px","3840 px","3840 → 1920","8K 分块","8K → 4K"},i->t.size=i),
                     aspect,
                     choices("多帧降噪",t.noise,new String[]{"关","4 帧","8 帧","16 帧"},i->{t.noise=i;if(i!=0)t.stack=TimedDrive.Stack.OFF;}),
-                    choice("包围与合成",t.stack.ordinal(),0,TimedDrive.Stack.values().length-1,i->TimedDrive.Stack.values()[i].title,i->{
+                    choice("包围与合成",t.stack.ordinal(),0,k.action()?TimedDrive.Stack.HDR.ordinal():TimedDrive.Stack.values().length-1,i->TimedDrive.Stack.values()[i].title,i->{
                         t.stack=TimedDrive.Stack.values()[i];
                         if(i!=0){t.noise=t.burst=0;t.intervalPhotos=false;}
                     }),
                     choice("曝光间隔",t.step,1,3,i->"±"+i+" EV",i->t.step=i),
                     choice("焦点张数",t.planes,3,15,i->i+" 张",i->t.planes=i),
                     choice("焦点范围",t.span,1,4,i->"距离 ÷"+(1<<i)+" 至 ×"+(1<<i),i->t.span=i));
+            if(k.action())frame=group("静帧设置",frame.children().stream().limit(5).toArray(Item[]::new));
+            var stillItems=new java.util.ArrayList<>(frame.children());
+            stillItems.add(0,photo);
+            stillItems.add(1,choice("照片 / 录像共用 Log",CameraCurve.ALL.indexOf(k.curve),0,CameraCurve.ALL.size()-1,
+                    i->CameraCurve.ALL.get(i).label(),k::curveIndex));
+            stillItems.add(2,movie);
+            Item stillPage=group("静帧与画幅",stillItems.toArray(Item[]::new));
             Item quality=group("影像质量/记录",photo,frame,movie,group("动态影像设置",rate(k)));
             Item grid=toggle("网格线显示",v.session.grid,i->v.session.grid=i!=0);
             int[] rates={1,2,4,8,15,24,25,30,50,60};
@@ -138,6 +145,7 @@ final class MenuCatalog {
                     group("曝光补偿",ev),meter,group("白平衡",wb),group("颜色/色调",look,grade),monitorOptions,colorOptions);
             var af=v.session.af;
             Item beep=toggle("合焦提示音",k.focusSound,i->k.focusSound=i!=0);
+            Item recSound=toggle("录制起止提示音",k.ui.get("recSound",1,0,1)==1,i->k.ui.put("recSound",i));
             Item shutterSound=choices("数码快门音",k.shutterSound,new String[]{"关闭","轻声","标准"},i->k.shutterSound=i);
             Item focus=choice("对焦模式",af.mode.ordinal(),0,Focus.Mode.values().length-1,
                     i->Focus.Mode.values()[i].label,i->af.select(Focus.Mode.values()[i]));
@@ -169,10 +177,10 @@ final class MenuCatalog {
                 Item color=group("色彩与配方",action("创意外观 · F5",CameraSession.LOOKS[v.session.look],()->{close.run();v.colorPanel.show(v,false);}),
                         action("白平衡 · W",v.whiteName(v.session.white),()->{close.run();v.colorPanel.show(v,true);}),grade,stars,
                         action("滤镜与 ND","F10",()->{close.run();v.filters.show(v);}),kelvin,tint);
-                groups=List.of(still?frame.named("静帧与画幅"):group("视频录制",movie,rate(k),withMode(speed,true),withMode(lapse,false)),
+                groups=List.of(still?stillPage:group("视频录制",movie,rate(k),withMode(speed,true),withMode(lapse,false)),
                         still?group("定时与慢门",delay,interval,slow,bulb,withMode(lapse,false),withMode(speed,true)):group("延时与慢动作",withMode(lapse,false),withMode(speed,true)),
-                        color,k.action()?group("对焦与监看",focus,area,target,beep,peaking,monitor,auto):
-                                group("对焦与监看",focus,area,target,beep,shutterSound,peaking,monitor,auto));
+                        color,k.action()?group("运动与监看",follow,steady,recSound,monitor,auto):
+                                group("对焦与监看",focus,area,target,beep,shutterSound,recSound,peaking,monitor,auto));
                 return;
             }
             Item user=alternate?group("回放与记忆",playback,memory(1,false),memory(2,false),memory(3,false),
@@ -225,9 +233,9 @@ final class MenuCatalog {
                     }));
             groups=switch(k.layout) {
                 case DJI -> List.of(
-                        group("控制中心",dial,actionRig,playback,bag,grid,peak,scale,monitor,layout,grade,auto,frame,beep),
+                        group("控制中心",dial,actionRig,playback,bag,grid,recSound,scale,monitor,layout,grade,auto,frame),
                         group("拍摄参数",dial,still?photo:movie,still?delay.named("快门释放"):fps,interval,lapse,speed,bulb,slow,buttons),
-                        group("PRO",exposure,shutter,aperture,iso,ev,wb,look,focus,area,target,meter,assist));
+                        group("PRO",exposure,shutter,aperture,iso,ev,wb,look,follow,actionRig,meter));
                 case NIKON -> List.of(
                         group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式"),frame,shutterSound),
                         group("视频录制菜单",movie.named("视频文件类型"),fps,wb,look.named("设定优化校准"),speed,focus,area),

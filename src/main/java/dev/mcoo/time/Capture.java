@@ -7,9 +7,9 @@ public final class Capture {
     private Capture() {}
     static volatile String status = "Ctrl + O 查看输出目录";
     enum Format {
-        PNG("PNG",false,true), JPEG("JPEG",false,true), DNG("DNG+PNG",true,true),
+        PNG("PNG",false,true), JPEG("JPEG",false,true), TIFF("TIFF",false,true), DNG("DNG+PNG",true,true),
         EXR("EXR+PNG",true,true), BOTH("DNG+EXR+PNG",true,true),
-        DNG_ONLY("DNG",true,false), EXR_ONLY("EXR",true,false);
+        DNG_ONLY("DNG",true,false), EXR_ONLY("EXR",true,false), LOG_TIFF("Log TIFF16+PNG",true,true);
         final String label;
         final boolean hdr, print;
         Format(String label,boolean hdr,boolean print) { this.label=label;this.hdr=hdr;this.print=print; }

@@ -184,7 +184,10 @@ final class CameraMenu {
         label(g,name,x+12,y+29,16,WHITE);
         if(!value.isEmpty()) {
             g.setFont(new Font("SansSerif",Font.BOLD,15));
-            label(g,value,x+width-12-g.getFontMetrics().stringWidth(value),y+28,15,active?WHITE:DIM);
+            int room=width-36-(int)(g.getFontMetrics().stringWidth(name)*1.08);
+            int size=Math.clamp(15*room/Math.max(1,g.getFontMetrics().stringWidth(value)),10,15);
+            g.setFont(g.getFont().deriveFont((float)size));
+            label(g,value,x+width-12-g.getFontMetrics().stringWidth(value),y+28,size,active?WHITE:DIM);
         }
     }
     void paint(Graphics2D g) {
@@ -196,7 +199,16 @@ final class CameraMenu {
         label(g,view.session.dial.title,630,37,16,DIM);
         g.setColor(COLORS[tab]);g.fillRect(8,56,724,3);
         if(!shortcuts)for(int i=0;i<TABS.length;i++) line(g,0,i,TABS[i],"",i==tab);
-        else {label(g,"← 返回分类    → 进入设置",22,324,15,DIM);label(g,"/ 常用功能    Ctrl + O 输出目录",22,355,15,DIM);}
+        else {
+            label(g,"← 返回分类    → 进入设置",22,294,15,DIM);
+            label(g,switch(section){
+                case 0 -> "Log 需 HDR 光影，录像需 FFmpeg";
+                case 1 -> "Space 拍摄 / 结束    V 录制延时";
+                case 2 -> "F5 预览色彩    F10 滤镜与 LUT";
+                default -> view.kit.action()?"P 切机位    H 水平锁定    K 防抖":"N 对焦模式    Z 放大    K 峰值";
+            },22,324,15,DIM);
+            label(g,"Ctrl + O 输出目录    游戏中 "+RideRecorder.monitorKey()+" 剪辑",22,355,14,DIM);
+        }
         int base=offset(section,groups.size());
         for(int i=base;i<Math.min(groups.size(),base+7);i++) line(g,1,i-base,(i+1)+"   "+groups.get(i).name,"",i==section);
         var list=items();
@@ -212,7 +224,8 @@ final class CameraMenu {
                 int n=draft+i,y=222+i*48;
                 if(n<edit.min || n>edit.max) continue;
                 if(i==0) {g.setColor(view.kit.digital()?COLORS[tab]:new Color(163,87,37));g.fillRect(420,y-22,300,44);}
-                label(g,edit.option.apply(n),438,y+6,17,i==0?WHITE:DIM);
+                String option=edit.option.apply(n);
+                label(g,option,432,y+6,option.length()>21?14:17,i==0?WHITE:DIM);
                 if(n==edit.current) label(g,"✓",684,y+6,18,WHITE);
             }
         }

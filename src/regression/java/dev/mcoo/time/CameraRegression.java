@@ -95,6 +95,14 @@ public final class CameraRegression {
     }
 
     public static void main(String[] args) throws Exception {
+        for(var curve:CameraCurve.ALL){
+            int last=-1;byte[] pixel=new byte[6];
+            for(float x:new float[]{0,.001f,.01f,.18f,1,4,16}){
+                curve.encode(x,x,x,pixel,0);int code=(pixel[0]&255)+256*(pixel[1]&255);
+                check(code>=last,curve.id+" monotonicity");last=code;
+                if(x==.18f)check(Math.abs(code/65535.-curve.grey)<.001,curve.id+" middle grey");
+            }
+        }
         for(boolean tiles:new boolean[]{true,false}){
             for(int count=1;count<=(tiles?16:12);count++){
                 for(int i=0;i<count;i++){

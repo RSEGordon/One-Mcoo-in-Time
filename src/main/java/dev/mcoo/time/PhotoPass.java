@@ -107,7 +107,7 @@ final class PhotoPass {
         glUniform1f(glGetUniformLocation(id,"manualFocus"),focusPlane<=0?0:Math.max(lens.minimum(),focusPlane));
         glUniform1i(glGetUniformLocation(id,"blades"),lens.blades);
         glUniform2f(glGetUniformLocation(id,"focus"),view.session.af.x,view.session.af.y);
-        glUniform1f(glGetUniformLocation(id,"aperture"),depth==0 || projection==null ? 0 : view.aperture());
+        glUniform1f(glGetUniformLocation(id,"aperture"),view.kit.action() || depth==0 || projection==null ? 0 : view.aperture());
         if (projection != null) glUniform2f(glGetUniformLocation(id,"projection"),projection.m22(),projection.m32());
     }
 
@@ -318,7 +318,7 @@ final class PhotoPass {
                 flashed=true;
             }
             glActiveTexture(GL_TEXTURE11);glBindSampler(11,0);glBindTexture(GL_TEXTURE_2D,pulse?flashLayer:0);
-            if (v.aperture()>0 && depth!=0 && projection!=null) {
+            if (!v.kit.action() && v.aperture()>0 && depth!=0 && projection!=null) {
                 boolean near = v.session.optics.near>0;
                 farLayer=depthLayer(4,farLayer,GL_RGBA16F);
                 if(near) {

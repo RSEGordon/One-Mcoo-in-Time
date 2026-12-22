@@ -14,7 +14,8 @@ final class LogRecorder {
     final int fps;
     final boolean log;
     final boolean lapse;
-    LogRecorder(boolean log,int fps,boolean lapse) { this.log=log; this.fps=fps; this.lapse=lapse; }
+    private final CameraCurve curve;
+    LogRecorder(CameraCurve curve,int fps,boolean lapse) { this.curve=curve;this.log=curve!=null; this.fps=fps; this.lapse=lapse; }
     private record Frame(long index, float[] rgb, int[] display) {}
     private final ArrayBlockingQueue<Frame> queue = new ArrayBlockingQueue<>(2);
     private final ArrayBlockingQueue<Frame> recycled = new ArrayBlockingQueue<>(3);
@@ -33,6 +34,7 @@ final class LogRecorder {
     private long start, next;
     private volatile boolean stopped;
     static volatile boolean finishing;
+    static volatile Path lastSaved;
 
     private long index() { return (System.nanoTime() - start) * fps / 1_000_000_000L; }
     boolean ready() { return !stopped && queue.remainingCapacity() > 0 && (lapse || width == 0 || index() >= next); }
@@ -40,7 +42,7 @@ final class LogRecorder {
 
     String label() {
         long seconds = width == 0 ? 0 : index() / fps;
-        return String.format(Locale.ROOT, "REC  %02d:%02d  %s", seconds / 60, seconds % 60,log?"S-Log3":"MP4");
+        return String.format(Locale.ROOT, "REC  %02d:%02d  %s", seconds / 60, seconds % 60,log?curve.name:"MP4");
     }
 
     void submit(int w,int h,float[] rgb) { submit(w,h,rgb,null); }
@@ -74,16 +76,16 @@ final class LogRecorder {
         Path pcm=null;
         try {
             Files.createDirectories(dir);
-            Path movie = dir.resolve((lapse?"TL_":"")+name + (log?"_SLog3_SGamut3Cine.mov":".mp4"));
+            Path movie = dir.resolve((lapse?"TL_":"")+name + (log?"_"+curve.id+".mov":".mp4"));
             var builder = new ProcessBuilder("ffmpeg", "-hide_banner", "-loglevel", "error", "-n",
                     "-f", "rawvideo", "-pixel_format", log?"rgb48le":"bgra", "-video_size", width + "x" + height,
                     "-framerate", String.valueOf(fps), "-i", "pipe:0", "-an",
                     "-vf", (log?"":"vflip,")+"pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv",
                     "-colorspace", "bt709", "-color_range", "tv");
             if(log) {
-                SLog3.writePresets(dir.resolve("LUTs"));
+                curve.writeLut(dir.resolve("LUTs"));
                 builder.command().addAll(java.util.List.of("-c:v","prores_ks","-profile:v","3","-pix_fmt","yuv422p10le",
-                        "-metadata","comment=S-Log3 / S-Gamut3.Cine; video levels"));
+                         "-metadata","comment="+curve.label()+"; video levels"));
             } else builder.command().addAll(java.util.List.of("-c:v","libx264","-preset","veryfast","-crf","17",
                     "-pix_fmt","yuv420p","-movflags","+faststart"));
             Path video=audio==null?movie:dir.resolve(name+"_video"+(log?".mov":".mp4"));
@@ -117,6 +119,7 @@ final class LogRecorder {
                 if(!process.waitFor(120,TimeUnit.SECONDS) || process.exitValue()!=0)throw new IOException("Audio mux failed; video retained: "+video);
                 Files.deleteIfExists(video);
             }
+            lastSaved=movie;
             Capture.status = "已保存 " + movie.getFileName();
             LoggerFactory.getLogger("OneMcooInTime").info("Video: {} frames -> {}", count, movie);
         } catch (Exception e) {
@@ -136,7 +139,7 @@ final class LogRecorder {
         int dst = 0;
         for (int y = height - 1; y >= 0; y--) {
             for (int i = y * width * 3; i < (y + 1) * width * 3; i+=3) {
-                SLog3.encode(rgb[i],rgb[i+1],rgb[i+2],bytes,dst);
+                curve.encode(rgb[i],rgb[i+1],rgb[i+2],bytes,dst);
                 dst+=6;
             }
         }

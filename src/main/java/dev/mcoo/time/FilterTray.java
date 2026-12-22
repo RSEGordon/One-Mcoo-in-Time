@@ -75,7 +75,7 @@ final class FilterTray {
                 label(g,ROWS[i],24,y+27,15,fg);label(g,"‹",140,y+28,21,fg);label(g,"›",344,y+28,21,fg);
                 label(g,value.length()>16?value.substring(0,15)+"…":value,171,y+27,15,fg);
             }
-            String hint=row==3?"Shift + O   星芒   ·   对准点光源，试试 F8–F16":v.film()?"镜前效果作用于底片，光学窗不预览曝光":row>=5?"config/one_mcoo_in_time/luts/*.cube":"镜前滤镜和 ND 参与成像 · 配方与 LUT 用于直出";
+            String hint=row==3?"Shift + O   星芒   ·   对准点光源，试试 F11–F16":v.film()?"镜前效果作用于底片，光学窗不预览曝光":row>=5?"config/one_mcoo_in_time/luts/*.cube":"镜前滤镜和 ND 参与成像 · 配方与 LUT 用于直出";
             if(row<2 && !v.film())hint=switch(o.diffuser){
                 case 1 -> "黑柔 · 扩散高光，保留暗部反差";
                 case 2 -> "白柔 · 扩散范围更广，阴影更柔和";

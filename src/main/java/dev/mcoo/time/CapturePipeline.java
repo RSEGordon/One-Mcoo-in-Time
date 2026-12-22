@@ -166,7 +166,7 @@ final class CapturePipeline implements AutoCloseable {
             video.stop();
             if (movieFrame) cancelPending();
         } else if (owner.kit.stock()!=null) status = "请切换到数码机身录像";
-        else if (owner.kit.log && !supportsHdr()) status = "当前光影暂无 S-Log3 配置";
+        else if (owner.kit.log && !supportsHdr()) status = "Log 录像需要兼容 HDR 光影 · 可切换 MP4";
         else if (!pending && !writing() && !LogRecorder.finishing) {
             video.start(owner.kit,false);
         }

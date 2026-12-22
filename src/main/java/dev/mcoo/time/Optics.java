@@ -226,7 +226,8 @@ final class Optics {
         float iris=t*t*(3f-2f*t);
         float gain=level==1?.8f:level==2?1.65f:2.7f;
         if (diffuser==3) return (1.25f+.4f*iris)*gain;
-        return blades==0?0:(.008f+gain*iris)*(1-.52f*diffusion())*(1-.09f*coating);
+        float onset=Math.clamp((aperture-8f)/8f,0f,1f);
+        return blades==0?0:gain*iris*onset*onset*(3-2*onset)*(1-.52f*diffusion())*(1-.09f*coating);
     }
 
     void scan() throws IOException {

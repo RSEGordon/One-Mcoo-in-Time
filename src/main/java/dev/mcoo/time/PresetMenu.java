@@ -209,7 +209,7 @@ final class PresetMenu {
         if(!info) text(g,depth>0?"‹ 返回":"× 关闭",680,38,15,GRAY,true);
         if(layout==ARRI && grid()) {
             text(g,"STBY",48,206,22,new Color(82,224,141),false);
-            text(g,view.session.dial.title+"   /   "+(view.session.dial==CameraMenu.Dial.PHOTO?view.value(FORMAT):view.kit.log?"ProRes 422 HQ   S-Log3":"H.264   MP4"),370,207,20,WHITE,true);
+            text(g,view.session.dial.title+"   /   "+(view.session.dial==CameraMenu.Dial.PHOTO?view.value(FORMAT):view.kit.log?"ProRes 422 HQ   "+view.kit.curve.name:"H.264   MP4"),370,207,20,WHITE,true);
             text(g,view.focalLabel()+" mm     "+view.value(APERTURE)+"     "+view.session.af.distance(),370,260,31,WHITE,true);
             text(g,"FOCUS    /    "+view.session.af.mode.label,370,301,14,GRAY,true);
         }

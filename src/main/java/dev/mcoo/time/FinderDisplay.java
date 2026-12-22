@@ -316,7 +316,7 @@ final class FinderDisplay {
                 g.drawLine(cx,cy,cx-30*sx,cy);g.drawLine(cx,cy,cx,cy-30*sy);
             }
         }
-        if(!v.kit.digital())return;
+        if(!v.kit.digital() || v.kit.action() || af.occluded())return;
         int rw=af.tracking()&&!zoom?Math.clamp(Math.round(af.frameW*w/2),20,180):26;
         int rh=af.tracking()&&!zoom?Math.clamp(Math.round(af.frameH*h/2),16,135):19;
         if (!zoom && !af.manual() && af.area.span>0 && !af.tracking()) {
@@ -419,7 +419,8 @@ final class FinderDisplay {
             var rig=v.actionRig;
             text(ActionRig.FIELD[rig.field]+"   ·   "+ActionRig.STEADY[v.session.timing.stabilization]+"   ·   "+(rig.horizon?"水平锁定":"自由")+"   ·   "+rig.label(),172,60,14,WHITE);
             text(v.focalLabel()+" mm    "+v.value(APERTURE)+"    "+v.value(SHUTTER)+"    ISO "+v.iso(),w/2,h-32,18,WHITE);
-            text("/ 常用    Tab 控制中心    X PRO    B 机身",w-177,31,15,WHITE);return;
+            text("/ 常用    Tab 控制中心    X PRO    B 机身",w-177,31,15,WHITE);
+            text("固定泛焦   P / Shift+P 切机位   V 录像",w-177,60,14,DIM);return;
         }
         g.fillRect(0,0,w,88);
         box(18,12,40,34,hover==MODE.ordinal()?AMBER:WHITE);
@@ -438,7 +439,7 @@ final class FinderDisplay {
         if (w>850) text("W  "+v.value(WB),302,29,16,hover==WB.ordinal()?AMBER:WHITE);
         if(v.focusBand && !v.menu)text("DOF",55,67,14,GREEN);
         else if(v.session.af.peaking && !v.menu) text("PEAK",55,67,14,RED);
-        String file = rec==null && v.session.dial==CameraMenu.Dial.PHOTO?v.value(FORMAT):(v.kit.log?"422 HQ   ":"H.264   ")+v.kit.fps+"p";
+        String file = rec==null && v.session.dial==CameraMenu.Dial.PHOTO?v.value(FORMAT):(v.kit.log?v.kit.curve==CameraCurve.SONY?"S-Log3 ":v.kit.curve.id+" ":"H.264   ")+v.kit.fps+"p";
         box(w-180,15,160,29,PANEL); text(file,w-100,29,file.length()>12?14:17,WHITE);
         text("F5  "+v.value(LOOK),w-235,29,15,hover==LOOK.ordinal()?AMBER:WHITE);
         if(!v.menu && !v.help && v.display==0){
@@ -537,7 +538,7 @@ final class FinderDisplay {
                 String value=v.controls.value(v,item);
                 if(v.session.dial!=CameraMenu.Dial.PHOTO) {
                     if(s==DRIVE) {title="记录帧速率";value=v.kit.fps+"p";}
-                    if(s==FORMAT) {title="文件格式";value=v.kit.log?"S-Log3":"MP4";}
+                    if(s==FORMAT) {title="文件格式";value=v.kit.log?v.kit.curve.id:"MP4";}
                 } else if(s==DRIVE) value=v.session.timing.stack!=TimedDrive.Stack.OFF?v.session.timing.stack.title:v.session.timing.intervalPhotos?"INT":v.session.timing.burst!=0?"连拍 "+value:v.session.drive==0?"单张":"自拍 "+value;
                 box(l+1,top+1,114,78,active?AMBER:new Color(41,45,50,225));
                 text(title,l+58,top+21,14,active?BLACK:DIM);
@@ -579,7 +580,7 @@ final class FinderDisplay {
         if(v.kit.action()){
             text("运动相机    /    ACTION",x,y-90,20,WHITE);
             text("鼠标转向   WASD 移动   空格跳跃   滚轮变焦",x,y-35,17,WHITE);
-            text("左键或 Enter 拍摄   右键中央对焦   V 录像",x,y+10,17,WHITE);
+            text("左键或 Enter 拍摄   固定泛焦   V 录像",x,y+10,17,WHITE);
             text("G 视角    K 防抖    H 地平线    P / Shift+P 切机位",x,y+55,17,WHITE);
             text("Tab 控制中心    X PRO    B 机身    Esc 退出",x,y+97,17,WHITE);
             text("按任意键返回",x,y+156,15,DIM);return;

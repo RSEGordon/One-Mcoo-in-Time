@@ -114,6 +114,7 @@ final class CameraKit {
         if(digital()){
             var output=new CameraMemory(memory,"output."+body);
             photo=output.option("photo",Capture.Format.PNG);
+            curve=CameraCurve.find(memory.getProperty("memory.output."+body+".curve"));
             log=output.flag("log");recordAudio=output.flag("audio");softness=output.get("softness",1,0,2);
             fps=RATES[output.get("fps",2,0,RATES.length-1)];
         }
@@ -125,6 +126,7 @@ final class CameraKit {
     }
     private void rememberOutput(Body forBody){
         var output=new CameraMemory(memory,"output."+forBody);
+        output.put("curve",curve.id);
         output.put("photo",photo);output.put("log",log);output.put("audio",recordAudio);
         output.put("fps",java.util.Arrays.binarySearch(RATES,fps));output.put("softness",softness);
     }
@@ -142,6 +144,10 @@ final class CameraKit {
     int meter = 3;
     Capture.Format photo=Capture.Format.PNG;
     boolean log,recordAudio;
+    CameraCurve curve=CameraCurve.SONY;
+    int videoIndex(){return log?CameraCurve.ALL.indexOf(curve)+1:0;}
+    void videoIndex(int index){log=index!=0;if(log)curve=CameraCurve.ALL.get(index-1);}
+    void curveIndex(int index){curve=CameraCurve.ALL.get(index);}
     int fps=30;
     int softness=1;
     String softnessName() { return switch(softness) { case 0 -> "自然"; case 2 -> "奶油"; default -> "柔化"; }; }
@@ -154,7 +160,7 @@ final class CameraKit {
         do { photo=choices[Math.floorMod(photo.ordinal()+d,choices.length)]; }
         while(d!=0 && photo.hdr && !Capture.supportsHdr());
     }
-    void defaultOutput() { photo=Capture.Format.PNG; log=recordAudio=false; fps=30; }
+    void defaultOutput() { photo=Capture.Format.PNG;curve=CameraCurve.SONY; log=recordAudio=false; fps=30; }
     String meterName() { return body==Body.FILM?FILM_METERS[meter]:new String[]{"平均测光","中央重点","点测光","光影原生"}[meter]; }
     Stock stock() { return digital()?null:body==Body.FILM ? film : instant; }
     int remaining() { return left(stock()); }
@@ -250,6 +256,7 @@ final class CameraKit {
             photo=Capture.Format.valueOf(p.getProperty("photo","PNG"));
             softness=Math.clamp(Integer.parseInt(p.getProperty("softness","1")),0,2);
             log=Boolean.parseBoolean(p.getProperty("log","false"));
+            curve=CameraCurve.find(memory.getProperty("memory.output."+body+".curve"));
             recordAudio=Boolean.parseBoolean(p.getProperty("recordAudio","false"));
             int rate=Integer.parseInt(p.getProperty("fps","30"));
             for (int value:RATES) if(rate==value) fps=rate;

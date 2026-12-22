@@ -93,7 +93,7 @@ public final class Viewfinder extends Screen {
         if(button==GLFW_MOUSE_BUTTON_LEFT){
             if(state==GLFW_PRESS)shutterButton();
             else if(capture.drive()!=null && (capture.drive().duration<0 || capture.drive().mode==TimedDrive.Mode.BURST))capture.stopDrive(true);
-        }else if(state==GLFW_PRESS && button==GLFW_MOUSE_BUTTON_RIGHT)session.af.touch(.5f,.5f);
+        }
         return true;
     }
     final LightLayers layers=new LightLayers();
@@ -168,7 +168,7 @@ public final class Viewfinder extends Screen {
         var mc = Minecraft.getInstance();
         if (mc == null || mc.gui == null) return null;
         if (mc.gui.screen() instanceof CameraScreen panel) return panel.finder;
-        return mc.gui.screen() instanceof Viewfinder v ? v : null;
+        return mc.gui.screen() instanceof Viewfinder v ? v : RideRecorder.view();
     }
     @Override protected void init() { PhotoWriter.recoverRolls();capture.clair.connect(capture); previousStatus = Capture.status; overlay.invalidate();action.sync(actionLive()); }
     @Override public boolean isPauseScreen() { return false; }
@@ -176,7 +176,7 @@ public final class Viewfinder extends Screen {
     void notify(String text) { notice = text; noticeUntil = System.nanoTime() + 1_600_000_000L;overlay.invalidate(); }
     @Override public void tick() {
         mechanism.tick();
-        if(!touching && session.af.consumeConfirmation() && kit.digital() && session.dial==CameraMenu.Dial.PHOTO
+        if(!touching && session.af.consumeConfirmation() && kit.body==CameraKit.Body.DIGITAL && session.dial==CameraMenu.Dial.PHOTO
                 && capture.recordingLabel()==null && capture.drive()==null && !album.open && !equipment.open
                 && !settings.open && !menu && !help && !folders.open && !colorPanel.open && !filters.open && !flash.open)
             Mechanism.focus();
@@ -252,7 +252,7 @@ public final class Viewfinder extends Screen {
         return Math.abs(x-.5)<=.5*Math.min(1,ratio/aspect) && Math.abs(y-.5)<=.5*Math.min(1,aspect/ratio);
     }
     void touch(double mx,double my) {
-        if(!kit.digital())return;
+        if(kit.body!=CameraKit.Body.DIGITAL)return;
         float x=touchLeft+(float)(mx/width)/session.af.magnification();
         float y=touchBottom+(1-(float)(my/height))/session.af.magnification();
         if(!inFrame(x,y)) return;
@@ -272,7 +272,7 @@ public final class Viewfinder extends Screen {
                 else {session.white=CUSTOM;session.ae.customK=histogram.neutralK;session.ae.tint=histogram.neutralTint;notify("灰卡  "+session.ae.customK+" K   G/M "+session.ae.tint);}
             }
         }
-        pass.focusPending=kit.digital();
+        pass.focusPending=kit.body==CameraKit.Body.DIGITAL;
     }
     public void assist(FrameInput targets) {
         if(minecraft.gui.screen()==this && !album.open && !settings.open && !equipment.open && !help &&

@@ -3,6 +3,10 @@ CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
 Sources: Freesound HQ previews. Edits: cut, mono downmix, 70 Hz high pass,
 level trim, short edge fades and Ogg Vorbis encoding. No synthetic layers.
 
+Video Camera Handycam Turning On and Off — wolfmagpie
+https://freesound.org/people/wolfmagpie/sounds/759087/
+rec_start / rec_stop: 2.112–2.335 / 2.785–3.129 s (350 Hz high pass and limiting)
+
 Sony A7 IV — jeiteerei, Sony A7IV Camera Shutter
 https://freesound.org/people/jeiteerei/sounds/790442/
 shutter_1 / shutter_2 / shutter_3: 8.272–8.505 / 10.758–10.995 / 12.942–13.176 s

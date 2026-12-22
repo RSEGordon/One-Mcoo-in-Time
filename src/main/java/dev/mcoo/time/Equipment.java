@@ -162,7 +162,7 @@ final class Equipment {
                     row=hit;
                     switch(hit) {
                         case 0 -> kit.cycleFormat(1);
-                        case 1 -> { if (kit.stock()==null) kit.log=!kit.log; }
+                        case 1 -> { if (kit.stock()==null) kit.videoIndex((kit.videoIndex()+1)%CameraCurve.MOVIES.length); }
                         case 2 -> {
                             int i=java.util.Arrays.binarySearch(RATES,kit.fps);
                             kit.fps=RATES[(i+1)%RATES.length];
@@ -243,7 +243,7 @@ final class Equipment {
             } else if(tab==4) {
                 title=switch(i) {
                     case 0 -> "照片    "+kit.selected().label;
-                    case 1 -> "录像    "+(kit.stock()!=null?"仅数码机身":kit.log?"S-Log3 · MOV":"标准 · MP4");
+                    case 1 -> "录像    "+(kit.stock()!=null?"仅数码机身":kit.log?kit.curve.name:"标准 · MP4");
                     case 2 -> "帧率    "+kit.fps+" fps";
                     case 3 -> "焦外质感    "+kit.softnessName();
                     case 4 -> "游戏声音    "+(kit.recordAudio?"开":"关");
@@ -252,7 +252,7 @@ final class Equipment {
                 };
                 sub=switch(i) {
                     case 0 -> kit.stock()!=null?"胶卷固定 PNG":Capture.supportsHdr()?"点击切换直出、原片或组合":"当前光影仅支持 PNG / JPEG";
-                    case 1 -> kit.log?"ProRes 422 HQ · S-Gamut3.Cine":"H.264 · 保留机内风格";
+                    case 1 -> kit.log?"ProRes 422 HQ · "+kit.curve.gamut:"H.264 · 保留机内风格";
                     case 2 -> "24 / 25 / 30 / 50 / 60";
                     case 3 -> "自然 / 柔化 / 奶油";
                     case 4 -> "普通录像 · 48 kHz 立体声";

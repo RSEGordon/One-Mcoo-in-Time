@@ -36,6 +36,7 @@ final class Mechanism {
         if(CameraKit.INSTANCE.sounds)play(cue,.7f);
     }
     static void focus(){if(CameraKit.INSTANCE.focusSound)play("focus",.45f);}
+    static void recording(boolean start){if(CameraKit.INSTANCE.ui.get("recSound",1,0,1)==1)play(start?"rec_start":"rec_stop",.55f);}
     private static void play(String cue,float volume){
         var id=Identifier.fromNamespaceAndPath("one_mcoo_in_time",cue);
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvent.createVariableRangeEvent(id),1,volume));

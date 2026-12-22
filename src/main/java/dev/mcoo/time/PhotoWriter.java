@@ -39,6 +39,8 @@ final class PhotoWriter {
         var root=MediaFolders.media(view.kit.body);
         boolean series=job!=null && job.folder!=null;
         var kit=view.kit;
+        var curve=kit.curve;
+        float warmth=(view.kelvin()-5600)/3200f,tint=view.tint();
         var body=kit.body;
         var dir=series?root.resolve(job.folder+"_"+body.name()):root;
         var shot = LocalDateTime.now();
@@ -59,7 +61,7 @@ final class PhotoWriter {
                     int cw=frame.width(),ch=frame.height();
                     var image = new BufferedImage(cw,ch,BufferedImage.TYPE_INT_RGB);
                     image.setRGB(0,0,cw,ch,frame.resolve(pixels),cw*(ch-1),-cw);
-                    String ext=output==Format.JPEG?"jpg":"png";
+                    String ext=output==Format.JPEG?"jpg":output==Format.TIFF?"tif":"png";
                     var print=print(image,stock,gate,imprint);
                     if(stock!=null && stock.medium!=Medium.PAPER){
                         status=FilmRoll.write(root,kit,stock,gate,name,metadata,print);return;
@@ -73,6 +75,11 @@ final class PhotoWriter {
                 if (data != null) {
                     var frame=StillFrame.of(exrW,exrH,ratio,scale);
                     float[] rgb=frame.resolve(data);
+                    if(output==Format.LOG_TIFF){
+                        var logDir=dir.resolve("Log");Files.createDirectories(logDir);
+                        LogTiff.write(logDir.resolve(name+"_"+curve.id+".tif"),frame.width(),frame.height(),rgb,curve,warmth,tint);
+                        curve.writeLut(logDir.resolve("LUTs"));
+                    }
                     if (output == Format.EXR || output == Format.EXR_ONLY || output == Format.BOTH)
                         Exr.write(dir.resolve(name + ".exr"),frame.width(),frame.height(),rgb,metadata.caption());
                     if (output == Format.DNG || output == Format.DNG_ONLY || output == Format.BOTH)

@@ -35,6 +35,9 @@ abstract class Keyboard {
             ci.cancel();return;
         }
         if(action!=GLFW.GLFW_PRESS)return;
+        if(screen==null && mc.player!=null && dev.mcoo.time.RideRecorder.key(mc,key)){
+            time$owned.add(key.key());ci.cancel();return;
+        }
         if(screen==null && mc.player!=null && CameraScreen.OPEN.matches(key)) {
             KeyMapping.releaseAll();
             mc.setScreenAndShow(new Viewfinder());

@@ -42,11 +42,11 @@ void findStar(ivec2 cell,ivec2 size){
     // angular extent in 1080p-equivalent pixels before making a sprite.
     vec2 mean=offset*vec2(size);
     float diameter=sqrt(8.*max(0.,second/weight-dot(mean,mean)))*1080./float(size.y);
-    if(diameter>=26.)return;
+    if(diameter>=20. || rim>1.6*center)return;
     float r=aperture>0.?cocAt(lightDepth(pos),planeAt(pos))*540./float(size.y):0.;
     float strength=(1.-smoothstep(.08,.42,rim/(16.*center)))*(1.-smoothstep(.8,2.8,r));
     float high=peak(textureLod(scene,pos,float(level-3)).rgb);
-    strength*=smoothstep(.55,.98,max(high,center))*(1.-smoothstep(9.,26.,diameter));
+    strength*=smoothstep(.55,.98,max(high,center))*(1.-smoothstep(7.,20.,diameter));
     starColor=light/max(.0001,peak(light))*strength;
     starCenter=pos*2.-1.;
 }

@@ -25,9 +25,12 @@ final class ClairBridgeV2 implements Listener {
         int mask=sources && owner.aperture()>0 ? SOURCES : 0;
         Lens lens=null;
         if (owner.capture.base(width,height)!=0) {
-            mask|=SCENE|BLOOM|STARS;
+            mask|=SCENE|BLOOM;
             float intensity=owner.diffraction();
-            lens=new Lens(Math.max(3,o.diffractionBlades()),intensity,Math.min(2f,.55f+.7f*intensity));
+            if(intensity>0){
+                mask|=STARS;
+                lens=new Lens(Math.max(3,o.diffractionBlades()),intensity,Math.min(2f,.55f+.7f*intensity));
+            }
         }
         if (mask!=0) requested=new Request(mask,lens);
         return requested;
@@ -51,6 +54,7 @@ final class ClairBridgeV2 implements Listener {
             points[i*4]=s.u(); points[i*4+1]=s.v();
             points[i*4+2]=s.depthBlocks(); points[i*4+3]=s.radiusPixels();
         }
-        layers.consume(w,h,compose?base:0,frame.scene(),frame.bloom(),frame.stars(),frame.visibility(),count,owner.session.optics);
+        boolean diffraction=req.lens()!=null && req.lens().intensity()>0;
+        layers.consume(w,h,compose?base:0,frame.scene(),frame.bloom(),frame.stars(),frame.visibility(),count,owner.session.optics,diffraction);
     }
 }

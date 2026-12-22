@@ -19,7 +19,7 @@ final class Library {
         String name=base.getFileName().toString();
         for(Source s:Source.values())if(name.endsWith("_"+s) || name.contains("_"+s+"_EDIT_") || folder.getFileName().toString().endsWith("_"+s))return s;
         // Older digital and action files shared a model name. A 'Wide' lens can belong to either.
-        var file=Album.find(base,"png","jpg","dng","exr");
+        var file=Album.find(base,"png","jpg","tif","dng","exr");
         if(file!=null)try(var in=Files.newInputStream(file)){
             String header=new String(in.readNBytes(2048),java.nio.charset.StandardCharsets.ISO_8859_1);
             if(header.contains("Fixed 65mm"))return Source.INSTANT;
@@ -61,7 +61,7 @@ final class Library {
         Files.createDirectories(dir);
         var moved=new ArrayList<Path>();
         try {
-            for(String ext:List.of("png","jpg","exr","dng")) {
+            for(String ext:List.of("png","jpg","tif","exr","dng")) {
                 Path file=Path.of(base+"."+ext);
                 if(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)) {
                     Files.move(file,dir.resolve(file.getFileName()));moved.add(file);
@@ -98,7 +98,7 @@ final class Library {
     }
     BufferedImage thumbnail(Path base) throws IOException {
         var image=thumbs.get(base);if(image!=null)return image;
-        Path print=Album.find(base,"png","jpg");
+        Path print=Album.find(base,"png","jpg","tif");
         if(print!=null) {
             try(var input=ImageIO.createImageInputStream(print.toFile())) {
                 var decoder=ImageIO.getImageReaders(input).next();

@@ -47,7 +47,7 @@ final class SoundTest {
                 tap(GLFW_KEY_TAB);tap(GLFW_KEY_DOWN);
             }
             case 201 -> {snap(mc,"arri");v.settings.click(325,421,false);tap(GLFW_KEY_HOME);tap(GLFW_KEY_ENTER);check(v.kit.shutterSound==0,"ARRI last row");tap(GLFW_KEY_TAB);v.kit.shutterSound=1;v.changeBody(CameraKit.Body.ACTION);tap(GLFW_KEY_TAB);}
-            case 212 -> {snap(mc,"dji");v.settings.click(75,390,false);tap(GLFW_KEY_HOME);tap(GLFW_KEY_ENTER);check(!v.kit.focusSound,"DJI last row");tap(GLFW_KEY_TAB);v.kit.focusSound=true;v.changeBody(CameraKit.Body.DIGITAL);v.kit.layout=CameraKit.Layout.NIKON;tap(GLFW_KEY_TAB);}
+            case 212 -> {snap(mc,"dji");v.settings.click(240,240,false);tap(GLFW_KEY_HOME);tap(GLFW_KEY_ENTER);check(v.kit.ui.get("recSound",1,0,1)==0,"DJI recording sound");tap(GLFW_KEY_TAB);v.kit.ui.put("recSound",1);v.changeBody(CameraKit.Body.DIGITAL);v.kit.layout=CameraKit.Layout.NIKON;tap(GLFW_KEY_TAB);}
             case 223 -> {snap(mc,"nikon");tap(GLFW_KEY_TAB);v.kit.save();System.out.println("STABLE done");mc.stop();}
         }
     }
