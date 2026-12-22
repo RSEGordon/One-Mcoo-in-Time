@@ -89,7 +89,15 @@ final class PresetMenu {
                 if(edit!=null || grid()) step(right?1:-1);
                 else return right?enter():back();
             }
-            case GLFW_KEY_UP, GLFW_KEY_DOWN -> step((key==GLFW_KEY_UP?-1:1)*(edit!=null?1:columns()));
+            case GLFW_KEY_UP, GLFW_KEY_DOWN -> {
+                int direction=key==GLFW_KEY_UP?-1:1;
+                if(edit!=null || !grid())step(direction);
+                else {
+                    int cols=columns(),count=current().children().size();
+                    int row=Math.floorMod(position/cols+direction,Math.ceilDiv(count,cols));
+                    position=Math.min(count-1,row*cols+position%cols);
+                }
+            }
             case GLFW_KEY_PAGE_UP, GLFW_KEY_PAGE_DOWN -> {
                 int d=key==GLFW_KEY_PAGE_UP?-1:1;
                 if(layout==DJI && edit==null) selectGroup(Math.floorMod(group+d,3));
@@ -102,10 +110,17 @@ final class PresetMenu {
     }
     Result scroll(int d) { step(d);return DRAW; }
 
+    // Keep the footer clear from y=446 down. Paint and hit testing use identical bounds.
+    static Rectangle adaptiveCell(boolean tiles,int count,int i){
+        int columns=tiles?4:1,rows=Math.ceilDiv(count,columns);
+        int top=tiles?86:68,gap=tiles?7:3;
+        int pitch=Math.min(tiles?110:47,(446-top)/rows);
+        return new Rectangle(tiles?16+178*(i%columns):228,top+pitch*(i/columns),tiles?172:498,pitch-gap);
+    }
     private Rectangle cell(int i) {
-        if(!grid()) return new Rectangle(228,68+47*i,498,44);
+        if(!grid())return adaptiveCell(false,current().children().size(),i);
         return switch(layout) {
-            case DJI -> new Rectangle(16+178*(i%4),86+110*(i/4),172,103);
+            case DJI -> adaptiveCell(true,current().children().size(),i);
             case NIKON -> new Rectangle(8+121*(i%6),257+94*(i/6),118,90);
             case ARRI -> new Rectangle(12+240*(i%3),i<3?62:329,235,96);
             default -> throw new IllegalStateException();
@@ -138,6 +153,13 @@ final class PresetMenu {
         g.setFont(new Font("SansSerif",Font.BOLD,size));g.setColor(color);
         g.drawString(s,centered?x-g.getFontMetrics().stringWidth(s)/2:x,y);
     }
+    private static void fit(Graphics2D g,String s,int x,int cy,int width,int size,Color color,boolean centered){
+        g.setFont(new Font("SansSerif",Font.BOLD,size));
+        int pixels=g.getFontMetrics().stringWidth(s);
+        if(pixels>width)g.setFont(g.getFont().deriveFont(size*(float)width/pixels));
+        var fm=g.getFontMetrics();g.setColor(color);
+        g.drawString(s,centered?x-fm.stringWidth(s)/2:x,cy+(fm.getAscent()-fm.getDescent())/2);
+    }
     private void paintList(Graphics2D g) {
         if(depth>0) {
             text(g,"‹   "+groups.get(group).name(),21,103,17,accent,false);
@@ -151,8 +173,9 @@ final class PresetMenu {
         for(var item:current().children()) {
             Rectangle r=cell(i);boolean active=!sidebar && i==position;
             g.setColor(active?accent:new Color(31,34,38));g.fill(r);
-            text(g,item.name(),r.x+16,r.y+29,17,active?BLACK:item.enabled()?WHITE:GRAY,false);
-            text(g,item.value(),r.x+408,r.y+29,15,active?BLACK:GRAY,true);
+            int center=r.y+r.height/2,size=Math.min(17,r.height/2);
+            fit(g,item.name(),r.x+16,center,286,size,active?BLACK:item.enabled()?WHITE:GRAY,false);
+            fit(g,item.value(),r.x+398,center,182,Math.min(size,15),active?BLACK:GRAY,true);
             i++;
         }
     }
@@ -163,9 +186,9 @@ final class PresetMenu {
             int mid=r.x+r.width/2;
             g.setColor(active?accent:new Color(36,40,44,243));
             g.fillRoundRect(r.x,r.y,r.width,r.height,layout==DJI?21:3,layout==DJI?21:3);
-            text(g,item.name(),mid,r.y+28,layout==ARRI?18:14,active?BLACK:item.enabled()?WHITE:GRAY,true);
+            fit(g,item.name(),mid,r.y+r.height/4,r.width-12,layout==ARRI?18:14,active?BLACK:item.enabled()?WHITE:GRAY,true);
             String val=item.value();
-            text(g,val,mid,r.y+66,val.length()>8?13:layout==ARRI?29:val.length()>5?16:21,active?BLACK:item.enabled()?accent:GRAY,true);
+            fit(g,val,mid,r.y+r.height*2/3,r.width-12,val.length()>8?13:layout==ARRI?29:val.length()>5?16:21,active?BLACK:item.enabled()?accent:GRAY,true);
             i++;
         }
     }

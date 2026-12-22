@@ -55,8 +55,10 @@ public final class Smoke {
     }
     public static void tick(){
         var mc=Minecraft.getInstance();
-        if(mc.player==null || mc.level==null || Capture.busy())return;
+        if(mc.player==null || mc.level==null)return;
         if(mc.getSingleplayerServer()==null || !mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("stableLab"))throw new AssertionError("sandbox only");
+        if(Boolean.getBoolean("mcoo.soundTest")){SoundTest.tick(mc);return;}
+        if(Capture.busy())return;
         if(Boolean.getBoolean("mcoo.flashTest")){FlashTest.tick(mc);return;}
         switch(++t){
             case 8 -> fixture(mc);

@@ -95,6 +95,15 @@ public final class CameraRegression {
     }
 
     public static void main(String[] args) throws Exception {
+        for(boolean tiles:new boolean[]{true,false}){
+            for(int count=1;count<=(tiles?16:12);count++){
+                for(int i=0;i<count;i++){
+                    var cell=PresetMenu.adaptiveCell(tiles,count,i);
+                    check(cell.y>=68 && cell.y+cell.height<=446 && cell.x+cell.width<=740,"menu bounds");
+                    for(int j=0;j<i;j++)check(!cell.intersects(PresetMenu.adaptiveCell(tiles,count,j)),"overlapping settings");
+                }
+            }
+        }
         flash();
         exposure(); memory(); crop(); gallery(); assets();
         System.out.println("Camera regression passed");

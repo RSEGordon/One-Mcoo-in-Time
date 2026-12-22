@@ -9,6 +9,29 @@ import net.minecraft.sounds.SoundEvent;
 final class Mechanism {
     private long mirrorUntil,windUntil;
     private boolean delayedReturn;
+    private static final String[] CLICKS={"shutter_1","shutter_2","shutter_3"};
+    private int nextClick;
+    private float returnVolume;
+
+    // Called once per accepted exposure, before any render samples or tiles.
+    void digitalRelease(CameraKit kit,TimedDrive.Run job){
+        if(kit.body!=CameraKit.Body.DIGITAL || kit.shutterSound==0)return;
+        if(job!=null && (job.video() || job.tiles!=null && job.completed>0))return;
+        float volume=kit.shutterSound==1?.25f:.65f;
+        if(job!=null && (job.bulb || job.duration>=250_000_000L)){
+            returnVolume=volume;
+            play("shutter_open",volume);
+        }else{
+            if(job!=null && job.mode==TimedDrive.Mode.BURST)volume*=.8f;
+            play(CLICKS[nextClick],volume);
+            nextClick=(nextClick+1)%CLICKS.length;
+        }
+    }
+    void digitalReturn(){
+        if(returnVolume==0)return;
+        play("shutter_close",returnVolume);
+        returnVolume=0;
+    }
     private static void sound(String cue){
         if(CameraKit.INSTANCE.sounds)play(cue,.7f);
     }

@@ -1,4 +1,9 @@
 {
+  "shutter_1": {"sounds":["one_mcoo_in_time:shutter_1"]},
+  "shutter_2": {"sounds":["one_mcoo_in_time:shutter_2"]},
+  "shutter_3": {"sounds":["one_mcoo_in_time:shutter_3"]},
+  "shutter_open": {"sounds":["one_mcoo_in_time:shutter_open"]},
+  "shutter_close": {"sounds":["one_mcoo_in_time:shutter_close"]},
   "focus": {"sounds":["one_mcoo_in_time:focus"]},
   "mirror": {"sounds":["one_mcoo_in_time:mirror"]},
   "slr_open": {"sounds":["one_mcoo_in_time:slr_open"]},

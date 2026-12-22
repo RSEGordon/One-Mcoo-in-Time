@@ -138,6 +138,7 @@ final class MenuCatalog {
                     group("曝光补偿",ev),meter,group("白平衡",wb),group("颜色/色调",look,grade),monitorOptions,colorOptions);
             var af=v.session.af;
             Item beep=toggle("合焦提示音",k.focusSound,i->k.focusSound=i!=0);
+            Item shutterSound=choices("数码快门音",k.shutterSound,new String[]{"关闭","轻声","标准"},i->k.shutterSound=i);
             Item focus=choice("对焦模式",af.mode.ordinal(),0,Focus.Mode.values().length-1,
                     i->Focus.Mode.values()[i].label,i->af.select(Focus.Mode.values()[i]));
             Item tracking=choice("AF跟踪灵敏度",af.sensitivity,0,4,Integer::toString,i->af.sensitivity=i);
@@ -170,7 +171,8 @@ final class MenuCatalog {
                         action("滤镜与 ND","F10",()->{close.run();v.filters.show(v);}),kelvin,tint);
                 groups=List.of(still?frame.named("静帧与画幅"):group("视频录制",movie,rate(k),withMode(speed,true),withMode(lapse,false)),
                         still?group("定时与慢门",delay,interval,slow,bulb,withMode(lapse,false),withMode(speed,true)):group("延时与慢动作",withMode(lapse,false),withMode(speed,true)),
-                        color,group("对焦与监看",focus,area,target,beep,peaking,monitor,auto));
+                        color,k.action()?group("对焦与监看",focus,area,target,beep,peaking,monitor,auto):
+                                group("对焦与监看",focus,area,target,beep,shutterSound,peaking,monitor,auto));
                 return;
             }
             Item user=alternate?group("回放与记忆",playback,memory(1,false),memory(2,false),memory(3,false),
@@ -198,7 +200,7 @@ final class MenuCatalog {
                 settings.put(SettingId.TARGET,target);
                 settings.put(SettingId.ASPECT,aspect);
                 groups=switch(tab) {
-                    case 0 -> still?List.of(quality,mode,group("拍摄模式",delay,interval),group("快门/闪光",flash,slow),group("拍摄显示",grid,steady)):
+                    case 0 -> still?List.of(quality,mode,group("拍摄模式",delay,interval),group("快门/闪光",flash,slow,shutterSound),group("拍摄显示",grid,steady)):
                             List.of(group("影像质量/记录",movie,group("动态影像设置",rate(k)),speed,lapse),
                                     v.session.dial==Dial.SQ?group("照相模式",exposure,sq):mode,group("拍摄选项",delay),group("快门/静音",slow));
                     case 1 -> colorGroups;
@@ -227,7 +229,7 @@ final class MenuCatalog {
                         group("拍摄参数",dial,still?photo:movie,still?delay.named("快门释放"):fps,interval,lapse,speed,bulb,slow,buttons),
                         group("PRO",exposure,shutter,aperture,iso,ev,wb,look,focus,area,target,meter,assist));
                 case NIKON -> List.of(
-                        group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式"),frame),
+                        group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式"),frame,shutterSound),
                         group("视频录制菜单",movie.named("视频文件类型"),fps,wb,look.named("设定优化校准"),speed,focus,area),
                         group("自定义设定",group("a  自动对焦",focus,area,target,tracking,beep),group("b  测光 / 曝光",meter,ev,exposure,auto),
                                 group("d  拍摄 / 显示",grid,peak,bulb,slow,monitor,steady)),system.named("设定菜单"),
@@ -236,7 +238,7 @@ final class MenuCatalog {
                 case ARRI -> List.of(
                         group("HOME",fps.named("FPS"),shutter.named("SHUTTER"),iso.named("EI"),nd.named("ND"),look.named("LOOK"),wb.named("WB")),
                         group("Recording",dial,movie,fps,photo,interval,lapse,speed,steady),
-                        group("Monitoring",look,grid,peak,assist,focus,area,target,monitor,beep),
+                        group("Monitoring",look,grid,peak,assist,focus,area,target,monitor,beep,shutterSound),
                         group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",scale,layout,bulb,delay,bag,user,group("按键与镜头",buttons,lens,optics),frame));
                 default -> throw new IllegalStateException();
             };

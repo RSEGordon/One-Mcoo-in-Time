@@ -3,6 +3,12 @@ CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
 Sources: Freesound HQ previews. Edits: cut, mono downmix, 70 Hz high pass,
 level trim, short edge fades and Ogg Vorbis encoding. No synthetic layers.
 
+Sony A7 IV — jeiteerei, Sony A7IV Camera Shutter
+https://freesound.org/people/jeiteerei/sounds/790442/
+shutter_1 / shutter_2 / shutter_3: 8.272–8.505 / 10.758–10.995 / 12.942–13.176 s
+shutter_open / shutter_close: 8.272–8.312 / 8.312–8.505 s (first release split for slow exposures)
+Shutter clips additionally use peak limiting for more consistent playback.
+
 Pentax Spotmatic SP — keverlyhills
 mirror: https://freesound.org/people/keverlyhills/sounds/585473/ 1.105–1.550 s
 slr_open / slr_close: https://freesound.org/people/keverlyhills/sounds/585476/ 6.009–6.310 / 7.094–7.520 s

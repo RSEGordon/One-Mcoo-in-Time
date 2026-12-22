@@ -157,6 +157,7 @@ final class CapturePipeline implements AutoCloseable {
         movieFrame=run.video();
         pending=true;
         deadline=now+5_000_000_000L;
+        owner.mechanism.digitalRelease(owner.kit,run);
     }
 
     void toggleRecording() {
@@ -183,10 +184,12 @@ final class CapturePipeline implements AutoCloseable {
         pending = true;
         deadline = System.nanoTime() + 5_000_000_000L;
         status = "正在采集…";
+        owner.mechanism.digitalRelease(owner.kit,null);
         return true;
     }
 
     private void cancelPending() {
+        owner.mechanism.digitalReturn();
         if (pending) status = "拍摄已取消";
         pending = false;
         movieFrame = false;
@@ -275,6 +278,7 @@ final class CapturePipeline implements AutoCloseable {
             }
             LOG.info("Capture: {} samples, {}",run.samples,run.stack!=TimedDrive.Stack.OFF?run.stack.title:run.trails?"lighten":"mean");
         }
+        owner.mechanism.digitalReturn();
         var job=run;
         try { finishFrame(); }
         finally {
