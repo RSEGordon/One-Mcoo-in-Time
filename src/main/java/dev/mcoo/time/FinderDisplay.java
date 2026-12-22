@@ -116,7 +116,7 @@ final class FinderDisplay {
         }
         if (y < 54 && x < 65) return MODE.ordinal();
         if (y < 54 && x<145) return x>=109 && v.session.dial==CameraMenu.Dial.PHOTO?DRIVE.ordinal():DIAL;
-        if(y>=54 && y<80 && x>=w-217 && x<w-126 && v.session.dial==CameraMenu.Dial.PHOTO)return PORTRAIT;
+        if(y>=54 && y<80 && x>=w-217 && x<w-126 && v.kit.digital())return PORTRAIT;
         if (y<54 && x>=152 && x<256) return AF;
         if(y<54 && w>850 && x>=256 && x<355)return WB.ordinal();
         if(y<54 && x>=w-180 && v.session.dial==CameraMenu.Dial.PHOTO)return FORMAT.ordinal();
@@ -157,7 +157,7 @@ final class FinderDisplay {
         Focus af=v.session.af;
         int hash = v.album.open?System.identityHashCode(v.album.state()):Objects.hash(v.kit.layout,v.settings.open,v.session.dial,v.equipment.open,v.kit.remaining(),v.shutter(),v.display,v.menu,v.help,v.selected,hover,v.mm(),Math.round(af.x*w),Math.round(af.y*h),af.mode,af.state,af.area,af.target,af.kind,af.zoom,af.peaking,af.distance(),v.session.optics.blades,
                 Math.round(af.frameW*w),Math.round(af.frameH*h),af.holdingPoint(),
-                Math.round(v.mount.bank),v.mount.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.session.grid,v.session.look,v.aperture(),v.iso(),v.session.ae.mode,v.session.ae.locked,v.session.ae.zebra,v.session.timing.aspect);
+                Math.round(v.mount.bank),v.mount.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.session.grid,v.session.look,v.aperture(),v.iso(),v.session.ae.mode,v.session.ae.locked,v.session.ae.zebra,v.videoFraming()?100+v.capture.videoAspect():v.session.timing.aspect);
         if(v.kit.body==CameraKit.Body.INSTANT)hash=31*hash+InstantPrint.frame(now);
         if(v.kit.digital())hash=Objects.hash(hash,v.session.ae.monitor,v.session.ae.guide,v.session.ae.rgb,v.session.ae.sensor,v.session.white,v.session.ae.tint,v.pass.rawGuide,v.focusBand);
         if(v.shiftLens())hash=Objects.hash(hash,v.session.optics.tiltX,v.session.optics.tiltY,v.session.optics.shiftX,v.session.optics.shiftY);
@@ -179,8 +179,15 @@ final class FinderDisplay {
             g.scale(scale,scale);
             g.setStroke(new BasicStroke(1.5f));
             if (v.masked()) {
-                int side=Math.max(0,(int)((w-h*v.cropRatio())/2));
-                int top=Math.max(0,(int)((h-w/v.cropRatio())/2));
+                int side,top;
+                if(v.videoFraming()){
+                    var frame=v.videoBounds();
+                    side=(int)Math.round(w*(double)frame.x()/(2*frame.x()+frame.width()));
+                    top=(int)Math.round(h*(double)frame.y()/(2*frame.y()+frame.height()));
+                }else{
+                    side=Math.max(0,(int)((w-h*v.cropRatio())/2));
+                    top=Math.max(0,(int)((h-w/v.cropRatio())/2));
+                }
                 g.setColor(new Color(0,0,0,212));
                 g.fillRect(0,0,side,h);g.fillRect(w-side,0,side,h);
                 g.fillRect(0,0,w,top);g.fillRect(0,h-top,w,top);
@@ -212,7 +219,8 @@ final class FinderDisplay {
             }
             if (rec != null) {
                 int x = w/2;
-                box(x-96,12,192,34,PANEL); g.setColor(RED); g.fillOval(x-86,22,13,13);
+                int half=Math.max(130,g.getFontMetrics(new Font("SansSerif",Font.BOLD,16)).stringWidth(rec)/2+25);
+                box(x-half,12,half*2,34,PANEL); g.setColor(RED); g.fillOval(x-half+10,22,13,13);
                 text(rec,x+10,29,16,WHITE);
             }
             if(progress!=null) {
@@ -421,7 +429,7 @@ final class FinderDisplay {
             text(ActionRig.FIELD[rig.field]+"   ·   "+ActionRig.STEADY[v.session.timing.stabilization]+"   ·   "+(rig.horizon?"水平锁定":"自由")+"   ·   "+rig.label(),172,60,14,WHITE);
             text(v.focalLabel()+" mm    "+v.value(APERTURE)+"    "+v.value(SHUTTER)+"    ISO "+v.iso(),w/2,h-32,18,WHITE);
             text("/ 常用    Tab 控制中心    X PRO    B 机身",w-177,31,15,WHITE);
-            text("固定泛焦   P / Shift+P 切机位   V 录像",w-177,60,14,DIM);return;
+            text(v.videoFraming()?"P 切机位   V 录像   F9 "+VideoFrame.NAMES[v.capture.videoAspect()]:"固定泛焦   P / Shift+P 切机位   V 录像",w-177,60,14,DIM);return;
         }
         g.fillRect(0,0,w,88);
         box(18,12,40,34,hover==MODE.ordinal()?AMBER:WHITE);
@@ -444,7 +452,7 @@ final class FinderDisplay {
         box(w-180,15,160,29,PANEL); text(file,w-100,29,file.length()>12?14:17,WHITE);
         text("F5  "+v.value(LOOK),w-235,29,15,hover==LOOK.ordinal()?AMBER:WHITE);
         if(!v.menu && !v.help && v.display==0){
-            String framing=v.session.dial==CameraMenu.Dial.PHOTO?"   F9 "+TimedDrive.ASPECTS[v.session.timing.aspect]:"";
+            String framing=v.videoFraming()?(v.capture.filming()?"   ":"   F9 ")+VideoFrame.NAMES[v.capture.videoAspect()]:"   F9 "+TimedDrive.ASPECTS[v.session.timing.aspect];
             text("Q/E 横滚  "+String.format(java.util.Locale.ROOT,"%+.1f°",v.mount.bank)+framing+"   Z 放大",w-171,66,13,hover==PORTRAIT?AMBER:DIM);
         }
         if (rec != null) { g.setColor(RED); g.setStroke(new BasicStroke(5)); g.drawRect(2,2,w-4,h-4); }

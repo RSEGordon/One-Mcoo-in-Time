@@ -37,6 +37,21 @@ public final class CameraRegression {
     }
 
     private static void crop() {
+        check(VideoFrame.of(2560,1352,1).equals(new VideoFrame(80,1,2400,1350)),"16:9 center crop");
+        check(VideoFrame.of(2560,1352,13).equals(new VideoFrame(902,4,756,1344)),"9:16 center crop");
+        check(VideoFrame.of(1920,1080,5).equals(new VideoFrame(4,140,1912,800)),"cinema crop");
+        for(int[] d:new int[][]{{2560,1352},{1352,2560},{1921,1081},{1280,720},{800,600},{641,409}}){
+            for(int i=0;i<VideoFrame.NAMES.length;i++){
+                var f=VideoFrame.of(d[0],d[1],i);
+                check(f.x()>=0 && f.y()>=0 && f.width()+f.x()<=d[0] && f.height()+f.y()<=d[1],"video bounds");
+                check(Math.abs(2*f.x()+f.width()-d[0])<=1 && Math.abs(2*f.y()+f.height()-d[1])<=1,"centered video");
+                if(i==0){check(f.width()==d[0] && f.height()==d[1],"native size");continue;}
+                check(f.width()==f.evenWidth() && f.height()==f.evenHeight(),"chroma alignment");
+                String[] pair=VideoFrame.NAMES[i].replace("竖 ","").split(":");
+                double ratio=Double.parseDouble(pair[0])/Double.parseDouble(pair[1]);
+                check(Math.abs(f.ratio()/ratio-1)<.01,"video ratio "+i);
+            }
+        }
         var frame=StillFrame.of(6,4,1,1);
         int[] pixels=java.util.stream.IntStream.range(0,24).toArray();
         check(Arrays.equals(frame.resolve(pixels),new int[]{1,2,3,4,7,8,9,10,13,14,15,16,19,20,21,22}),"center crop");

@@ -83,6 +83,8 @@ final class MenuCatalog {
         Item monitor=group("监看与色彩",java.util.stream.Stream.concat(
                 monitorOptions.children().stream(),colorOptions.children().stream()).toArray(Item[]::new));
         Item movie=choices("录像格式 / Log 曲线",k.videoIndex(),CameraCurve.MOVIES,k::videoIndex);
+        Item movieSize=choice("录像长边",k.videoSize(),0,CameraKit.VIDEO_EDGES.length-1,CameraKit::videoSizeName,k::videoSize);
+        Item movieAspect=choices("录像长宽比",k.videoAspect(),VideoFrame.NAMES,v::videoAspect);
         Item mode=group("照相模式",exposure);
         Item delay=choices(still?"拍摄模式":"自拍定时",v.driveIndex(),still?new String[]{"单张拍摄","自拍定时 2秒","自拍定时 10秒","低速连拍 3 fps","高速连拍 8 fps"}:new String[]{"关","2秒","10秒"},v::setDrive);
         Item steady=choices("取景防抖",t.stabilization,new String[]{"关","标准","仅俯仰"},i->t.stabilization=i);
@@ -114,8 +116,10 @@ final class MenuCatalog {
             stillItems.add(1,choice("照片 / 录像共用 Log",CameraCurve.ALL.indexOf(k.curve),0,CameraCurve.ALL.size()-1,
                     i->CameraCurve.ALL.get(i).label(),k::curveIndex));
             stillItems.add(2,movie);
+            stillItems.add(3,movieSize);
+            stillItems.add(4,movieAspect);
             Item stillPage=group("静帧与画幅",stillItems.toArray(Item[]::new));
-            Item quality=group("影像质量/记录",photo,frame,movie,group("动态影像设置",rate(k)));
+            Item quality=group("影像质量/记录",photo,frame,movie,group("动态影像设置",rate(k),movieSize,movieAspect));
             Item grid=toggle("网格线显示",v.session.grid,i->v.session.grid=i!=0);
             int[] rates={1,2,4,8,15,24,25,30,50,60};
             Item sq=choices("拍摄模式（S&Q/延时）",t.slowQuick?0:1,new String[]{"慢和快动作","缩时摄影"},i->t.slowQuick=i==0);
@@ -177,7 +181,7 @@ final class MenuCatalog {
                 Item color=group("色彩与配方",action("创意外观 · F5",CameraSession.LOOKS[v.session.look],()->{close.run();v.colorPanel.show(v,false);}),
                         action("白平衡 · W",v.whiteName(v.session.white),()->{close.run();v.colorPanel.show(v,true);}),grade,stars,
                         action("滤镜与 ND","F10",()->{close.run();v.filters.show(v);}),kelvin,tint);
-                groups=List.of(still?stillPage:group("视频录制",movie,rate(k),withMode(speed,true),withMode(lapse,false)),
+                groups=List.of(still?stillPage:group("视频录制",movie,rate(k),movieSize,movieAspect,withMode(speed,true),withMode(lapse,false)),
                         still?group("定时与慢门",delay,interval,slow,bulb,withMode(lapse,false),withMode(speed,true)):group("延时与慢动作",withMode(lapse,false),withMode(speed,true)),
                         color,k.action()?group("运动与监看",follow,steady,recSound,monitor,auto):
                                 group("对焦与监看",focus,area,target,beep,shutterSound,recSound,peaking,monitor,auto));
@@ -209,7 +213,7 @@ final class MenuCatalog {
                 settings.put(SettingId.ASPECT,aspect);
                 groups=switch(tab) {
                     case 0 -> still?List.of(quality,mode,group("拍摄模式",delay,interval),group("快门/闪光",flash,slow,shutterSound),group("拍摄显示",grid,steady)):
-                            List.of(group("影像质量/记录",movie,group("动态影像设置",rate(k)),speed,lapse),
+                            List.of(group("影像质量/记录",movie,group("动态影像设置",rate(k),movieSize,movieAspect),speed,lapse),
                                     v.session.dial==Dial.SQ?group("照相模式",exposure,sq):mode,group("拍摄选项",delay),group("快门/静音",slow));
                     case 1 -> colorGroups;
                     case 2 -> focusGroups;
@@ -234,18 +238,18 @@ final class MenuCatalog {
             groups=switch(k.layout) {
                 case DJI -> List.of(
                         group("控制中心",dial,actionRig,playback,bag,grid,recSound,scale,monitor,layout,grade,auto,frame),
-                        group("拍摄参数",dial,still?photo:movie,still?delay.named("快门释放"):fps,interval,lapse,speed,bulb,slow,buttons),
+                        group("拍摄参数",dial,still?photo:movie,still?delay.named("快门释放"):fps,movieSize,movieAspect,interval,lapse,speed,bulb,slow,buttons),
                         group("PRO",exposure,shutter,aperture,iso,ev,wb,look,follow,actionRig,meter));
                 case NIKON -> List.of(
                         group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式"),frame,shutterSound),
-                        group("视频录制菜单",movie.named("视频文件类型"),fps,wb,look.named("设定优化校准"),speed,focus,area),
+                        group("视频录制菜单",movie.named("视频文件类型"),fps,movieSize,movieAspect,wb,look.named("设定优化校准"),speed,focus,area),
                         group("自定义设定",group("a  自动对焦",focus,area,target,tracking,beep),group("b  测光 / 曝光",meter,ev,exposure,auto),
                                 group("d  拍摄 / 显示",grid,peak,bulb,slow,monitor,steady)),system.named("设定菜单"),
                         group("i",look.named("优化校准"),wb,still?photo.named("图像品质"):movie.named("视频格式"),still?delay.named("释放模式"):fps,meter,grid,
                                 focus,area,target,iso,ev,dial));
                 case ARRI -> List.of(
                         group("HOME",fps.named("FPS"),shutter.named("SHUTTER"),iso.named("EI"),nd.named("ND"),look.named("LOOK"),wb.named("WB")),
-                        group("Recording",dial,movie,fps,photo,interval,lapse,speed,steady),
+                        group("Recording",dial,movie,fps,movieSize,movieAspect,photo,interval,lapse,speed,steady),
                         group("Monitoring",look,grid,peak,assist,focus,area,target,monitor,beep,shutterSound),
                         group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",scale,layout,bulb,delay,bag,user,group("按键与镜头",buttons,lens,optics),frame));
                 default -> throw new IllegalStateException();

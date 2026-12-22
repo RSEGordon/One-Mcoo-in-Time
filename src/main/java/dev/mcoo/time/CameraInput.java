@@ -96,7 +96,7 @@ final class CameraInput {
         } else if (hit == FinderDisplay.AF) v.openMenu(3);
         else if(hit==FinderDisplay.WIND){if(v.kit.remaining()==0)v.openMenu(0);else wind();}
         else if(hit==FinderDisplay.FINDER)v.finder(v.kit.rangefinder?0:v.waist()?2:1);
-        else if(hit==FinderDisplay.PORTRAIT && v.capture.recordingLabel()==null)v.aspect(v.session.timing.aspect>=6?v.session.timing.landscape:v.session.timing.portrait);
+        else if(hit==FinderDisplay.PORTRAIT)v.flipFraming();
         else if (hit == FinderDisplay.BAG) v.bag();
         else if (hit == FinderDisplay.LENS) v.openMenu(1);
         else if (hit == FinderDisplay.GLASS) v.openMenu(2);
@@ -356,10 +356,7 @@ final class CameraInput {
                 v.mount.rolling=event.key()==GLFW_KEY_Q?1:-1;
                 v.mount.roll(v.mount.rolling*((event.modifiers()&GLFW_MOD_SHIFT)!=0?.1f:1f));v.mount.rollTime=System.nanoTime()+230_000_000L;
             }
-            case GLFW_KEY_F9 -> {
-                if(!v.kit.digital() || v.session.dial!=CameraMenu.Dial.PHOTO || v.capture.recordingLabel()!=null)v.notify("竖幅适用于数码静帧");
-                else {v.aspect(v.session.timing.aspect>=6?v.session.timing.landscape:v.session.timing.portrait);v.notify("构图 · "+TimedDrive.ASPECTS[v.session.timing.aspect]);}
-            }
+            case GLFW_KEY_F9 -> v.flipFraming();
             case GLFW_KEY_1 -> { v.mount.saveStart(); v.notify("A   已保存起始机位"); }
             case GLFW_KEY_2 -> { v.mount.saveEnd(); v.notify("B   已保存结束机位"); }
             case GLFW_KEY_P -> {

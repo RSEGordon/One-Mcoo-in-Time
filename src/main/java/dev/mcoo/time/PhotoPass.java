@@ -433,7 +433,7 @@ final class PhotoPass {
                 stackDrawn=true;
             } else {
                 glDrawArrays(GL_TRIANGLES, 0, 3);
-                if(raw && capture.asyncLog())logPass.draw(capture.recordingCurve(),sensor,width,height);
+                if(raw && capture.asyncLog())logPass.draw(capture.recordingCurve(),sensor,width,height,capture.videoFrame(width,height));
                 if (raw) transfer(exposure.rgb,false);
                 if(raw && capture.asyncLog()){
                     // This frame already has optics, exposure and WB. Reuse the linear

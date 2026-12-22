@@ -77,6 +77,7 @@ final class Equipment {
         if(kit.body==Body.DIGITAL && x>=508 && x<720 && y>=52 && y<91) return 22;
         if(x>=16 && x<16+tabs().length*TAB_WIDTH && y>=52 && y<91) return 10+tabs()[(x-16)/TAB_WIDTH];
         if(tab==FLASH)return FlashShelf.hit(kit.body,x,y);
+        if(tab==4 && kit.digital() && x>=18 && x<374 && y>=347 && y<433)return y<390?23:24;
         if(tab==1 && x>=18 && x<374 && y>=288 && y<456){int n=2*((y-288)/28)+(x-18)/178;return n<groups().length?40+groups()[n]:-1;}
         if(tab==2){int item=FilmShelf.hit(x,y);if(item!=-1)return item;}
         if(tab==2 && kit.locked() && x>=361 && x<515 && y>=417 && y<459)return 84;
@@ -89,7 +90,13 @@ final class Equipment {
         return -1;
     }
     void scroll(Viewfinder v,int hit,double dy){
-        if(tab==FLASH && dropdown<0)key(v,dy>0?GLFW_KEY_UP:GLFW_KEY_DOWN);
+        if(tab==4 && (hit==23 || hit==24)){
+            int step=dy>0?-1:1;
+            if(hit==23)kit.videoSize(Math.floorMod(kit.videoSize()+step,VIDEO_EDGES.length));
+            else v.videoAspect(Math.floorMod(kit.videoAspect()+step,VideoFrame.NAMES.length));
+            v.overlay.invalidate();
+        }
+        else if(tab==FLASH && dropdown<0)key(v,dy>0?GLFW_KEY_UP:GLFW_KEY_DOWN);
         else if(tab==1 && hit==70){v.zoom(dy);v.overlay.invalidate();}
         else if(dropdown>=0 || tab==2 || tab==5 || tab==1 && (hit>=0 && hit<6 || hit>=60 && hit<66))key(v,dy>0?GLFW_KEY_UP:GLFW_KEY_DOWN);
     }
@@ -139,6 +146,8 @@ final class Equipment {
             v.notify(kit.blockedChange());return;
         }
         if(hit==20) { open=false; kit.save(); }
+        if(hit==23 && tab==4 && kit.digital())kit.videoSize((kit.videoSize()+1)%VIDEO_EDGES.length);
+        if(hit==24 && tab==4 && kit.digital())v.videoAspect((kit.videoAspect()+1)%VideoFrame.NAMES.length);
         if(hit==21 && (tab==2 || tab==5) && kit.remaining()==0)kit.reload();
         if(kit.body==Body.DIGITAL && hit==22) dropdown=dropdown<0?styleIndex():-1;
         if(kit.body==Body.DIGITAL && hit>=30 && hit<30+DIGITAL_LAYOUTS.length) {kit.layout=DIGITAL_LAYOUTS[hit-30];dropdown=-1;kit.save();}
@@ -215,6 +224,16 @@ final class Equipment {
                 label(g,GROUPS[id],x+16,y+18,14,group==id?INK:WHITE);
             }
             if(kit.body==Body.FILM){label(g,kit.gate.title+"    /    手动镜头",25,384,16,GOLD);label(g,"仅列出与当前片门匹配的镜头",25,413,14,DIM);}
+        } else if(tab==4 && kit.digital()){
+            camera(g);
+            for(int i=0;i<2;i++){
+                boolean hot=hover==23+i;int y=347+43*i;
+                g.setColor(hot?GOLD:new Color(38,43,50));g.fillRoundRect(18,y,356,39,8,8);
+                String value=i==0?"录像长边    "+CameraKit.videoSizeName(kit.videoSize()):"录像长宽比    "+VideoFrame.NAMES[kit.videoAspect()];
+                label(g,value+"    ›",33,y+26,17,hot?INK:WHITE);
+            }
+            var frame=view.videoBounds();
+            label(g,"点击或滚轮切换    ·    输出 "+frame.evenWidth()+" × "+frame.evenHeight(),26,453,14,GOLD);
         } else {
             camera(g);
             label(g,kit.body.label,26,366,20,WHITE);

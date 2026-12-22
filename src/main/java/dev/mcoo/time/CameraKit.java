@@ -23,6 +23,20 @@ final class CameraKit {
     }
     Gate gate=Gate.FULL;
     static final int[] RATES={24,25,30,50,60};
+    static final int[] VIDEO_EDGES={0,2560,1920,1600,1280};
+    private CameraMemory output(){return new CameraMemory(memory,"output."+body);}
+    int videoSize(){return output().get("videoSize",0,0,VIDEO_EDGES.length-1);}
+    void videoSize(int index){output().put("videoSize",index);}
+    int videoAspect(){return output().get("videoAspect",0,0,VideoFrame.NAMES.length-1);}
+    void videoAspect(int index){
+        var out=output();out.put("videoAspect",index);
+        out.put(index<VideoFrame.PORTRAIT?"videoWide":"videoTall",index);
+    }
+    int flippedVideoAspect(){
+        int p=VideoFrame.PORTRAIT,last=VideoFrame.NAMES.length-1;
+        return videoAspect()<p?output().get("videoTall",last,p,last):output().get("videoWide",0,0,p-1);
+    }
+    static String videoSizeName(int index){return index==0?"窗口原生":"上限 "+VIDEO_EDGES[index]+" px";}
     static final CameraKit INSTANCE = new CameraKit();
     private final Path path = FabricLoader.getInstance().getConfigDir().resolve("one_mcoo_in_time/camera.properties");
     private final int[][] used = new int[2][Stock.values().length];
@@ -160,7 +174,7 @@ final class CameraKit {
         do { photo=choices[Math.floorMod(photo.ordinal()+d,choices.length)]; }
         while(d!=0 && photo.hdr && !Capture.supportsHdr());
     }
-    void defaultOutput() { photo=Capture.Format.PNG;curve=CameraCurve.SONY; log=recordAudio=false; fps=30; }
+    void defaultOutput() { photo=Capture.Format.PNG;curve=CameraCurve.SONY; log=recordAudio=false; fps=30;videoSize(0);videoAspect(0); }
     String meterName() { return body==Body.FILM?FILM_METERS[meter]:new String[]{"平均测光","中央重点","点测光","光影原生"}[meter]; }
     Stock stock() { return digital()?null:body==Body.FILM ? film : instant; }
     int remaining() { return left(stock()); }

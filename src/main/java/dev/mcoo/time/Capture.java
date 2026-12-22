@@ -47,10 +47,13 @@ public final class Capture {
         return tiles()==null?original:tiles().projection(original);
     }
     public static int renderSize(int width,int height,boolean horizontal) {
-        var run=drive();
+        var capture=active();
         int original=horizontal?width:height;
-        if(run==null || run.edge==0 || width<=0 || height<=0) return original;
-        if(run.tiles!=null)return horizontal?run.tiles.renderW():run.tiles.renderH();
+        if(capture==null || width<=0 || height<=0)return original;
+        var run=capture.drive();
+        if(run!=null && run.tiles!=null)return horizontal?run.tiles.renderW():run.tiles.renderH();
+        if(run==null)return VideoFrame.limited(original,Math.max(width,height),capture.videoEdge());
+        if(run.edge==0)return original;
         return Math.max(2,2*(int)Math.round(original*.5*run.edge/Math.max(width,height)));
     }
 }

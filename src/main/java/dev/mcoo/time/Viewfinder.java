@@ -240,11 +240,37 @@ public final class Viewfinder extends Screen {
         if(session.timing.aspect!=0)return TimedDrive.RATIOS[session.timing.aspect];
         return kit.lens.squeeze>1?(double)w/h*kit.lens.squeeze:0;
     }
-    boolean masked(){return kit.stock()!=null || session.dial==CameraMenu.Dial.PHOTO && (session.timing.aspect!=0 || kit.lens.squeeze>1);}
+    boolean videoFraming(){return kit.digital() && (session.dial!=CameraMenu.Dial.PHOTO || capture.filming());}
+    boolean masked(){return videoFraming()?capture.videoAspect()!=0:kit.stock()!=null || session.timing.aspect!=0 || kit.lens.squeeze>1;}
+    void videoAspect(int index){
+        if(capture.filming()){notify("录制中画幅已锁定");return;}
+        kit.videoAspect(index);
+        if(videoFraming() && !inFrame(session.af.x,session.af.y))session.af.center();
+        overlay.invalidate();
+    }
+    VideoFrame videoBounds(){
+        var target=minecraft.gameRenderer.mainRenderTarget();
+        int width=target.width,height=target.height;
+        if(!capture.filming() && session.dial!=CameraMenu.Dial.SQ){
+            int edge=CameraKit.VIDEO_EDGES[kit.videoSize()],longest=Math.max(width,height);
+            width=VideoFrame.limited(width,longest,edge);height=VideoFrame.limited(height,longest,edge);
+        }
+        return VideoFrame.of(width,height,capture.videoAspect());
+    }
+    void flipFraming(){
+        if(capture.filming()){notify("录制中画幅已锁定");return;}
+        if(videoFraming()){
+            videoAspect(kit.flippedVideoAspect());kit.save();notify("录像 · "+VideoFrame.NAMES[kit.videoAspect()]);
+        }else if(kit.digital()){
+            aspect(session.timing.aspect>=6?session.timing.landscape:session.timing.portrait);
+            notify("构图 · "+TimedDrive.ASPECTS[session.timing.aspect]);
+        }
+    }
     double cropRatio() {
         if(kit.body==CameraKit.Body.INSTANT)return 1;
         if(kit.body==CameraKit.Body.FILM)return kit.gate.ratio();
         var win=minecraft.getWindow();int w=win.getWidth(),h=Math.max(1,win.getHeight());
+        if(videoFraming())return videoBounds().ratio();
         return masked()?photoRatio(w,h):(double)w/h;
     }
     boolean inFrame(float x,float y) {

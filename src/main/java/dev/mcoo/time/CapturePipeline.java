@@ -74,6 +74,10 @@ final class CapturePipeline implements AutoCloseable {
     public void releaseBase() { baseTexture=0; }
 
     String recordingLabel(){return video.label();}
+    int videoEdge(){return video.renderEdge();}
+    boolean filming(){return video.active();}
+    int videoAspect(){return video.active()?video.aspect():owner.kit.videoAspect();}
+    VideoFrame videoFrame(int w,int h){return video.frame(w,h);}
     TimedDrive.Run drive() { return run; }
     TileFrame tiles() {return run==null?null:run.tiles;}
     boolean stacking() { return run!=null && pending && run.stacking(); }
@@ -128,7 +132,7 @@ final class CapturePipeline implements AutoCloseable {
 
     void beginFrame() {
         if(video.asynchronous()){
-            try{video.drain(false);}catch(RuntimeException e){fail(e);return;}
+            try{video.beginFrame();}catch(RuntimeException e){fail(e);return;}
         }
         if(run==null) return;
         long now=System.nanoTime();
