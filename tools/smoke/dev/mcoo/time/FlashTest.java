@@ -48,7 +48,17 @@ final class FlashTest {
             case 118 -> shoot(6,Flash.Gel.BLUE,39);
             case 126 -> shoot(-1,Flash.Gel.CLEAR,28);
             case 134 -> shoot(6,Flash.Gel.CLEAR,28);
-            case 145 -> {System.out.println("STABLE done");mc.stop();}
+            case 145,177,209 -> {
+                double z=225-(frame==145?3.5:frame==177?7:14);
+                var server=mc.getSingleplayerServer();
+                server.execute(()->server.getCommands().performPrefixedCommand(
+                        server.getPlayerList().getPlayers().getFirst().createCommandSourceStack(),
+                        "tp @s 1710.5 250 "+z+" 0 0"));
+                view.session.af.manualDistance((float)(225-z));
+            }
+            case 161,193,225 -> shoot(-1,Flash.Gel.CLEAR,39);
+            case 168,200,232 -> shoot(6,Flash.Gel.CLEAR,39);
+            case 243 -> {System.out.println("STABLE done");mc.stop();}
         }
     }
 }

@@ -36,7 +36,22 @@ final class Flash {
     }
     String power(){return "1/"+(1<<(steps/3))+(steps%3==0?"":" -"+(steps%3)+"/3");}
     String summary(){return enabled?power()+"  "+gel.label:"关闭";}
-    private int gn(Viewfinder v){return v.kit.body==CameraKit.Body.INSTANT?6:16;}
+    // Nikon SB-700 manual H-24, FX standard pattern, metres at ISO 100.
+    // Keep the original beam indices for saved camera memories.
+    static double guideNumber(int beam,boolean instant){
+        if(instant)return 6;
+        return switch(HEAD[beam]){
+            case 24 -> 23;
+            case 35 -> 28;
+            case 50 -> 31;
+            case 85 -> 35.5;
+            default -> throw new IllegalArgumentException("Unknown flash head");
+        };
+    }
+    private double gn(Viewfinder v){return guideNumber(beam,v.kit.body==CameraKit.Body.INSTANT);}
+    static float energy(double gn,double t,int iso,int thirds,double sync,double nd){
+        return (float)(Math.pow(gn/t,2)*(iso/100.)*sync*Math.pow(2,-thirds/3.-nd));
+    }
     private double sync(Viewfinder v){return v.kit.body==CameraKit.Body.INSTANT?1:Math.min(1,250./Math.max(1,v.shutter()));}
     float strength(Viewfinder v){
         double t=v.aperture()*v.kit.lens.transmission;
@@ -45,7 +60,7 @@ final class Flash {
             double base=4000*v.iso()/(100*t*t*(v.shutter()==0?1:v.shutter()));
             nd=Math.max(0,Math.log(base)/Math.log(2)-v.exposure());
         }
-        return (float)(Math.pow(gn(v)/t,2)*v.iso()/100.*sync(v)*Math.pow(2,-steps/3.-nd));
+        return energy(gn(v),t,v.iso(),steps,sync(v),nd);
     }
     void show(Viewfinder v){
         if(!available(v)){v.notify("闪光灯仅适用于静止照片");return;}
@@ -84,7 +99,7 @@ final class Flash {
         var gold=new Color(255,187,62);var dark=new Color(18,21,26,245);
         try{
             g.translate(16,h/2-210);g.setColor(dark);g.fillRoundRect(0,0,380,420,18,18);
-            label(g,"FLASH    /    机顶直闪",18,36,18,gold);label(g,"GN "+gn(v)+"   ISO 100",245,35,14,Color.WHITE);
+            label(g,"FLASH    /    机顶直闪",18,36,18,gold);label(g,"GN "+gn(v)+"   ISO 100",226,35,14,Color.WHITE);
             String[] fields={"闪光灯","手动功率","灯头色片","覆盖范围"};
             String[] values={enabled?"开启":"关闭",power(),gel.label,BEAMS[beam]};
             for(int i=0;i<4;i++){

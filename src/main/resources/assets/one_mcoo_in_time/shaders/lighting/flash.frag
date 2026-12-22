@@ -42,7 +42,11 @@ vec3 surfaceColour(){
     float weakest=min(avg.r,min(avg.g,avg.b));
     float confidence=smoothstep(.15,.55,weakest/max(.0001,grey));
     vec3 illuminant=mix(vec3(grey),avg,.88*confidence);
-    vec3 albedo=.18*rgb/(illuminant+.002);
+    // Local normalization alone maps a uniform white panel to middle grey.
+    // Retain some luminance contrast in low light, limited to one stop.
+    float detail=clamp(sqrt(grey/.009),.5,2.);
+    float darkWeight=1.-smoothstep(.035,.18,grey);
+    vec3 albedo=.18*rgb/(illuminant+.001)*mix(1.,detail,darkWeight);
     // Limit bright outliers without clipping individual colour channels.
     return albedo/max(1.,max(albedo.r,max(albedo.g,albedo.b))/.85);
 }

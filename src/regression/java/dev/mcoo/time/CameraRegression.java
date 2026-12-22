@@ -81,7 +81,19 @@ public final class CameraRegression {
         check(SettingId.PHOTO.get(18)==SettingId.ASPECT && !SettingId.VIDEO.contains(SettingId.ASPECT),"video Fn bank");
     }
 
+    private static void flash(){
+        double gn=Flash.guideNumber(1,false);
+        double quarter=Flash.energy(gn,4,100,6,1,0);
+        check(Math.sqrt(quarter)==3.5,"35 mm f/4 quarter-power reference distance");
+        check(Flash.energy(gn,4,100,12,1,0)*4==quarter,"manual flash power");
+        check(Flash.energy(gn,8,400,6,1,0)==quarter,"flash aperture and ISO");
+        check(Flash.energy(gn,4,100,6,1,1)==quarter/2,"flash ND");
+        check(Flash.guideNumber(0,false)==23 && Flash.guideNumber(2,false)==31 && Flash.guideNumber(3,false)==35.5,"head zoom");
+        check(Flash.guideNumber(1,true)==6,"instant flash");
+    }
+
     public static void main(String[] args) throws Exception {
+        flash();
         exposure(); memory(); crop(); gallery(); assets();
         System.out.println("Camera regression passed");
     }
