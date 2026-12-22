@@ -1,8 +1,8 @@
 # One Mcoo in Time · Flashback 镜头轨道（实验版）
 
-适用 Minecraft Java 26.2、Flashback **0.43.6** 和 One Mcoo in Time **1.1.8**。Flashback 代码已经整合进 `one-mcoo-in-time-1.1.8+mc26.2.jar`，不再需要单独的 One Mcoo Flashback JAR。保留主模组、HiOre、Fabric API 和 Flashback；没有 Flashback 时主模组仍可单独运行。当前版本不需要 Vector3。
+适用 Minecraft Java 26.2、Flashback **0.43.6** 和 One Mcoo in Time **1.1.9**。客户端只装一个 `one-mcoo-in-time-1.1.9+mc26.2.jar`，移除旧的 One Mcoo Flashback 附属。保留 HiOre 和 Fabric API；需要回放功能时安装 Flashback。普通摄影无需 Flashback，回放编辑无需 Vector3。
 
-**请用副本测试。** Flashback 0.43.6 的工程读取器只认识已注册的关键帧类型。载入带有 One Mcoo 轨道或撤销历史的工程时需要保留附属；卸载前先备份 `flashback/editor_states/`。原始回放 ZIP 和剪辑工程分别存储。
+**请用副本测试。** Flashback 0.43.6 的工程读取器只认识已注册的关键帧类型。载入带有 One Mcoo 轨道或撤销历史的工程时需要保留主模组；卸载或降级前先备份 `flashback/editor_states/`。原始回放 ZIP 和剪辑工程分别存储。
 
 ## 从普通回放开始
 
@@ -39,6 +39,12 @@
 - 测光采用中央加权，目标为 18% 灰。自动模式下 EV 调整测光目标，达到镜头、快门或 ISO 极限时显示偏差。固定 ISO 的 M 模式不随环境自动改变，EV 作为额外亮度偏移。相对曝光以 F4、1/60 秒、ISO 400、无 ND 为基准，并计入镜头透光损耗。ND 手动设置 0–12 档。
 - 暂停时拖动光圈、快门、手动 ISO、EV、ND，或点右侧「+」，在各自的独立轨道写入关键帧。光圈、时长、角度和 ISO 按档位插值；角度和速度之间保持原单位到切换点。自动值只用于渲染和读数。保留旧工程的「独立 EV」模式可维持原亮度。
 
+## 白平衡
+
+暂停后在「One Mcoo 镜头 → 白平衡」选择相机默认（5600 K）、AWB 标准、AWB 保留暖色、相机常用光源预设或自定义。自定义色温范围为 2000–12000 K，每步 50 K。色偏 G/M 范围为 −15 到 +15，正值偏洋红。AWB 在当前画面寻找接近中性的区域，缺少参考时回到 5600 K。保留暖色会减弱对暖光的修正。
+
+侧栏调整写入独立的「One Mcoo 白平衡」轨道 `one_mcoo_wb`。相同模式之间可以让自定义色温与色偏随时间变化，模式在关键帧位置切换。自动测得的色温仅用于当前帧。白平衡作用于预览、普通导出和 Log；旧工程默认保持原有色彩。
+
 ## 镜前滤镜与摄影配方
 
 在 **视觉 → One Mcoo 镜头** 的曝光读数下方调整滤镜。暂停后选择规格，即在当前时间创建或更新「One Mcoo 滤镜」关键帧。它独立于变焦、曝光和对焦轨道。滤镜保持到下一个关键帧，适合在剪辑点更换。
@@ -71,7 +77,7 @@
 
 ## 开发验证
 
-主模组执行 `gradlew build`；额外构建附属：`gradlew -PflashbackJar="路径/Flashback-0.43.6-for-MC26.2.jar" flashbackJar`。编译依赖沿用主项目的 `-PmodsDir` 配置。附属不打包 Flashback、ImGui 或测试代码。
+发行构建执行 `gradlew -PflashbackJar="路径/Flashback-0.43.6-for-MC26.2.jar" clean build`。编译依赖沿用主项目的 `-PmodsDir` 配置。主 JAR 包含适配代码，Flashback、ImGui 和测试代码均不打入主 JAR。
 
 仅在可丢弃的 `stableLab` 单人测试存档，使用 `tools/smoke` 的 Hook 加载 `tools/flashback` 下的测试类，附带 `lab.LinearHook` 测试 Mixin，启动参数 `-Dmcoo.flashbackTest=true`。测试将修改场景、创建回放 ZIP 和临时编辑工程、跳转回放、输出 PNG 序列并退出，勿在正式存档启用。检查 `STABLE` 日志、`omt-editor.json`、`probe-frames-*` 和 `screenshots/replay114.png`。
 

@@ -14,7 +14,7 @@ final class ReplayOptics implements AutoCloseable {
     private static final boolean CLAIR=net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("clair_de_mcoo");
     private int probe,focusTarget;
     private final ReplayMeter meter=new ReplayMeter();
-    record Result(ReplayExposure.Reading exposure,double focus){}
+    record Result(ReplayExposure.Reading exposure,double focus,int kelvin){}
     private final Optics model=new Optics();
     private LensSpec last;
     private boolean logged;
@@ -60,9 +60,9 @@ final class ReplayOptics implements AutoCloseable {
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target,0);
         if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Replay framebuffer incomplete");
     }
-    Result draw(McooCameraState s,FrameInput input,double fps,ReplayFocus pick,ReplayExposure.Reading beforeTone,ReplayFilter filter){
+    Result draw(McooCameraState s,FrameInput input,double fps,ReplayFocus pick,ReplayExposure.Reading beforeTone,ReplayFilter filter,double autoK){
         var target=Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        if(!(target.getColorTexture() instanceof GlTexture color) || target.width<1 || target.height<1)return new Result(null,Double.NaN);
+        if(!(target.getColorTexture() instanceof GlTexture color) || target.width<1 || target.height<1)return new Result(null,Double.NaN,5600);
         try(var ignored=new RenderState()){
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
             if(image==0){
@@ -81,7 +81,8 @@ final class ReplayOptics implements AutoCloseable {
             var af=pick!=null?pick:s.af().continuous()?s.af():null;
             double correction=0,distance=Double.NaN;
             boolean meterDisplay=beforeTone==null && s.exposure().metered();
-            if(af!=null || meterDisplay){
+            boolean awb=s.whiteBalance().automatic() && !Double.isFinite(autoK);
+            if(af!=null || meterDisplay || awb){
                 measure(s,input,af);
                 if(meterDisplay)correction=meter.correction();
                 if(af!=null)distance=meter.distance(af.area());
@@ -89,7 +90,8 @@ final class ReplayOptics implements AutoCloseable {
             }
             var exposure=beforeTone!=null?beforeTone:s.exposure().solve(s,fps,correction);
             if(s.af().continuous() && Double.isFinite(distance) && distance>0)s=s.focused(distance);
-            s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af());
+            var wb=s.whiteBalance().resolve(awb?meter.awbKelvin():autoK);
+            s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af(),new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,wb.kelvin(),wb.tint()));
             filter.apply(model);
             throughLens(s,input,filter,color.glId(),false,s.exposureCompensation());
             var log=ReplayLog.active();
@@ -108,7 +110,7 @@ final class ReplayOptics implements AutoCloseable {
                 logged=true;
                 org.slf4j.LoggerFactory.getLogger("OneMcooInTime").info("Replay lens: {}x{}, depth={}, Iris HDR profile={}",w,h,input.depth()!=0,IrisReplay.supportsHdr());
             }
-            return new Result(exposure,distance);
+            return new Result(exposure,distance,wb.kelvin());
         }
     }
     private void throughLens(McooCameraState s,FrameInput input,ReplayFilter filter,int output,boolean linear,double gain){
@@ -124,6 +126,8 @@ final class ReplayOptics implements AutoCloseable {
         parameters(image,s,input);depthLayers.uniforms(image);
         glUniform1i(uniform(image,"sensorPath"),linear?1:0);glUniform1i(uniform(image,"rawOutput"),linear?1:0);
         glUniform1f(uniform(image,"ev"),(float)gain);
+        glUniform1f(uniform(image,"warmth"),(s.whiteBalance().kelvin()-5600)/3200f);
+        glUniform1f(uniform(image,"wbTint"),s.whiteBalance().tint()*.02f);
         var recipe=filter.recipe();
         glUniform4f(uniform(image,"recipe"),recipe.contrast(),recipe.saturation(),recipe.shadows(),recipe.highlights());
         glUniform1f(uniform(image,"tintShift"),recipe.tint()*.025f);
@@ -160,7 +164,7 @@ final class ReplayOptics implements AutoCloseable {
             if(focusTarget==0){
                 glActiveTexture(GL_TEXTURE0);
                 focusTarget=glGenTextures();glBindTexture(GL_TEXTURE_2D,focusTarget);
-                glTexImage2D(GL_TEXTURE_2D,0,GL_RG32F,ReplayMeter.W,ReplayMeter.H,0,GL_RG,GL_FLOAT,0L);
+                glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,ReplayMeter.W,ReplayMeter.H,0,GL_RGBA,GL_FLOAT,0L);
                 glBindTexture(GL_TEXTURE_2D,copy);
             }
             attach(focusTarget);glViewport(0,0,ReplayMeter.W,ReplayMeter.H);
@@ -170,7 +174,7 @@ final class ReplayOptics implements AutoCloseable {
             glUniform1i(uniform(probe,"spot"),spot?1:0);
             if(spot)glUniform2f(uniform(probe,"focus"),(float)focus.x(),1-(float)focus.y());
             glDrawArrays(GL_TRIANGLES,0,3);
-            glReadPixels(0,0,ReplayMeter.W,ReplayMeter.H,GL_RG,GL_FLOAT,meter.pixels());
+            glReadPixels(0,0,ReplayMeter.W,ReplayMeter.H,GL_RGBA,GL_FLOAT,meter.pixels());
         }finally{
             glBindBuffer(GL_PIXEL_PACK_BUFFER,pack);
             for(int i=0;i<keys.length;i++)glPixelStorei(keys[i],saved[i]);

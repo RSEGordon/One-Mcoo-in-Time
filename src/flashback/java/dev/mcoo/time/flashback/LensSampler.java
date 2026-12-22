@@ -20,8 +20,9 @@ public final class LensSampler implements KeyframeHandler {
     McooCameraState value;
     double focus=Double.NaN;
     ReplayFilter filter=ReplayFilter.NONE;
+    dev.mcoo.time.ReplayWhiteBalance wb;
     final java.util.EnumMap<ExposureKeyframe.Field,ExposureKeyframe.Change> overrides=new java.util.EnumMap<>(ExposureKeyframe.Field.class);
-    @Override public boolean supportsKeyframeChange(Class<? extends KeyframeChange> type){return type==McooFlashbackChange.class || type==FocusKeyframe.Change.class || type==FilterKeyframe.Change.class || ExposureKeyframe.Change.class.isAssignableFrom(type);}
+    @Override public boolean supportsKeyframeChange(Class<? extends KeyframeChange> type){return type==McooFlashbackChange.class || type==FocusKeyframe.Change.class || type==FilterKeyframe.Change.class || type==WhiteBalanceKeyframe.Change.class || ExposureKeyframe.Change.class.isAssignableFrom(type);}
     @Override public boolean alwaysApplyLastKeyframe(){return true;}
     static LensSampler sample(EditorState state,float tick){
         var sample=new LensSampler();state.applyKeyframes(sample,tick);return sample;
@@ -33,7 +34,7 @@ public final class LensSampler implements KeyframeHandler {
         if(value==null)return null;
         var result=Double.isFinite(focus)?value.focused(focus):value;
         for(var change:overrides.values())result=change.applyTo(result);
-        return result;
+        return wb==null?result:result.withWhiteBalance(wb);
     }
     static double frameRate(){
         if(Flashback.isExporting())return ReplayExposure.fps(Flashback.EXPORT_JOB.getSettings().framerate());

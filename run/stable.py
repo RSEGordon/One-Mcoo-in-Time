@@ -1,12 +1,17 @@
 ﻿import json,os,shutil,subprocess,zipfile
 from pathlib import Path
 r=Path(__file__).resolve().parent;d=r/'stableLab';c=json.loads((r/'road.json').read_text());java=Path(os.environ['APPDATA'])/'.minecraft/runtime/java-runtime-epsilon/bin'
-cp=';'.join(c['cp'].split(';')[2:]);jar=next((r.parent/'build/libs').glob('one-mcoo-in-time-1.1.8+*.jar'))
-for old in (d/'mods').glob('one-mcoo-in-time*'):
-    if old.name!=jar.name:old.unlink()
-for old in d.glob('one-mcoo-in-time*.jar'):
-    old.unlink()
-if (d/'.fabric/processedMods').exists():shutil.rmtree(d/'.fabric/processedMods')
+cp=';'.join(c['cp'].split(';')[2:]);jar,=(r.parent/'build/libs').glob('one-mcoo-in-time-[0-9]*+mc26.2.jar')
+with zipfile.ZipFile(jar) as z:
+    manifest=json.loads(z.read('fabric.mod.json'))
+    assert manifest['mixins']==['one_mcoo_in_time.mixins.json','one_mcoo_in_time_flashback.mixins.json']
+    for mixin in manifest['mixins']:
+        config=json.loads(z.read(mixin))
+        for name in config['client']:assert (config['package']+'.'+name).replace('.','/')+'.class' in z.namelist()
+for old in (d/'mods').glob('one-mcoo-in-time-*.jar'):
+    if old.name!=jar.name:
+        archive=r/'sandbox-archive';archive.mkdir(exist_ok=True)
+        old.rename(archive/old.name)
 shutil.copy(jar,d/'mods')
 cls=r/'stable-classes';cls.mkdir(exist_ok=True)
 if os.getenv('LABTEST')=='flashbackTest':

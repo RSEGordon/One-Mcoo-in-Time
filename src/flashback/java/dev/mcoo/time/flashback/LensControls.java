@@ -63,6 +63,15 @@ final class LensControls {
         if(!Double.isFinite(z) || z<=0)return "无深度 · 使用手动距离";
         return z>=9999?"AF-C · 无限远":String.format(Locale.ROOT,"AF-C · %.2f m",McooReplayState.current().focused(z).focusDistance());
     }
+    static ReplayWhiteBalance whiteBalance(ReplayWhiteBalance wb,boolean sidebar){
+        var balance=combo("白平衡",wb.mode(),ReplayWhiteBalance.Mode.values(),v->v.label);
+        int[] temp={wb.kelvin()},tint={wb.tint()};
+        if(balance==ReplayWhiteBalance.Mode.CUSTOM && ImGui.dragInt("色温",temp,50,2000,12000,"%d K"))temp[0]=Math.round(temp[0]/50f)*50;
+        ImGui.dragInt("色偏 G/M",tint,1,-15,15,"%+d");
+        var next=new ReplayWhiteBalance(balance,temp[0],tint[0]);
+        if(next.automatic() && sidebar)ImGui.textDisabled("AWB · "+McooReplayState.kelvin()+" K");
+        return next;
+    }
     static Edit edit(McooCameraState s,Runnable picker){
         boolean sidebar=picker!=null;
         String lens=s.lensId();boolean changed=false;Field field=null;
@@ -76,7 +85,7 @@ final class LensControls {
         ImGui.textWrapped(s.description());
         float[] mm={(float)s.focalLength()},iris={(float)s.aperture()},focus={(float)s.focusDistance()},ev={(float)s.exposureCompensation()};
         if(s.minMm()!=s.maxMm())changed|=ImGui.dragFloat("焦距",mm,.1f,s.minMm(),s.maxMm(),"%.1f mm");
-        var af=s.af();
+        var af=s.af();var wb=s.whiteBalance();
         var mode=combo("对焦模式",af.mode(),ReplayFocus.Mode.values(),v->v.label);
         var area=mode==ReplayFocus.Mode.MF?af.area():combo("区域",af.area(),ReplayFocus.Area.values(),v->v.label);
         var nextAf=new ReplayFocus(mode,area,af.x(),af.y());
@@ -86,6 +95,8 @@ final class LensControls {
         else if(mode==ReplayFocus.Mode.SINGLE && sidebar)ImGui.textDisabled(String.format(Locale.ROOT,"锁焦 · %.2f m",s.focusDistance()));
         else focusChanged=ImGui.dragFloat(mode==ReplayFocus.Mode.DMF?"微调":"对焦",focus,Math.max(.01f,focus[0]*.008f),s.minimumFocus(),10000,"%.2f m");
         if(sidebar)picker.run();
+        var nextWb=sidebar?whiteBalance(wb,true):wb;
+        if(!wb.equals(nextWb))return new Edit(s.withWhiteBalance(nextWb),false,null);
         var e=s.exposure();var exp=combo("曝光模式",e.mode(),Mode.values(),v->v.label);
         changed|=exp!=e.mode();
         boolean auto=e.autoIso();double angle=e.angle(),time=s.shutterSpeed();
@@ -124,7 +135,7 @@ final class LensControls {
         if(focusChanged)return new Edit(s.focused(focus[0]),true,null);
         if(!changed && field==null)return new Edit(s,false,null);
         var settings=legacy?ReplayExposure.LEGACY:new ReplayExposure(exp,auto,iso[0],nd[0],angle);
-        var next=new McooCameraState(lens,mm[0],iris[0],s.focusDistance(),time,ev[0],settings,nextAf).sanitized();
+        var next=new McooCameraState(lens,mm[0],iris[0],s.focusDistance(),time,ev[0],settings,nextAf,nextWb).sanitized();
         return new Edit(next,false,field);
     }
 }

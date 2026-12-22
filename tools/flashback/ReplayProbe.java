@@ -162,6 +162,18 @@ public final class ReplayProbe {
         try{var scene=glass.getCurrentScene(lock);scene.redo(s->{});scene.keyframeTracks.getLast().enabled=false;}finally{glass.release(lock);}
         check(LensSampler.sample(glass,15).filter.equals(ReplayFilter.NONE),"disabled filter");
         System.out.println("STABLE filter JSON, copy, discrete swaps, history, disable OK");
+        var wbState=new EditorState();
+        var customWb=new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,3800,-4);
+        var awb=ReplayWhiteBalance.DEFAULT.preset(ReplayWhiteBalance.Mode.AWB);
+        LensPanel.put(wbState,0,a);
+        LensPanel.balance(wbState,0,customWb);
+        LensPanel.balance(wbState,10,new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,5800,4));
+        LensPanel.balance(wbState,20,awb);
+        var wbPath=dir.resolve("omt-whitebalance.json");wbState.save(wbPath);
+        var copied=EditorState.load(wbPath).copy();
+        check(LensSampler.at(copied,5).whiteBalance().kelvin()==4800 && LensSampler.at(copied,5).whiteBalance().tint()==0 && !LensSampler.at(copied,19).whiteBalance().automatic(),"WB transition");
+        check(LensSampler.at(copied,0).whiteBalance().equals(customWb) && LensSampler.at(copied,20).whiteBalance().equals(awb),"WB JSON and copy");
+        System.out.println("STABLE white balance JSON and copy OK");
         System.out.println("STABLE 1.1.5 fallback, AF, independent exposure keys, copy and interpolation OK");
     }
     public static void tick(Minecraft mc)throws Exception{
@@ -202,6 +214,8 @@ public final class ReplayProbe {
                 LensPanel.put(state,0,start.withExposure(2.8,1./60,-1,ReplayExposure.DEFAULT).withAf(af));
                 LensPanel.put(state,20,end.withExposure(8,1./60,1,ReplayExposure.DEFAULT).withAf(af));
                 LensPanel.focus(state,0,3);LensPanel.focus(state,20,12);
+                LensPanel.balance(state,0,ReplayWhiteBalance.DEFAULT.preset(ReplayWhiteBalance.Mode.AWB));
+                LensPanel.balance(state,15,new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,3800,3));
                 long stamp=state.acquireWrite();
                 try{
                     var camera=new KeyframeTrack(CameraKeyframeType.INSTANCE);
@@ -220,6 +234,8 @@ public final class ReplayProbe {
                 check(Math.abs(s.focalLength()-47)<.01,"replay midpoint");
                 var r=McooReplayState.reading();
                 System.out.println("STABLE live AF "+McooReplayState.distance()+" linear="+McooReplayState.sceneLinear()+" "+r);
+                check(s.whiteBalance().automatic() && McooReplayState.kelvin()>=3200 && McooReplayState.kelvin()<=7500,"live AWB");
+                System.out.println("STABLE live AWB "+McooReplayState.kelvin());
                 check(r!=null && Math.abs(r.seconds()*r.fps()-.5)<1e-5 && Math.abs(McooReplayState.distance()-10.5)<.1,"meter and AF-C");
                 check(Math.abs(mc.gameRenderer.mainCamera().getFov()-s.verticalFov(16./9))<.1,"FOV");
                 check(Viewfinder.active()==null,"camera UI opened");

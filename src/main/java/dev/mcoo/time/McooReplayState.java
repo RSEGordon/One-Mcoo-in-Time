@@ -9,6 +9,7 @@ public final class McooReplayState {
     private static ReplayOptics optics;
     private static double fps=60;
     private static ReplayExposure.Reading reading;
+    private static int kelvin=5600;
     private static ReplayExposure.Reading beforeTone;
     private static ReplayLinearMeter linear;
     private static boolean linearFailed,linearApplied;
@@ -25,6 +26,7 @@ public final class McooReplayState {
     public static double aperture(){return beforeTone!=null?beforeTone.aperture():current.aperture();}
     public static boolean sceneLinear(){return current!=null && linearApplied;}
     public static ReplayExposure.Reading reading(){return current==null?null:reading;}
+    public static int kelvin(){return kelvin;}
     public static double distance(){return current==null?Double.NaN:distance;}
     public static void requestFocus(ReplayFocus focus,java.util.function.DoubleConsumer result){pick=new Pick(focus,result);}
     public static void cancelFocus(){pick=null;}
@@ -46,7 +48,7 @@ public final class McooReplayState {
         if(linearFailed || current.exposure().mode()==ReplayExposure.Mode.LEGACY)return;
         try{
             double correction=0;
-            if(current.exposure().metered()){
+            if(current.exposure().metered() || current.whiteBalance().automatic()){
                 int capture=glGetUniformLocation(program,"mcooCapture");
                 if(capture<0)return;
                 if(linear==null)linear=new ReplayLinearMeter();
@@ -65,9 +67,10 @@ public final class McooReplayState {
             if(optics==null)optics=new ReplayOptics();
             var p=pick;pick=null;
             linearApplied=beforeTone!=null;
-            var result=optics.draw(current,frame,fps,p==null?null:p.focus,beforeTone,filter);
+            double autoK=beforeTone!=null && current.whiteBalance().automatic()?linear.awbKelvin():Double.NaN;
+            var result=optics.draw(current,frame,fps,p==null?null:p.focus,beforeTone,filter,autoK);
             beforeTone=null;
-            reading=result.exposure();distance=result.focus();
+            reading=result.exposure();distance=result.focus();kelvin=result.kelvin();
             if(p!=null)p.result.accept(distance);
         }catch(RuntimeException ex){
             failed=true;

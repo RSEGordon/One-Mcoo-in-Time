@@ -49,6 +49,9 @@ public final class LensPanel {
     static boolean filter(EditorState state,int tick,ReplayFilter value){
         return putKey(state,tick,new FilterKeyframe(value));
     }
+    static boolean balance(EditorState state,int tick,dev.mcoo.time.ReplayWhiteBalance wb){
+        return putKey(state,tick,new WhiteBalanceKeyframe(wb));
+    }
     static void setPoint(EditorState state,int tick,ReplayFocus af){
         var base=LensSampler.sample(state,tick).value;
         if(base!=null)put(state,tick,base.withAf(af));
@@ -62,7 +65,7 @@ public final class LensPanel {
         return new McooCameraState(edited.lensId(),edited.focalLength(),
                 overrides.containsKey(ExposureKeyframe.Field.IRIS)?base.aperture():edited.aperture(),base.focusDistance(),
                 time?base.shutterSpeed():edited.shutterSpeed(),overrides.containsKey(ExposureKeyframe.Field.EV)?base.exposureCompensation():edited.exposureCompensation(),
-                e,edited.af()).sanitized();
+                e,edited.af(),base.whiteBalance()).sanitized();
     }
     private static boolean putKey(EditorState state,int tick,Keyframe next){
         var type=next.keyframeType();
@@ -128,6 +131,8 @@ public final class LensPanel {
                 boolean refocus=false;
                 if(focusEdit){
                     if(!focus(state,tick,draft.focusDistance()))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用对焦轨道");
+                }else if(!draft.whiteBalance().equals(sample.composed().whiteBalance())){
+                    if(!balance(state,tick,draft.whiteBalance()))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用白平衡轨道");
                 }else if(field!=null){
                     if(!exposure(state,tick,field,draft))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用对应的曝光轨道");
                 }else{

@@ -187,9 +187,9 @@ public final class CameraRegression {
             if(e.metered())check(Math.abs(e.solve(key.withExposure(4,1./60,1,e),30,0).gainEv()-1)<1e-6,"compensate once "+mode);
         }
         var meter=new ReplayMeter();var cells=meter.pixels();
-        for(int i=0;i<cells.length;i+=2){cells[i]=50;cells[i+1]=.09f;}
+        for(int i=0;i<cells.length;i+=4){cells[i]=50;cells[i+1]=.09f;}
         check(Math.abs(meter.correction()-1)<1e-5,"grey meter");
-        for(int row=4;row<=6;row++)for(int col=9;col<=12;col++)cells[2*(row*ReplayMeter.W+col)]=3;
+        for(int row=4;row<=6;row++)for(int col=9;col<=12;col++)cells[4*(row*ReplayMeter.W+col)]=3;
         check(meter.distance(ReplayFocus.Area.CENTER)==50 && meter.distance(ReplayFocus.Area.WIDE)==3,"wide catches foreground");
         check(ReplayFocus.MANUAL.point(-1,2).x()==0 && ReplayFocus.MANUAL.point(-1,2).y()==1,"spot bounds");
         var spot=new ReplayFocus(ReplayFocus.Mode.CONTINUOUS,ReplayFocus.Area.SPOT,.25,.5);
@@ -198,7 +198,7 @@ public final class CameraRegression {
         check(key.lerp(middle,.999).af().equals(ReplayFocus.MANUAL) && key.lerp(middle,1).af().continuous(),"discrete AF mode");
         java.util.Arrays.fill(cells,0);
         check(Double.isNaN(meter.distance(ReplayFocus.Area.WIDE)),"missing wide AF depth");
-        cells[2*(ReplayMeter.W*ReplayMeter.H/2)]=10000;
+        cells[4*(ReplayMeter.W*ReplayMeter.H/2)]=10000;
         check(meter.distance(ReplayFocus.Area.WIDE)==10000 && meter.distance(ReplayFocus.Area.SPOT)==10000,"sky focus");
         var cine=new McooCameraState("CINE50",50,4,10,1./60,0,manual);
         check(Math.abs(manual.solve(cine,30,0).gainEv()-2*Math.log(1.2/1.3)/Math.log(2))<1e-5,"T-stop transmission");
@@ -208,6 +208,13 @@ public final class CameraRegression {
         var star=new ReplayFilter(ReplayFilter.Kind.STAR,9,2);
         check(star.spikes()==8 && star.diffraction(1.8,1.8)>0 && ReplayFilter.NONE.diffraction(6.3,1.8)==0,"replay cross screen");
         check(new ReplayFilter(ReplayFilter.Kind.WHITE,-1,0).spec().equals("1/8") && new ReplayFilter(null,0,0).equals(ReplayFilter.NONE),"filter defaults");
+        var daylight=ReplayWhiteBalance.DEFAULT.preset(ReplayWhiteBalance.Mode.DAYLIGHT);
+        check(daylight.resolve(7200).kelvin()==5600 && daylight.resolve(7200).tint()==0,"WB daylight preset");
+        for(int i=0;i<cells.length;i+=4){cells[i+1]=.18f;cells[i+2]=.24f;cells[i+3]=.12f;}
+        check(Math.abs(meter.awbKelvin()-4000)<.1 && ReplayWhiteBalance.DEFAULT.preset(ReplayWhiteBalance.Mode.WARM_AWB).resolve(4000).kelvin()==4880,"warm light AWB");
+        var custom=new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,35000,55);
+        check(custom.kelvin()==12000 && custom.tint()==15,"WB bounds");
+        check(key.withWhiteBalance(custom).focused(4).whiteBalance().equals(custom),"WB preserved while focusing");
     }
     private static void replayLens(){
         var standard=McooCameraState.defaults();

@@ -34,9 +34,13 @@ final class ReplayLinearMeter implements AutoCloseable {
         for(int y=0;y<H;y++)for(int x=0;x<W;x++){
             int i=(y*W+x)*4;
             float luma=.2126f*pixels[i]+.7152f*pixels[i+1]+.0722f*pixels[i+2];
-            cells[2*(y/STEP*ReplayMeter.W+x/STEP)+1]+=Math.clamp(luma,0,4)/(STEP*STEP);
+            int cell=4*(y/STEP*ReplayMeter.W+x/STEP);
+            cells[cell+1]+=Math.clamp(luma,0,4)/(STEP*STEP);
+            cells[cell+2]+=Math.max(0,pixels[i])/(STEP*STEP);
+            cells[cell+3]+=Math.max(0,pixels[i+2])/(STEP*STEP);
         }
         return meter.correction();
     }
+    double awbKelvin(){return meter.awbKelvin();}
     public void close(){iris.close();}
 }
