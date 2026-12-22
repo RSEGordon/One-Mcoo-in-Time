@@ -12,7 +12,7 @@ Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录
 
 ## 拍摄
 
-[功能总览](docs/features14.md) · [综合验收报告](docs/acceptance14.md) · [开发手记](docs/blog14.md) · [论坛项目介绍](docs/forum14.md)
+[功能总览](docs/features14.md) · [综合验收报告](docs/acceptance14.md) · [1.1.x 开发手记](docs/blog113.md) · [论坛项目介绍](docs/forum14.md)
 
 1. 安装 Fabric Loader 0.19.3、Fabric API 和 HiOre 26.56.79（MC 26.2 版本，OpenGL）。需要光影或 RAW 时另装 Sodium 0.9.1 与 Iris 1.11.2。
 2. 在世界中按 **F8** 直接打开电子取景器，可在按键设置中重新绑定。未装 Iris 或未启用光影时可用 PNG、JPEG 和 MP4；DNG、EXR 和 S-Log3 需匹配 HDR 配置。
