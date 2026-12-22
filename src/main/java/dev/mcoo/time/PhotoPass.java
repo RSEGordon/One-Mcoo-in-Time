@@ -199,9 +199,9 @@ final class PhotoPass {
         glBindTexture(GL_TEXTURE_2D,original);
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,flashScene,0);
         opticalUniforms(flashProgram,v,depth,projection,linearInput);
-        var gel=v.flash.gel;float energy=v.flash.strength(v);
-        glUniform3f(glGetUniformLocation(flashProgram,"energyRGB"),energy*gel.r,energy*gel.g,energy*gel.b);
-        glUniform1f(glGetUniformLocation(flashProgram,"head"),Flash.HEAD[v.flash.beam]);
+        var lamp=v.flash;float energy=lamp.strength(v);
+        glUniform3f(glGetUniformLocation(flashProgram,"energyRGB"),energy*lamp.red(),energy*lamp.green(),energy*lamp.blue());
+        glUniform1f(glGetUniformLocation(flashProgram,"head"),lamp.head());
         glUniform4f(glGetUniformLocation(flashProgram,"cameraRay"),2/projection.m00(),2/projection.m11(),
                 projection.m20()/projection.m00(),projection.m21()/projection.m11());
         glDrawArrays(GL_TRIANGLES,0,3);

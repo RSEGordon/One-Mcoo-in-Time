@@ -7,8 +7,10 @@ import static org.lwjgl.glfw.GLFW.*;
 
 /** Camera bag: the preview follows the selected kit; changes are saved on exit. */
 final class Equipment {
-    private static final String[] TABS={"机身","镜头","胶卷","测光","输出","相纸"};
-    private static final int[] DIGITAL={0,1,3,4}, FILM={0,1,2,3}, INSTANT={0,5};
+    static final int FLASH=6;
+    private static final int TAB_WIDTH=96;
+    private static final String[] TABS={"机身","镜头","胶卷","测光","输出","相纸","闪光灯"};
+    private static final int[] DIGITAL={0,1,3,4,FLASH}, FILM={0,1,2,3,FLASH}, INSTANT={0,5,FLASH};
     private static final int[] ACTION={0,3,4};
     private int[] tabs() {return switch(kit.body){case DIGITAL -> DIGITAL; case FILM -> FILM; case INSTANT -> INSTANT; case ACTION->ACTION;};}
     private static final String[] METERS={"平均测光","中央重点","点测光","光影原生"};
@@ -73,7 +75,8 @@ final class Equipment {
     int hit(int x,int y) {
         if(dropdown>=0) return x>=508 && x<720 && y>=92 && y<92+DIGITAL_LAYOUTS.length*40 ? 30+(y-92)/40 : 22;
         if(kit.body==Body.DIGITAL && x>=508 && x<720 && y>=52 && y<91) return 22;
-        if(x>=16 && x<16+tabs().length*102 && y>=52 && y<91) return 10+tabs()[(x-16)/102];
+        if(x>=16 && x<16+tabs().length*TAB_WIDTH && y>=52 && y<91) return 10+tabs()[(x-16)/TAB_WIDTH];
+        if(tab==FLASH)return FlashShelf.hit(kit.body,x,y);
         if(tab==1 && x>=18 && x<374 && y>=288 && y<456){int n=2*((y-288)/28)+(x-18)/178;return n<groups().length?40+groups()[n]:-1;}
         if(tab==2){int item=FilmShelf.hit(x,y);if(item!=-1)return item;}
         if(tab==2 && kit.locked() && x>=361 && x<515 && y>=417 && y<459)return 84;
@@ -86,7 +89,8 @@ final class Equipment {
         return -1;
     }
     void scroll(Viewfinder v,int hit,double dy){
-        if(tab==1 && hit==70){v.zoom(dy);v.overlay.invalidate();}
+        if(tab==FLASH && dropdown<0)key(v,dy>0?GLFW_KEY_UP:GLFW_KEY_DOWN);
+        else if(tab==1 && hit==70){v.zoom(dy);v.overlay.invalidate();}
         else if(dropdown>=0 || tab==2 || tab==5 || tab==1 && (hit>=0 && hit<6 || hit>=60 && hit<66))key(v,dy>0?GLFW_KEY_UP:GLFW_KEY_DOWN);
     }
     void rotate(double dx){angle=Math.clamp(angle+dx*5,.04,1.55);}
@@ -99,6 +103,7 @@ final class Equipment {
             }
             v.overlay.invalidate();return;
         }
+        if(tab==FLASH && FlashShelf.key(v,key))return;
         switch(key) {
             case GLFW_KEY_ESCAPE, GLFW_KEY_B -> choose(v,20);
             case GLFW_KEY_ENTER -> choose(v,tab==4?row:20);
@@ -145,6 +150,7 @@ final class Equipment {
         if(tab==1 && hit==70)rotating=true;
         if(tab==1 && (hit==71 || hit==72) && list.length>PER_PAGE)
             first=PER_PAGE*Math.floorMod(first/PER_PAGE+(hit==71?-1:1),(list.length+PER_PAGE-1)/PER_PAGE);
+        if(tab==FLASH){FlashShelf.choose(v,hit);v.overlay.invalidate();return;}
         if(hit>=0 && hit<count()) {
             switch(tab) {
                 case 0 -> {v.changeBody(Body.values()[hit]);locate();loadMedia();}
@@ -181,9 +187,10 @@ final class Equipment {
         for(int i=0;i<tabs().length;i++) {
             int page=tabs()[i];
             g.setColor(page==tab?GOLD:hover==10+page?Color.GRAY:INK);
-            g.fillRoundRect(16+i*102,52,98,38,5,5);
-            label(g,TABS[page],46+i*102,78,17,page==tab?INK:WHITE);
+            g.fillRoundRect(16+i*TAB_WIDTH,52,TAB_WIDTH-4,38,5,5);
+            label(g,TABS[page],62+i*TAB_WIDTH-TABS[page].length()*9,78,17,page==tab?INK:WHITE);
         }
+        if(tab==FLASH){FlashShelf.draw(g,view,hover);done(g,hover);return;}
         if(tab==2){
             FilmShelf.draw(g,kit,medium,media,hover);
             if(kit.locked()){

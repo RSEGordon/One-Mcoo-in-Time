@@ -172,7 +172,11 @@ final class CameraInput {
                 case GLFW_KEY_0,GLFW_KEY_KP_0 -> {v.scaleUi(0);return true;}
             }
         }
-        if(v.flash.open){v.flash.key(event.key());v.overlay.invalidate();return true;}
+        if(v.flash.open){
+            if(event.key()==GLFW_KEY_B){v.flash.open=false;v.equipment.show(Equipment.FLASH);}
+            else v.flash.key(event.key());
+            v.overlay.invalidate();return true;
+        }
         if(v.filters.open){v.filters.key(v,event.key());return true;}
         if(v.handMeter.open){v.handMeter.key(event.key());v.overlay.invalidate();return true;}
         if(v.picker!=null){

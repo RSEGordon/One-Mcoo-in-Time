@@ -82,14 +82,16 @@ public final class CameraRegression {
     }
 
     private static void flash(){
-        double gn=Flash.guideNumber(1,false);
+        var zoom=FlashUnit.ZOOM;
+        double gn=zoom.guideNumber(1);
         double quarter=Flash.energy(gn,4,100,6,1,0);
         check(Math.sqrt(quarter)==3.5,"35 mm f/4 quarter-power reference distance");
         check(Flash.energy(gn,4,100,12,1,0)*4==quarter,"manual flash power");
         check(Flash.energy(gn,8,400,6,1,0)==quarter,"flash aperture and ISO");
         check(Flash.energy(gn,4,100,6,1,1)==quarter/2,"flash ND");
-        check(Flash.guideNumber(0,false)==23 && Flash.guideNumber(2,false)==31 && Flash.guideNumber(3,false)==35.5,"head zoom");
-        check(Flash.guideNumber(1,true)==6,"instant flash");
+        check(zoom.guideNumber(0)==23 && zoom.guideNumber(2)==31 && zoom.guideNumber(3)==35.5,"head zoom");
+        check(FlashUnit.INSTANT.guideNumber(1)==11 && FlashUnit.SOFT.guideNumber(1)==6,"instant flash");
+        for(var body:CameraKit.Body.values())check(FlashUnit.options(body).contains(FlashUnit.BULB)==(body==CameraKit.Body.FILM),"bulb mount");
     }
 
     public static void main(String[] args) throws Exception {

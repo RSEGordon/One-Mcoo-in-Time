@@ -16,7 +16,7 @@ record Shot(LocalDateTime time,float mm,float aperture,double seconds,int iso,in
                 v.kit.body==CameraKit.Body.INSTANT?"Fixed 65mm":switch(v.kit.lens){case PIPE->"CAYE 1250mm F36";case PANCAKE->"SONY 9-1200mm F0.95 Pancake";case PURPLE->"Sony FE 50mm F1.8 Purple";default->v.kit.lens.name;},
                 (v.kit.stock()==null?"":"  "+v.kit.stock().name+(v.kit.body==CameraKit.Body.FILM?"  "+v.kit.gate.title.replace('×','x').replace("标准","36x24"):""))
                 +(v.session.timing.nd==0?"":v.session.timing.nd==TimedDrive.AUTO_ND?"  ND AUTO":"  ND -"+v.session.timing.nd+"EV")
-                +(v.pass.flashed?"  FLASH "+v.flash.power()+" "+v.flash.gel.name()+" "+Flash.HEAD[v.flash.beam]+"mm":""),v.pass.flashed);
+                +(v.pass.flashed?"  FLASH "+v.flash.unit.name()+" "+v.flash.power()+" "+v.flash.gel.name()+" "+v.flash.head()+"mm":""),v.pass.flashed);
     }
     String caption() {
         String speed=seconds<=.25?"1/"+Math.round(1/seconds):String.format(Locale.ROOT,"%.2fs",seconds);
