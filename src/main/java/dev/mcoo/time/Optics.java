@@ -222,13 +222,17 @@ final class Optics {
     // Relative response, not a calibrated diffraction simulation. A cross screen
     // diffracts even wide open; a bare lens develops spikes as the iris stops down.
     static final String[] STARS={"关闭","自然","明显","强烈"};
-    float diffraction(float aperture,float open,int level) {
-        if(level==0)return 0;
+    private static float irisResponse(float aperture,float open){
         float stops=(float)(2*Math.log(Math.max(1,aperture/open))/Math.log(2));
         float t=Math.clamp(stops/5.5f,0f,1f);
-        float iris=t*t*(3f-2f*t);
-        float gain=level==1?.8f:level==2?1.65f:2.7f;
-        if (diffuser==3) return (1.25f+.4f*iris)*gain;
+        return t*t*(3f-2f*t);
+    }
+    private static float starGain(int level){return level==0?0:level==1?.8f:level==2?1.65f:2.7f;}
+    static float crossScreen(float aperture,float open,int level){return (1.25f+.4f*irisResponse(aperture,open))*starGain(level);}
+    float diffraction(float aperture,float open,int level) {
+        if(level==0)return 0;
+        if(diffuser==3)return crossScreen(aperture,open,level);
+        float iris=irisResponse(aperture,open),gain=starGain(level);
         float onset=Math.clamp((aperture-8f)/8f,0f,1f);
         return blades==0?0:gain*iris*onset*onset*(3-2*onset)*(1-.52f*diffusion())*(1-.09f*coating);
     }

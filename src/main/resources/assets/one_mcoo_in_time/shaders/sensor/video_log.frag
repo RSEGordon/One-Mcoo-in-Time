@@ -1,7 +1,7 @@
 #version 330 core
 uniform sampler2D sensor, curve;
 uniform mat3 primaries;
-uniform bool sony;
+uniform bool sony,ssaa;
 uniform ivec4 frame;
 // Two adjacent 10-bit samples per fragment, in FFmpeg yuv422p10le plane order.
 out uvec2 result;
@@ -16,9 +16,12 @@ float encode(float x){
 }
 vec3 signal(ivec2 p){
     ivec2 size=textureSize(sensor,0);
-    p=min(p+frame.xy,size-1);
-    p.y=size.y-1-p.y;
-    vec3 c=max(primaries*texelFetch(sensor,p,0).rgb,vec3(0.));
+    int factor=ssaa?2:1;
+    p=min(p+frame.xy,size/factor-1)*factor;
+    p.y=size.y-factor-p.y;
+    vec3 light=texelFetch(sensor,p,0).rgb;
+    if(ssaa)light=.25*(light+texelFetch(sensor,p+ivec2(1,0),0).rgb+texelFetch(sensor,p+ivec2(0,1),0).rgb+texelFetch(sensor,p+1,0).rgb);
+    vec3 c=max(primaries*light,vec3(0.));
     return vec3(encode(c.r),encode(c.g),encode(c.b));
 }
 const vec3 luma=vec3(.2126,.7152,.0722);

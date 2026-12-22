@@ -8,11 +8,16 @@ final class ClairBridgeV2 implements Listener {
     private final boolean sources = (ClairHdrApiV2.capabilities() & SOURCES)!=0;
     private Request requested;
     private Viewfinder owner;
+    private ReplayLog replay;
 
     static Runnable connect() {
+        return connect(null);
+    }
+    static Runnable connect(ReplayLog replay) {
         int required=SCENE|BLOOM|STARS;
         if (ClairHdrApiV2.version()!=2 || (ClairHdrApiV2.capabilities()&required)!=required) return null;
         var bridge=new ClairBridgeV2();
+        bridge.replay=replay;
         if (!ClairHdrApiV2.register(bridge)) return null;
         return () -> ClairHdrApiV2.unregister(bridge);
     }
@@ -20,6 +25,15 @@ final class ClairBridgeV2 implements Listener {
     @Override public Request request(int width,int height) {
         owner=Viewfinder.active();
         requested=null;
+        if(replay!=null){
+            var s=McooReplayState.current();
+            if(owner!=null || s==null || replay.base(width,height)==0)return null;
+            var filter=McooReplayState.filter();
+            float power=filter.diffraction(McooReplayState.aperture(),s.minAperture());
+            var glass=power>0?new Lens(filter.spikes(),power,Math.min(2f,.55f+.7f*power)):null;
+            requested=new Request(SCENE|BLOOM|(glass!=null?STARS|(sources?SOURCES:0):0),glass);
+            return requested;
+        }
         if(owner==null || !owner.capture.clair.layered()) return null;
         var o=owner.session.optics;
         int mask=sources && owner.aperture()>0 ? SOURCES : 0;
@@ -39,10 +53,10 @@ final class ClairBridgeV2 implements Listener {
     @Override public void onFrame(Frame frame) {
         var req=requested;
         requested=null;
-        if(req==null || owner!=Viewfinder.active() || !owner.capture.clair.layered()) return;
+        if(req==null || owner!=Viewfinder.active() || replay==null && (owner==null || !owner.capture.clair.layered())) return;
         int w=frame.width(), h=frame.height();
-        var layers=owner.layers;
-        int base=owner.capture.base(w,h);
+        var layers=replay!=null?replay.layers:owner.layers;
+        int base=replay!=null?replay.base(w,h):owner.capture.base(w,h);
         boolean complete=(!req.wants(SCENE) || frame.scene()!=0) && (!req.wants(BLOOM) || frame.bloom()!=0)
                 && (!req.wants(STARS) || frame.stars()!=0);
         boolean compose=base!=0 && complete && (req.layers() & (SCENE|BLOOM|STARS))!=0;
@@ -55,6 +69,6 @@ final class ClairBridgeV2 implements Listener {
             points[i*4+2]=s.depthBlocks(); points[i*4+3]=s.radiusPixels();
         }
         boolean diffraction=req.lens()!=null && req.lens().intensity()>0;
-        layers.consume(w,h,compose?base:0,frame.scene(),frame.bloom(),frame.stars(),frame.visibility(),count,owner.session.optics,diffraction);
+        layers.consume(w,h,compose?base:0,frame.scene(),frame.bloom(),frame.stars(),frame.visibility(),count,replay!=null?replay.optics:owner.session.optics,diffraction);
     }
 }

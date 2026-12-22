@@ -11,6 +11,8 @@ import dev.mcoo.time.McooCameraState;
 import dev.mcoo.time.McooReplayState;
 import dev.mcoo.time.ReplayFocus;
 import dev.mcoo.time.ReplayExposure;
+import dev.mcoo.time.ReplayFilter;
+import dev.mcoo.time.ReplayLog;
 import imgui.moulberry90.ImGui;
 import imgui.moulberry90.flag.ImGuiTreeNodeFlags;
 import java.util.List;
@@ -43,6 +45,9 @@ public final class LensPanel {
     }
     static boolean exposure(EditorState state,int tick,ExposureKeyframe.Field field,McooCameraState value){
         return putKey(state,tick,field.key(value));
+    }
+    static boolean filter(EditorState state,int tick,ReplayFilter value){
+        return putKey(state,tick,new FilterKeyframe(value));
     }
     static void setPoint(EditorState state,int tick,ReplayFocus af){
         var base=LensSampler.sample(state,tick).value;
@@ -89,6 +94,10 @@ public final class LensPanel {
             if(f>=0){var track=scene.keyframeTracks.get(f);focusEnabled=track.enabled;focusKey=track.keyframesByTick.containsKey(tick);}
         }finally{state.release(stamp);}
         if(!ImGui.collapsingHeader("One Mcoo 镜头",ImGuiTreeNodeFlags.DefaultOpen)){draft=null;owner=null;FocusPicker.collapse();return;}
+        if(!ReplayLog.status().isEmpty()){
+            ImGui.textUnformatted(ReplayLog.status());
+            if(ImGui.smallButton("知道了##omtExport"))ReplayLog.clearStatus();
+        }
         if(!enabled || !replay.replayPaused){
             clear();var applied=McooReplayState.current();
             if(enabled && applied!=null)LensControls.summary(McooReplayState.reading(),applied.af().continuous());
@@ -129,6 +138,9 @@ public final class LensPanel {
                 current=LensSampler.at(state,tick);
                 if(refocus && current!=null)FocusPicker.acquire(state,tick,current,current.af());
             }
+            var glass=LensControls.filter(sample.filter);
+            if(!glass.equals(sample.filter) && !filter(state,tick,glass))
+                com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用滤镜轨道");
             if(keyed)ImGui.textDisabled((focusKey && focusEnabled?"镜头 + 对焦":"镜头关键帧")+" · "+tick);
             else if(ImGui.button("添加镜头关键帧  ·  "+tick))put(state,tick,base);
         }finally{ImGui.popID();}

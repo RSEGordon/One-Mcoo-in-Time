@@ -32,6 +32,27 @@ public final class ReplayProbe {
         for(int x=427;x<478;x++)peak=Math.max(peak,Math.abs(red(image,x+1)-red(image,x)));
         return peak;
     }
+    private static java.awt.image.BufferedImage filterFrame(int i)throws Exception{
+        return javax.imageio.ImageIO.read(defocus.resolve(String.format(java.util.Locale.ROOT,"focus_%04d.png",i)).toFile());
+    }
+    private static void verifyGlass()throws Exception{
+        var neutral=filterFrame(5);var black=filterFrame(6);var white=filterFrame(7);var mono=filterFrame(8);
+        int b=0,w=0;
+        for(int y=0;y<720;y+=5)for(int x=0;x<1280;x+=5){
+            int sample=mono.getRGB(x,y);
+            check((sample&255)==(sample>>8&255) && (sample&255)==(sample>>16&255),"monochrome recipe");
+            if(black.getRGB(x,y)!=neutral.getRGB(x,y))b++;
+            if(white.getRGB(x,y)!=black.getRGB(x,y))w++;
+        }
+        check(b>1000 && w>1000,"diffusion filters");
+        var bare=filterFrame(9);
+        for(int i=10;i<=12;i++){
+            var star=filterFrame(i);int brighter=0;
+            for(int y=290;y<430;y++)for(int x=570;x<710;x++)if((star.getRGB(x,y)>>16&255)-(bare.getRGB(x,y)>>16&255)>15)brighter++;
+            System.out.println("STABLE "+(i*2-16)+" spikes: "+brighter+" brighter pixels");
+            if(!Capture.shaders())check(brighter>100,"missing cross screen");
+        }
+    }
     private static void verifyForeground()throws Exception{
         var wide=javax.imageio.ImageIO.read(defocus.resolve("focus_0002.png").toFile());
         var stopped=javax.imageio.ImageIO.read(defocus.resolve("focus_0003.png").toFile());
@@ -126,6 +147,21 @@ public final class ReplayProbe {
         check(LensSampler.at(restored,10).equals(a),"disabled controls restore original lens");
         LensPanel.lockFocus(restored,0,4);LensPanel.lockFocus(restored,20,20);
         check(LensSampler.at(restored,19).focusDistance()==4 && LensSampler.at(restored,20).focusDistance()==20,"AF-S hold");
+        var black=new ReplayFilter(ReplayFilter.Kind.BLACK,0,2,4);
+        var star=new ReplayFilter(ReplayFilter.Kind.STAR,2,3);
+        check(LensPanel.filter(restored,5,black) && LensPanel.filter(restored,15,star) && LensPanel.filter(restored,25,ReplayFilter.NONE),"filter track");
+        var fileWithGlass=dir.resolve("omt-filters.json");restored.save(fileWithGlass);
+        var glass=EditorState.load(fileWithGlass).copy();
+        check(LensSampler.sample(glass,4).filter.equals(ReplayFilter.NONE) && LensSampler.sample(glass,14.9f).filter.equals(black)
+                && LensSampler.sample(glass,15).filter.equals(star) && LensSampler.sample(glass,26).filter.equals(ReplayFilter.NONE),"filter cut");
+        check(LensSampler.at(glass,7).equals(LensSampler.at(restored,7)),"independent filter");
+        lock=glass.acquireWrite();
+        try{var scene=glass.getCurrentScene(lock);scene.undo(s->{});}finally{glass.release(lock);}
+        check(LensSampler.sample(glass,26).filter.equals(star),"undo filter removal");
+        lock=glass.acquireWrite();
+        try{var scene=glass.getCurrentScene(lock);scene.redo(s->{});scene.keyframeTracks.getLast().enabled=false;}finally{glass.release(lock);}
+        check(LensSampler.sample(glass,15).filter.equals(ReplayFilter.NONE),"disabled filter");
+        System.out.println("STABLE filter JSON, copy, discrete swaps, history, disable OK");
         System.out.println("STABLE 1.1.5 fallback, AF, independent exposure keys, copy and interpolation OK");
     }
     public static void tick(Minecraft mc)throws Exception{
@@ -144,9 +180,10 @@ public final class ReplayProbe {
                     // Separate optical bench: near lantern against an in-focus wall with contrast markers.
                     for(var cmd:new String[]{"fill 1711 268 214 1719 275 227 air","fill 1711 268 228 1719 275 228 gray_concrete",
                             "fill 1713 268 228 1713 275 228 quartz_pillar","fill 1717 268 228 1717 275 228 brick_wall",
-                            "setblock 1715 270 217 polished_deepslate","setblock 1715 271 217 lantern"})
+                            "setblock 1715 270 217 polished_deepslate","setblock 1715 271 217 lantern",
+                            "fill 1706 258 261 1748 286 261 black_concrete","setblock 1727 270 254 black_concrete","setblock 1727 271 254 lantern"})
                         server.getCommands().performPrefixedCommand(src,cmd);
-                    server.getCommands().performPrefixedCommand(src,"time set day");
+                    server.getCommands().performPrefixedCommand(src,"time set midnight");
                 });
             }
             case 80 -> {Flashback.startRecordingReplay();check(Flashback.RECORDER!=null,"start replay "+Flashback.getRecordingIncompatibleMods());}
@@ -200,6 +237,7 @@ public final class ReplayProbe {
                 frames=Files.createTempDirectory(root,"probe-frames-");
                 var settings=new ExportSettings("OMT lab",EditorStateManager.getCurrent().copy(),mc.player.position(),0,0,640,360,0,20,
                         ExportProjection.PERSPECTIVE,1,10,false,false,VideoContainer.PNG_SEQUENCE,VideoCodec.PNG,"png",0,false,false,true,false,null,frames,"frame_%04d");
+                LogExport.bind(settings,0);
                 Flashback.EXPORT_JOB=new ExportJob(settings);
             }
             case 260 -> {
@@ -212,25 +250,54 @@ public final class ReplayProbe {
                     check(changes>1000,"unchanged output");
                 }
                 System.out.println("STABLE export "+frames.getFileName());
+                System.out.println("STABLE SLog3 "+ReplayLog.status());
+                check(Files.exists(frames.resolve("OneMcoo_SLog3_SGamut3Cine.mov"))==ReplayLog.available(),"SLog3 export or fallback");
                 var bench=EditorStateManager.getCurrent().copy();long stamp=bench.acquireWrite();
                 try{
                     var tracks=bench.getCurrentScene(stamp).keyframeTracks;tracks.clear();
                     var camera=new KeyframeTrack(CameraKeyframeType.INSTANCE);
-                    for(int i:new int[]{0,20})camera.keyframesByTick.put(i,new CameraKeyframe(new org.joml.Vector3d(1715.5,269.7,214.3),0,0,0));
+                    for(int i:new int[]{0,32}){
+                        var k=new CameraKeyframe(new org.joml.Vector3d(i==0?1715.5:1727.5,269.7,214.3),0,0,0);
+                        k.interpolationType(InterpolationType.HOLD);camera.keyframesByTick.put(i,k);
+                    }
                     tracks.add(camera);
                 }finally{bench.release(stamp);}
                 for(int i:new int[]{0,6,12})LensPanel.put(bench,i,new McooCameraState("PRIME",85,i==6?16:1.8,i==12?3.0:13.7,1./60,0));
+                LensPanel.put(bench,32,new McooCameraState("STANDARD",24,4,40,1./60,0));
                 stamp=bench.acquireWrite();
                 try{bench.getCurrentScene(stamp).keyframeTracks.getLast().keyframesByTick.values().forEach(k->k.interpolationType(InterpolationType.HOLD));}
                 finally{bench.release(stamp);}
+                LensPanel.filter(bench,20,new ReplayFilter(ReplayFilter.Kind.BLACK,3,2));
+                LensPanel.filter(bench,24,new ReplayFilter(ReplayFilter.Kind.WHITE,3,2));
+                LensPanel.filter(bench,28,ReplayFilter.NONE.withPreset(5));
+                LensPanel.filter(bench,32,ReplayFilter.NONE);
+                for(int i=0;i<3;i++)LensPanel.filter(bench,36+i*4,new ReplayFilter(ReplayFilter.Kind.STAR,i,2));
+                LensPanel.filter(bench,48,ReplayFilter.NONE);
                 defocus=Files.createTempDirectory(root,"foreground-");
-                var settings=new ExportSettings("OMT foreground",bench,mc.player.position(),0,0,1280,720,0,18,
+                var settings=new ExportSettings("OMT foreground",bench,mc.player.position(),0,0,1280,720,0,52,
                         ExportProjection.PERSPECTIVE,1,5,false,false,VideoContainer.PNG_SEQUENCE,VideoCodec.PNG,"png",0,false,false,true,false,null,defocus,"focus_%04d");
+                if(ReplayLog.available())LogExport.bind(settings,4);
                 Flashback.EXPORT_JOB=new ExportJob(settings);
             }
             case 295 -> {
                 System.out.println("STABLE foreground "+defocus.getFileName());
                 verifyForeground();
+                verifyGlass();
+                if(ReplayLog.available())check(Files.exists(defocus.resolve("OneMcoo_LogC4.mov")),"LogC4 export");
+                if(ReplayLog.available() && VideoCodec.H264.getEncoders().length>0){
+                    var encoders=java.util.Arrays.asList(VideoCodec.H264.getEncoders());
+                    String encoder=encoders.contains("libx264")?"libx264":encoders.getFirst();
+                    System.out.println("STABLE audio export "+encoder);
+                    var settings=new ExportSettings("OMT audio",EditorStateManager.getCurrent().copy(),mc.player.position(),0,0,640,360,0,20,
+                            ExportProjection.PERSPECTIVE,1,24000./1001,false,false,VideoContainer.MP4,VideoCodec.H264,encoder,0,false,true,true,true,AudioCodec.AAC,frames.resolve("sound.mp4"),"frame_%04d");
+                    LogExport.bind(settings,21);Flashback.EXPORT_JOB=new ExportJob(settings);
+                }
+            }
+            case 330 -> {
+                if(ReplayLog.available() && VideoCodec.H264.getEncoders().length>0){
+                    check(Files.isRegularFile(frames.resolve("sound.mp4")) && Files.isRegularFile(frames.resolve("sound_SLog3Wide.mov")),"SSAA sound export "+ReplayLog.status());
+                    System.out.println("STABLE audio export and SLog3 wide OK");
+                }
                 System.out.println("STABLE done");mc.stop();
             }
         }

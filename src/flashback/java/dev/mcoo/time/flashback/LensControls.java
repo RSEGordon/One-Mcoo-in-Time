@@ -23,6 +23,34 @@ final class LensControls {
         if(ImGui.isItemHovered())ImGui.setTooltip("在当前时间添加独立的"+field.title+"关键帧");
         return add;
     }
+    static ReplayFilter filter(ReplayFilter current){
+        var kind=combo("镜前滤镜",current.kind(),ReplayFilter.Kind.values(),v->v.label);
+        if(ImGui.isItemHovered())ImGui.setTooltip("选择「无」卸下镜前滤镜，ND 单独保留");
+        var next=new ReplayFilter(kind,current.grade(),current.strength(),current.preset());
+        if(kind!=ReplayFilter.Kind.NONE && ImGui.beginCombo("规格",next.spec())){
+            for(int i=0;i<(kind==ReplayFilter.Kind.STAR?3:4);i++){
+                var option=new ReplayFilter(kind,i,next.strength(),next.preset());
+                if(ImGui.selectable(option.spec(),i==next.grade()))next=option;
+            }
+            ImGui.endCombo();
+        }
+        if(kind==ReplayFilter.Kind.STAR && ImGui.beginCombo("星芒强度",next.intensityLabel())){
+            for(int i=0;i<4;i++){
+                var option=new ReplayFilter(kind,next.grade(),i,next.preset());
+                if(ImGui.selectable(option.intensityLabel(),i==next.strength()))next=option;
+            }
+            ImGui.endCombo();
+        }
+        if(ImGui.beginCombo("摄影配方",next.presetName())){
+            for(int i=0;i<ReplayFilter.presetCount();i++){
+                var option=next.withPreset(i);
+                if(ImGui.selectable(option.presetName(),i==next.preset()))next=option;
+            }
+            ImGui.endCombo();
+        }
+        if(ImGui.isItemHovered())ImGui.setTooltip("配方会写入导出画面。留给后期调色时选择「中性」。");
+        return next;
+    }
     static String speed(double seconds){return String.format(Locale.ROOT,"1/%.1f s",1/seconds).replace(".0 s"," s");}
     static void summary(ReplayExposure.Reading r,boolean continuous){
         if(r==null)return;

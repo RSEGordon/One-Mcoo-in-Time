@@ -8,6 +8,9 @@ final class VideoLogPass {
     private int program,table,target,targetW,targetH;
     private CameraCurve current;
     void draw(CameraCurve curve,int sensor,int w,int h,VideoFrame frame){
+        draw(curve,sensor,w,h,frame,false);
+    }
+    void draw(CameraCurve curve,int sensor,int w,int h,VideoFrame frame,boolean ssaa){
         if(program==0)program=GpuPrograms.screenProgram(ShaderSource.VIDEO_LOG);
         glUseProgram(program);
         glActiveTexture(GL_TEXTURE9);glBindSampler(9,0);
@@ -31,6 +34,7 @@ final class VideoLogPass {
         glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,sensor);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
         glUniform4i(glGetUniformLocation(program,"frame"),frame.x(),frame.y(),targetW,targetH);
+        glUniform1i(glGetUniformLocation(program,"ssaa"),ssaa?1:0);
         glViewport(0,0,targetW,targetH);
         glDrawArrays(GL_TRIANGLES,0,3);
         glViewport(0,0,w,h);

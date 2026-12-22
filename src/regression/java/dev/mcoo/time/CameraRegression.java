@@ -205,6 +205,9 @@ public final class CameraRegression {
         var initial=settings.solve(key,30,1);
         settings.solve(cine,60,-3);
         check(initial.equals(settings.solve(key,30,1)) && initial.iso()==800,"repeatable meter after seeking");
+        var star=new ReplayFilter(ReplayFilter.Kind.STAR,9,2);
+        check(star.spikes()==8 && star.diffraction(1.8,1.8)>0 && ReplayFilter.NONE.diffraction(6.3,1.8)==0,"replay cross screen");
+        check(new ReplayFilter(ReplayFilter.Kind.WHITE,-1,0).spec().equals("1/8") && new ReplayFilter(null,0,0).equals(ReplayFilter.NONE),"filter defaults");
     }
     private static void replayLens(){
         var standard=McooCameraState.defaults();

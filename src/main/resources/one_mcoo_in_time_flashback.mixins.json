@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "package": "dev.mcoo.time.flashback.mixin",
+  "plugin": "dev.mcoo.time.OptionalMixins",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["McooFlashbackKeyframeAdapterMixin", "VisualsMixin", "ReplayCameraMixin", "FocusClickMixin", "ReplayClairMixin", "ExportOptionsMixin", "ExportJobMixin"],
+  "injectors": {"defaultRequire": 1}
+}

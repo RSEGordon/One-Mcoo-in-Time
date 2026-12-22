@@ -10,6 +10,9 @@ import java.util.Set;
 public final class OptionalMixins implements IMixinConfigPlugin {
     public boolean shouldApplyMixin(String target,String mixin){
         var loader=FabricLoader.getInstance();
+        if(mixin.contains("Flashback") || mixin.contains("VisualsMixin") || mixin.contains("ReplayCamera")
+                || mixin.contains("FocusClick") || mixin.contains("ReplayClair") || mixin.contains("ExportJob")
+                || mixin.contains("ExportOptions"))return loader.isModLoaded("flashback");
         if(target.startsWith("me.cortex.voxy."))return loader.isModLoaded("voxy");
         if(target.startsWith("ml.mypals.litematicapass."))return loader.isModLoaded("litematicapass");
         if(target.startsWith("dev.flymetothemcoo."))return loader.isModLoaded("flymetothemcoo");

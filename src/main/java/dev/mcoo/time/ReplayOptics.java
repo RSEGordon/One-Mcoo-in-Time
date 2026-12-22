@@ -9,6 +9,9 @@ import static org.lwjgl.opengl.GL33C.*;
 final class ReplayOptics implements AutoCloseable {
     private int image,separate,fbo,vao,copy,w,h;
     private final DepthLayers depthLayers=new DepthLayers();
+    private final MistPass mist=new MistPass();
+    private int stars,glow;
+    private static final boolean CLAIR=net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("clair_de_mcoo");
     private int probe,focusTarget;
     private final ReplayMeter meter=new ReplayMeter();
     record Result(ReplayExposure.Reading exposure,double focus){}
@@ -57,7 +60,7 @@ final class ReplayOptics implements AutoCloseable {
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,target,0);
         if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Replay framebuffer incomplete");
     }
-    Result draw(McooCameraState s,FrameInput input,double fps,ReplayFocus pick,ReplayExposure.Reading beforeTone){
+    Result draw(McooCameraState s,FrameInput input,double fps,ReplayFocus pick,ReplayExposure.Reading beforeTone,ReplayFilter filter){
         var target=Minecraft.getInstance().gameRenderer.mainRenderTarget();
         if(!(target.getColorTexture() instanceof GlTexture color) || target.width<1 || target.height<1)return new Result(null,Double.NaN);
         try(var ignored=new RenderState()){
@@ -67,7 +70,7 @@ final class ReplayOptics implements AutoCloseable {
                 fbo=glGenFramebuffers();vao=glGenVertexArrays();
             }
             if(w!=target.width || h!=target.height){
-                glDeleteTextures(copy);depthLayers.close();w=target.width;h=target.height;
+                glDeleteTextures(copy);depthLayers.close();mist.resize();glDeleteTextures(glow);glow=0;w=target.width;h=target.height;
                 copy=texture(GL_RGBA16F);
             }
             glBindFramebuffer(GL_FRAMEBUFFER,fbo);attach(color.glId());
@@ -87,17 +90,63 @@ final class ReplayOptics implements AutoCloseable {
             var exposure=beforeTone!=null?beforeTone:s.exposure().solve(s,fps,correction);
             if(s.af().continuous() && Double.isFinite(distance) && distance>0)s=s.focused(distance);
             s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af());
-            if(input.depth()!=0 && input.projection()!=null){
-                parameters(separate,s,input);
-                depthLayers.draw(w,h,color.glId(),model.near*.1f);
+            filter.apply(model);
+            throughLens(s,input,filter,color.glId(),false,s.exposureCompensation());
+            var log=ReplayLog.active();
+            if(log!=null){
+                try{
+                    int source=log.input(w,h),sensor=log.sensor();
+                    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,source);
+                    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+                    glGenerateMipmap(GL_TEXTURE_2D);attach(sensor);
+                    throughLens(s,input,filter,sensor,true,exposure.gainEv());
+                    log.pack();
+                }catch(RuntimeException error){log.fail(error);}
+                finally{attach(color.glId());}
             }
-            parameters(image,s,input);depthLayers.uniforms(image);glDrawArrays(GL_TRIANGLES,0,3);
             if(!logged){
                 logged=true;
                 org.slf4j.LoggerFactory.getLogger("OneMcooInTime").info("Replay lens: {}x{}, depth={}, Iris HDR profile={}",w,h,input.depth()!=0,IrisReplay.supportsHdr());
             }
             return new Result(exposure,distance);
         }
+    }
+    private void throughLens(McooCameraState s,FrameInput input,ReplayFilter filter,int output,boolean linear,double gain){
+        if(input.depth()!=0 && input.projection()!=null){
+            parameters(separate,s,input);
+            depthLayers.draw(w,h,output,model.near*.1f);
+        }
+        boolean soft=model.diffusion()>0;
+        if(soft)mist.diffuse(w,h,linear,output);
+        float power=filter.diffraction(s.aperture(),s.minAperture());
+        boolean localStars=power>0 && (!CLAIR || input.vanilla());
+        if(localStars)drawStars(s,input,output,power,linear);
+        parameters(image,s,input);depthLayers.uniforms(image);
+        glUniform1i(uniform(image,"sensorPath"),linear?1:0);glUniform1i(uniform(image,"rawOutput"),linear?1:0);
+        glUniform1f(uniform(image,"ev"),(float)gain);
+        var recipe=filter.recipe();
+        glUniform4f(uniform(image,"recipe"),recipe.contrast(),recipe.saturation(),recipe.shadows(),recipe.highlights());
+        glUniform1f(uniform(image,"tintShift"),recipe.tint()*.025f);
+        glUniform1i(uniform(image,"mistNear"),12);glUniform1i(uniform(image,"mistWide"),13);
+        glUniform1i(uniform(image,"diffuser"),model.diffuser);
+        glUniform1f(uniform(image,"diffusion"),model.diffusion());
+        glUniform1f(uniform(image,"halo"),soft?model.halo():0);
+        glUniform1i(uniform(image,"highlights"),2);glUniform1i(uniform(image,"scatterOn"),localStars?1:0);
+        glDrawArrays(GL_TRIANGLES,0,3);
+    }
+    private void drawStars(McooCameraState s,FrameInput input,int output,float power,boolean linear){
+        if(stars==0)stars=GpuPrograms.link(ShaderSource.PEAKS,ShaderSource.SPRITES,ShaderSource.LIGHTS);
+        glActiveTexture(GL_TEXTURE2);glBindSampler(2,0);
+        if(glow==0){glow=texture(GL_RGBA16F);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);}
+        else glBindTexture(GL_TEXTURE_2D,glow);
+        attach(glow);glClearBufferfv(GL_COLOR,0,new float[4]);parameters(stars,s,input);
+        glUniform1i(uniform(stars,"displayFilter"),linear?0:1);
+        glUniform1i(uniform(stars,"sensorPath"),linear?1:0);
+        // The display fallback has already compressed the source, so keep rays below its core.
+        glUniform1f(uniform(stars,"stars"),linear?power:power*.3f);glUniform1i(uniform(stars,"spikes"),model.spikes());
+        glEnablei(GL_BLEND,0);glBlendEquation(GL_FUNC_ADD);glBlendFunc(GL_ONE,GL_ONE);
+        glDrawArrays(GL_POINTS,0,((w+3)/4)*((h+3)/4));
+        glDisablei(GL_BLEND,0);attach(output);
     }
     // Read a single compact grid for both AE and AF before drawing the depth layers.
     private void measure(McooCameraState s,FrameInput frame,ReplayFocus focus){
@@ -128,6 +177,7 @@ final class ReplayOptics implements AutoCloseable {
         }
     }
     public void close(){
+        mist.close();glDeleteTextures(glow);if(stars!=0)glDeleteProgram(stars);
         glDeleteTextures(focusTarget);if(probe!=0)glDeleteProgram(probe);
         glDeleteTextures(copy);depthLayers.close();glDeleteVertexArrays(vao);glDeleteFramebuffers(fbo);
         if(image!=0)glDeleteProgram(image);if(separate!=0)glDeleteProgram(separate);

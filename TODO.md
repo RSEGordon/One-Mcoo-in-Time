@@ -42,10 +42,10 @@
 
 ## Flashback 联动（初始设想，进度见下方）
 
-- [x] MC 26.2 + Flashback 0.43.6 的独立客户端附属已接入回放相机和透视导出，见[开发版说明](docs/flashback.md)。
+- [x] MC 26.2 + Flashback 0.43.6 已整合进主客户端 JAR，接入回放相机和透视导出，见[开发版说明](docs/flashback.md)。
 - [ ] 在 Flashback 回放中暂停选帧，选择「One Mcoo in Time 摄影机」或沿用 Flashback 当前镜头。由一端控制位姿，避免重复应用横滚、焦距和位移。
 - [ ] 在回放中选择镜头、对焦、曝光、画幅、风格配方，选 PNG、Linear DNG、EXR 或同帧组合导出静帧。验证 Iris、Clair HDR 及 Fly/Jagger 载具姿态同步。
-- [ ] 后续评估 Flashback 时间轴关键帧与离线导出（EXR 序列、M-Log）。由 Flashback 管理时间轴和回放速度，摄影端提供镜头与色彩处理。
+- [x] Flashback Log MOV（S-Log3 等曲线、ProRes 422 HQ、音画同步）和普通视频导出验证完成。
 
 ---
 
@@ -59,7 +59,7 @@
 - [x] 在 Iris 兼容光影下，用独立测试代码读取预览及导出时的色调映射前浮点目标，验证深度可用。HDR 输出仍待开发。
 - [x] 创建最小自定义关键帧，验证保存、重载、撤销重做、时间轴插值和 PNG 序列导出时应用。
 - [x] 在没有 Vector3 的客户端中验证 One Mcoo 自己的 Flashback 轨道。
-- [ ] 在装有 Vector3 的客户端中验证 Vector3 `CustomKeyframeType` 和 `ChannelSpec` 桥接。
+- [ ] Vector3 桥接等待兼容版本：当前 Vector3 1.4.1 目标 MC 26.3 / Flashback 0.50.0，无法在 MC 26.2 / Flashback 0.43.6 客户端运行。
 
 ### 阶段 1：镜头状态轨道
 
@@ -76,17 +76,18 @@
 
 - [x] 通过独立的 `ReplayOptics` 复用景深分层及成像着色器。
 - [x] 普通相机、回放预览和导出共用 `DepthLayers`，以近景灯笼和远处墙面验证焦外轮廓扩散。
+- [x] 独立滤镜轨道：黑柔、白柔、4 / 6 / 8 线星光镜和可选摄影配方。
 - [x] 接入焦距、Flashback 透视输出比例、光圈和对焦距离。
 - [ ] 接入镜头畸变、呼吸、柔光、星芒、衍射和镜头特性。
 - [x] 接入显示画面的 EV 后期补偿。
 - [x] 在受支持的 Iris 光影中使用色调映射前的信号测光和调整曝光；缺少接口时使用显示画面。
-- [ ] 让线性曝光和 EXR / Log 输出在 Flashback 导出时保留高光，验证色域、白平衡和音画同步。
+- [x] 让线性曝光和 Log MOV 输出在 Flashback 导出时保留高光，验证色域、白平衡和音画同步。
 - [x] M / A / S / P / AUTO、Auto ISO、手动 ND、按导出帧率换算快门角度；旧工程保留独立 EV。
 - [ ] 评估 Flashback 子帧时间采样与运动模糊。现阶段快门参与曝光。
 
 ### 阶段 3：Vector3 协作
 
-- [ ] 等本轮实测确认稳定后，将 Flashback 适配层并入主模组的可选集成。先验证未装 Flashback 时正常加载，再测试兼容版本的 Vector3。
+- [x] Flashback 适配层并入主模组可选集成；无 Flashback 的干净主模组构建通过。
 - [ ] 使用 Vector3 的属性通道显示单独的焦距、光圈、对焦距离和 EV 关键帧。
 - [ ] 只复用 Vector3 的时间轴和属性编辑框架，不把 One Mcoo 参数塞进 Screen VFX 数据结构。
 - [ ] 向 Ryan100c 提交稳定的第三方注册 API 建议，见 `docs/vector3-api-request.md`。

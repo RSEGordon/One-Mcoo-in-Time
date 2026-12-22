@@ -9,6 +9,8 @@ import com.moulberry.flashback.keyframe.interpolation.InterpolationType;
 import dev.mcoo.time.McooCameraState;
 import dev.mcoo.time.flashback.McooFlashbackKeyframe;
 import dev.mcoo.time.flashback.FocusKeyframe;
+import dev.mcoo.time.flashback.FilterKeyframe;
+import dev.mcoo.time.ReplayFilter;
 import dev.mcoo.time.flashback.ExposureKeyframe;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,9 +24,10 @@ import java.lang.reflect.Type;
 public final class McooFlashbackKeyframeAdapterMixin {
     @Inject(method="serialize(Lcom/moulberry/flashback/keyframe/Keyframe;Ljava/lang/reflect/Type;Lcom/google/gson/JsonSerializationContext;)Lcom/google/gson/JsonElement;",at=@At("HEAD"),cancellable=true,remap=false)
     private void oneMcoo$serialize(Keyframe keyframe,Type type,JsonSerializationContext context,CallbackInfoReturnable<JsonElement> cir){
-        if(!(keyframe instanceof McooFlashbackKeyframe || keyframe instanceof FocusKeyframe || keyframe instanceof ExposureKeyframe))return;
+        if(!(keyframe instanceof McooFlashbackKeyframe || keyframe instanceof FocusKeyframe || keyframe instanceof ExposureKeyframe || keyframe instanceof FilterKeyframe))return;
         var json=new JsonObject();json.addProperty("type",keyframe.keyframeType().id());
         if(keyframe instanceof FocusKeyframe f)json.addProperty("metres",f.metres());
+        else if(keyframe instanceof FilterKeyframe f)json.add("filter",context.serialize(f.value(),ReplayFilter.class));
         else if(keyframe instanceof ExposureKeyframe e){json.addProperty("number",e.number());json.addProperty("angle",e.angle());}
         else json.add("value",context.serialize(((McooFlashbackKeyframe)keyframe).value(),McooCameraState.class));
         json.add("interpolation_type",context.serialize(keyframe.interpolationType()));cir.setReturnValue(json);
@@ -35,9 +38,13 @@ public final class McooFlashbackKeyframeAdapterMixin {
         var json=element.getAsJsonObject();if(!json.has("type"))return;
         String id=json.get("type").getAsString();
         var field=ExposureKeyframe.Field.byId(id);
-        if(!McooFlashbackKeyframe.ID.equals(id) && !FocusKeyframe.ID.equals(id) && field==null)return;
+        if(!McooFlashbackKeyframe.ID.equals(id) && !FocusKeyframe.ID.equals(id) && !FilterKeyframe.ID.equals(id) && field==null)return;
         InterpolationType interpolation=context.deserialize(json.get("interpolation_type"),InterpolationType.class);
         if(interpolation==null)interpolation=InterpolationType.getDefault();
+        if(FilterKeyframe.ID.equals(id)){
+            var key=new FilterKeyframe(context.deserialize(json.get("filter"),ReplayFilter.class));
+            key.interpolationType(interpolation);cir.setReturnValue(key);return;
+        }
         if(field!=null){
             if(!json.has("number"))throw new JsonParseException("Missing One Mcoo exposure value");
             cir.setReturnValue(new ExposureKeyframe(field,json.get("number").getAsDouble(),json.has("angle") && json.get("angle").getAsBoolean(),interpolation));return;

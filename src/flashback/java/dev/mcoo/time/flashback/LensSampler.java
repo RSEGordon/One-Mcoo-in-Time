@@ -11,6 +11,7 @@ import com.moulberry.flashback.state.EditorStateManager;
 import dev.mcoo.time.McooCameraState;
 import dev.mcoo.time.McooReplayState;
 import dev.mcoo.time.ReplayExposure;
+import dev.mcoo.time.ReplayFilter;
 import dev.mcoo.time.Viewfinder;
 import net.minecraft.client.Minecraft;
 
@@ -18,8 +19,9 @@ import net.minecraft.client.Minecraft;
 public final class LensSampler implements KeyframeHandler {
     McooCameraState value;
     double focus=Double.NaN;
+    ReplayFilter filter=ReplayFilter.NONE;
     final java.util.EnumMap<ExposureKeyframe.Field,ExposureKeyframe.Change> overrides=new java.util.EnumMap<>(ExposureKeyframe.Field.class);
-    @Override public boolean supportsKeyframeChange(Class<? extends KeyframeChange> type){return type==McooFlashbackChange.class || type==FocusKeyframe.Change.class || ExposureKeyframe.Change.class.isAssignableFrom(type);}
+    @Override public boolean supportsKeyframeChange(Class<? extends KeyframeChange> type){return type==McooFlashbackChange.class || type==FocusKeyframe.Change.class || type==FilterKeyframe.Change.class || ExposureKeyframe.Change.class.isAssignableFrom(type);}
     @Override public boolean alwaysApplyLastKeyframe(){return true;}
     static LensSampler sample(EditorState state,float tick){
         var sample=new LensSampler();state.applyKeyframes(sample,tick);return sample;
@@ -58,11 +60,11 @@ public final class LensSampler implements KeyframeHandler {
             else if(visuals.sizing==Sizing.FILL && ReplayUI.viewportSizeY>0)aspect=(double)ReplayUI.viewportSizeX/ReplayUI.viewportSizeY;
         }
         if(!Double.isFinite(aspect) || aspect<=0)return original;
-        var value=at(state,(float)tick);
+        var sample=sample(state,(float)tick);var value=sample.composed();
         if(!Flashback.isExporting())value=LensPanel.preview(state,tick,value);
         if(value==null)FocusPicker.cancel();
         else FocusPicker.validate(state,tick,value);
         if(value==null)return original;
-        McooReplayState.apply(value,frameRate());return value.verticalFov(aspect);
+        McooReplayState.apply(value,frameRate(),sample.filter);return value.verticalFov(aspect);
     }
 }

@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'dev.mcoo'
-version = '1.1.7+mc26.2'
+version = '1.1.8+mc26.2'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 def mods = file(findProperty('modsDir') ?: 'libs')
@@ -22,9 +22,14 @@ dependencies {
     }
 }
 
+def flashbackFile=file(findProperty('flashbackJar') ?: 'flashback-not-installed.jar')
 processResources {
     inputs.property 'version', project.version
-    filesMatching('fabric.mod.json') { expand(version: project.version) }
+    inputs.property 'integratedFlashback', flashbackFile.isFile()
+    filesMatching('fabric.mod.json') {
+        expand(version: project.version)
+        if(flashbackFile.isFile())filter { line -> line.replace('"mixins": ["one_mcoo_in_time.mixins.json"]', '"mixins": ["one_mcoo_in_time.mixins.json","one_mcoo_in_time_flashback.mixins.json"]') }
+    }
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
@@ -53,7 +58,6 @@ assemble.dependsOn galleryServer
 // Optional Flashback adapter. It is kept in a separate client-only JAR so the
 // base camera remains installable without Flashback. Invoke with
 // -PflashbackJar=<path to Flashback 0.43.6 JAR> flashbackJar.
-def flashbackFile=file(findProperty('flashbackJar') ?: 'flashback-not-installed.jar')
 sourceSets {
     flashback {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + files(flashbackFile)
@@ -67,11 +71,16 @@ tasks.named('processFlashbackResources') {
 tasks.named('compileFlashbackJava') {
     doFirst { if(!flashbackFile.isFile())throw new GradleException('Set -PflashbackJar to Flashback 0.43.6 for MC 26.2') }
 }
-tasks.register('flashbackJar', Jar) {
-    dependsOn flashbackClasses
-    archiveBaseName='one-mcoo-in-time-flashback'
-    archiveVersion=project.version
-    from(sourceSets.flashback.output)
+// Package the optional Flashback classes into the main client JAR when the
+// Flashback compile dependency is supplied. Runtime guards keep base clients
+// independent from Flashback.
+tasks.named('jar') {
+    if (flashbackFile.isFile()) {
+        dependsOn tasks.named('flashbackClasses')
+        from(sourceSets.flashback.output) {
+            exclude 'fabric.mod.json', 'one_mcoo_in_time_flashback.mixins.json'
+        }
+    }
 }
 
 
