@@ -135,7 +135,8 @@ public final class GalleryServer implements ModInitializer {
                     if(peer.in==null || !peer.in.done())return;
                     var upload=peer.in;peer.in=null;
                     boolean wall=m.op()==WALL;
-                    if(library.values().stream().filter(e->e.wall()==wall).count()>=128 || library.values().stream().filter(e->e.wall()==wall && e.owner.equals(p.getUUID())).count()>=24){text(p,NOTICE,"共享空间已满，请先移除旧作品");return;}
+                    if(library.values().stream().filter(e->e.wall()==wall).count()>=GalleryPolicy.global(wall)
+                            || library.values().stream().filter(e->e.wall()==wall && e.owner.equals(p.getUUID())).count()>=GalleryPolicy.perPlayer(wall)){text(p,NOTICE,"共享空间已满，请先移除旧作品");return;}
                     if(m.op()==WALL && (!visible(p,m.id(),true)||existing!=null))return;
                     if(m.op()!=WALL && !signature(upload.data,m.op())){text(p,NOTICE,"仅支持 JPEG 和 MP4");return;}
                     var entry=new Entry(m.op()==WALL?m.id():UUID.randomUUID(),p.getUUID(),m.op(),p.getGameProfile().name().replaceAll("[^a-zA-Z0-9_]","_"));

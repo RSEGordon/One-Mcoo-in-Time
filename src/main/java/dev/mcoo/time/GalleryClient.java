@@ -44,19 +44,19 @@ public final class GalleryClient implements ClientModInitializer {
         });
     }
     static boolean request(UUID id){
-        if(!sharing() || !online()){status="本服未启用共享";return false;}
+        if(!sharing() || !online()){status="本服未启用共享 · /omt status";return false;}
         if(download!=null || requested!=null){status="正在传输，请稍后重试";return false;}
         send(GET,id);return true;
     }
     static void send(int op,UUID id){
-        if(!online()){status="本服未启用共享";return;}
+        if(!online()){status="本服未启用共享 · /omt status";return;}
         if(op==GET){if(download!=null || requested!=null)return;requested=id;lastChunk=System.nanoTime();status="正在请求作品…";}
         if(op==REMOVE)status="已请求取下共享画";
         ClientPlayNetworking.send(new MediaPacket(op,id));
     }
     static String upload(int op,UUID id,byte[] data){
         if(!online())return "本服未启用共享";
-        if(op==PRINT?!printing():op==WALL?!hanging():!sharing())return "服务器已关闭此功能 · /omt 查看";
+        if(op==PRINT?!printing():op==WALL?!hanging():!sharing())return "服务器已关闭此功能 · /omt status";
         if(upload!=null || receiptDeadline!=0)return "请等待上次上传完成";
         if(data.length>MAX)return "超过 16 MiB，请缩短片段";
         upload=new Transfer(op,id,data);return status="正在上传到本服…";

@@ -48,7 +48,7 @@ public final class WallPrint {
         return nearest;
     }
     static String toggle(BufferedImage photo){
-        if(!GalleryClient.hanging())return "本服未启用挂画 · /omt wall on";
+        if(!GalleryClient.hanging())return "本服未启用挂画 · /omt wall true";
         var mc=Minecraft.getInstance();
         var frame=target(mc);
         if(frame==null || !frame.getItem().isEmpty())
