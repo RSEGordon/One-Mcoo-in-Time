@@ -59,7 +59,7 @@
 - [x] 在 Iris 兼容光影下，用独立测试代码读取预览及导出时的色调映射前浮点目标，验证深度可用。HDR 输出仍待开发。
 - [x] 创建最小自定义关键帧，验证保存、重载、撤销重做、时间轴插值和 PNG 序列导出时应用。
 - [x] 在没有 Vector3 的客户端中验证 One Mcoo 自己的 Flashback 轨道。
-- [ ] Vector3 桥接等待兼容版本：当前 Vector3 1.4.1 目标 MC 26.3 / Flashback 0.50.0，无法在 MC 26.2 / Flashback 0.43.6 客户端运行。
+- [x] 1.3.0 已验证 Vector3 1.5.0+mc26.2.r1 移植版和 Flashback 0.43.6。
 
 ### 阶段 1：镜头状态轨道
 
@@ -89,8 +89,8 @@
 ### 阶段 3：Vector3 协作
 
 - [x] Flashback 适配层并入主模组可选集成；无 Flashback 的干净主模组构建通过。
-- [ ] 使用 Vector3 的属性通道显示单独的焦距、光圈、对焦距离和 EV 关键帧。
-- [ ] 只复用 Vector3 的时间轴和属性编辑框架，不把 One Mcoo 参数塞进 Screen VFX 数据结构。
+- [x] 使用 Vector3 的属性通道显示单独的焦距、光圈、对焦距离和 EV 关键帧。
+- [x] 只复用 Vector3 的时间轴和属性编辑框架，不把 One Mcoo 参数塞进 Screen VFX 数据结构。
 - [ ] 向 Ryan100c 提交稳定的第三方注册 API 建议，见 `docs/vector3-api-request.md`。
 - [x] 保留 Vector3 未安装时的 One Mcoo 原生 Flashback 编辑器。
 

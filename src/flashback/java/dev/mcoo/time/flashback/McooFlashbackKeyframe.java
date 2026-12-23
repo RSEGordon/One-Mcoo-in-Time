@@ -14,7 +14,7 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 
 @com.google.gson.annotations.JsonAdapter(McooFlashbackKeyframe.HistoryWriter.class)
-public final class McooFlashbackKeyframe extends Keyframe {
+public final class McooFlashbackKeyframe extends PhotoKey {
     // History serializes by concrete type; tracks use the Keyframe adapter directly.
     public static final class HistoryWriter implements com.google.gson.JsonSerializer<Keyframe> {
         @Override public com.google.gson.JsonElement serialize(Keyframe key,java.lang.reflect.Type type,com.google.gson.JsonSerializationContext context){
@@ -32,7 +32,7 @@ public final class McooFlashbackKeyframe extends Keyframe {
     public boolean enabled(){return enabled;}
     public McooCameraState value(){return value;}
     @Override public KeyframeType<?> keyframeType(){return McooFlashbackKeyframeType.INSTANCE;}
-    @Override public Keyframe copy(){return new McooFlashbackKeyframe(value,interpolationType(),enabled);}
+    @Override public Keyframe copy(){return copyMetadata(new McooFlashbackKeyframe(value,interpolationType(),enabled));}
     @Override public KeyframeChange createChange(){return new McooFlashbackChange(value,enabled);}
     private static boolean active(Keyframe key){return ((McooFlashbackKeyframe)key).enabled;}
     @Override public KeyframeChange createSmoothInterpolatedChange(Keyframe p1,Keyframe p2,Keyframe p3,float t0,float t1,float t2,float t3,float amount){
@@ -68,9 +68,9 @@ public final class McooFlashbackKeyframe extends Keyframe {
                 e.angle()>0 && b.exposure().angle()>0?Math.max(1,sample.applyAsDouble(s->s.exposure().angle())):e.angle());
         return new McooFlashbackChange(new McooCameraState(a.lensId(),sample.applyAsDouble(McooCameraState::focalLength),
                 sample.applyAsDouble(McooCameraState::aperture),sample.applyAsDouble(McooCameraState::focusDistance),
-                sample.applyAsDouble(McooCameraState::shutterSpeed),sample.applyAsDouble(McooCameraState::exposureCompensation),settings,a.af().interpolate(b.af(),t),a.whiteBalance()));
+                sample.applyAsDouble(McooCameraState::shutterSpeed),sample.applyAsDouble(McooCameraState::exposureCompensation),settings,a.af().interpolate(b.af(),t),a.whiteBalance(),a.gate()));
     }
-    @Override public void renderEditKeyframe(Consumer<Consumer<Keyframe>> update){
+    @Override public void edit(Consumer<Consumer<Keyframe>> update){
         if(LensControls.toggle(enabled)){
             boolean next=!enabled;
             update.accept(key->((McooFlashbackKeyframe)key).enabled=next);

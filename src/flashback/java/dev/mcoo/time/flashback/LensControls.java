@@ -12,6 +12,7 @@ final class LensControls {
     record Edit(McooCameraState value,boolean focusOnly,Field field){}
     static boolean toggle(boolean enabled){
         boolean changed=ImGui.checkbox("启用",enabled);
+        PhotoKey.mark("enabled");
         if(ImGui.isItemHovered())ImGui.setTooltip("从此处切换镜头。关闭时恢复 Flashback 视角和画面，保留所有参数。");
         if(!enabled){ImGui.sameLine();ImGui.textDisabled("Flashback 原生画面");}
         return changed;
@@ -26,7 +27,7 @@ final class LensControls {
     private static boolean key(boolean window,Field field){
         if(!window)return false;
         ImGui.sameLine();boolean add=ImGui.smallButton("+##"+field.id);
-        if(ImGui.isItemHovered())ImGui.setTooltip("在当前时间添加独立的"+field.title+"关键帧");
+        if(ImGui.isItemHovered())ImGui.setTooltip("在当前时间添加"+field.title+"关键帧");
         return add;
     }
     private static int amount(String label,int current){
@@ -47,15 +48,19 @@ final class LensControls {
             }
             ImGui.endCombo();
         }
+        PhotoKey.mark("stock");
         if(ImGui.isItemHovered())ImGui.setTooltip("预览与普通导出生效。另存 Log 跳过胶片显影，曝光 ISO 仍由曝光轨道控制。");
         if(!next.enabled())return next;
         ImGui.textWrapped(next.description());
         if(ImGui.isItemHovered())ImGui.setTooltip("胶卷标称感光度，仅供参考。两项默认值沿用胶卷原有的颗粒和光晕强度。");
-        return new ReplayFilm(next.stockId(),amount("颗粒",next.grain()),amount("光晕",next.halo()));
+        int grain=amount("颗粒",next.grain());PhotoKey.mark("grain");
+        int halo=amount("光晕",next.halo());PhotoKey.mark("halo");
+        return new ReplayFilm(next.stockId(),grain,halo);
     }
     static ReplayFilter filter(ReplayFilter current){return filter(current,false);}
     static ReplayFilter filter(ReplayFilter current,boolean film){
         var kind=combo("镜前滤镜",current.kind(),ReplayFilter.Kind.values(),v->v.label);
+        PhotoKey.mark("kind");
         if(ImGui.isItemHovered())ImGui.setTooltip("选择「无」卸下镜前滤镜，ND 单独保留");
         var next=new ReplayFilter(kind,current.grade(),current.strength(),current.preset());
         if(kind!=ReplayFilter.Kind.NONE && ImGui.beginCombo("规格",next.spec())){
@@ -65,6 +70,7 @@ final class LensControls {
             }
             ImGui.endCombo();
         }
+        if(kind!=ReplayFilter.Kind.NONE)PhotoKey.mark("grade");
         if(kind==ReplayFilter.Kind.STAR && ImGui.beginCombo("星芒强度",next.intensityLabel())){
             for(int i=0;i<4;i++){
                 var option=new ReplayFilter(kind,next.grade(),i,next.preset());
@@ -72,6 +78,7 @@ final class LensControls {
             }
             ImGui.endCombo();
         }
+        if(kind==ReplayFilter.Kind.STAR)PhotoKey.mark("strength");
         if(film){ImGui.textDisabled("胶片显影 · 直出配方暂停");return next;}
         if(ImGui.beginCombo("摄影配方",next.presetName())){
             for(int i=0;i<ReplayFilter.presetCount();i++){
@@ -80,6 +87,7 @@ final class LensControls {
             }
             ImGui.endCombo();
         }
+        PhotoKey.mark("preset");
         if(ImGui.isItemHovered())ImGui.setTooltip("配方会写入导出画面。留给后期调色时选择「中性」。");
         return next;
     }
@@ -97,24 +105,33 @@ final class LensControls {
     }
     static ReplayWhiteBalance whiteBalance(ReplayWhiteBalance wb,boolean window){
         var balance=combo("白平衡",wb.mode(),ReplayWhiteBalance.Mode.values(),v->v.label);
+        PhotoKey.mark("balance");
         int[] temp={wb.kelvin()},tint={wb.tint()};
         if(balance==ReplayWhiteBalance.Mode.CUSTOM && ImGui.dragInt("色温",temp,50,2000,12000,"%d K"))temp[0]=Math.round(temp[0]/50f)*50;
+        if(balance==ReplayWhiteBalance.Mode.CUSTOM)PhotoKey.mark("kelvin");
         ImGui.dragInt("色偏 G/M",tint,1,-15,15,"%+d");
+        PhotoKey.mark("tint");
         var next=new ReplayWhiteBalance(balance,temp[0],tint[0]);
         if(next.automatic() && window)ImGui.textDisabled("AWB · "+McooReplayState.kelvin()+" K");
         return next;
     }
     static Edit edit(McooCameraState s,Runnable picker){
         boolean window=picker!=null;
+        if(PhotoKey.marking())ImGui.separatorText("镜头与传感器");
         var picked=s.withLens(LensPicker.select(s));
         if(window)LensGuide.draw(picked,picked==s);
         else ImGui.textWrapped(picked.description());
         if(picked!=s)return new Edit(picked,false,null);
+        var gate=combo("传感器",s.gate(),McooCameraState.Gate.values(),g->g.label);
+        PhotoKey.mark("gate");
+        if(gate!=s.gate())return new Edit(s.withGate(gate),false,null);
         boolean changed=false;Field field=null;
         float[] mm={(float)s.focalLength()},iris={(float)s.aperture()},focus={(float)s.focusDistance()},ev={(float)s.exposureCompensation()};
         if(s.minMm()!=s.maxMm())changed|=ImGui.dragFloat("焦距",mm,.1f,s.minMm(),s.maxMm(),"%.1f mm");
+        if(s.minMm()!=s.maxMm())PhotoKey.mark("mm");
         var af=s.af();var wb=s.whiteBalance();
         var mode=combo("对焦模式",af.mode(),ReplayFocus.Mode.values(),v->v.label);
+        PhotoKey.mark("af");
         var area=mode==ReplayFocus.Mode.MF?af.area():combo("区域",af.area(),ReplayFocus.Area.values(),v->v.label);
         var nextAf=new ReplayFocus(mode,area,af.x(),af.y());
         changed|=!af.equals(nextAf);
@@ -122,10 +139,13 @@ final class LensControls {
         if(mode==ReplayFocus.Mode.CONTINUOUS && window)ImGui.textDisabled(focusLabel());
         else if(mode==ReplayFocus.Mode.SINGLE && window)ImGui.textDisabled(String.format(Locale.ROOT,"锁焦 · %.2f m",s.focusDistance()));
         else focusChanged=ImGui.dragFloat(mode==ReplayFocus.Mode.DMF?"微调":"对焦",focus,Math.max(.01f,focus[0]*.008f),s.minimumFocus(),10000,"%.2f m");
+        PhotoKey.mark("focus");
         if(window)picker.run();
         var nextWb=window?whiteBalance(wb,true):wb;
         if(!wb.equals(nextWb))return new Edit(s.withWhiteBalance(nextWb),false,null);
+        if(PhotoKey.marking())ImGui.separatorText("曝光");
         var e=s.exposure();var exp=combo("曝光模式",e.mode(),Mode.values(),v->v.label);
+        PhotoKey.mark("mode");
         changed|=exp!=e.mode();
         boolean auto=e.autoIso();double angle=e.angle(),time=s.shutterSpeed();
         float[] iso={(float)e.iso()},nd={(float)e.nd()};
@@ -133,10 +153,12 @@ final class LensControls {
         if(!legacy && e.mode()==Mode.LEGACY){auto=true;angle=180;}
         if(!legacy && exp!=Mode.AUTO){
             if(ImGui.checkbox("Auto ISO",auto)){auto=!auto;changed=true;}
+            PhotoKey.mark("auto");
             if(auto){ImGui.sameLine();ImGui.textDisabled("100 - 6400");}
         }
         if(exp.manualIris() && s.minAperture()!=s.maxAperture()){
             if(ImGui.dragFloat("光圈",iris,.05f,s.minAperture(),s.maxAperture(),"F%.2f") | key(window,Field.IRIS))field=Field.IRIS;
+            PhotoKey.mark("iris");
         }
         double fps=LensSampler.frameRate();
         if(exp.manualTime()){
@@ -154,16 +176,20 @@ final class LensControls {
                 if(degrees)angle=Math.clamp(shutter[0],1,360);else time=1./Math.max(1,shutter[0]);
                 field=Field.TIME;
             }
+            PhotoKey.mark("time");
         }
         if(!legacy && exp!=Mode.AUTO && !auto && (ImGui.dragFloat("ISO",iso,10,50,204800,"%.0f") | key(window,Field.ISO)))field=Field.ISO;
+        if(!legacy && exp!=Mode.AUTO && !auto)PhotoKey.mark("iso");
         if(ImGui.dragFloat("曝光",ev,.02f,-12,12,"%+.2f EV") | key(window,Field.EV))field=Field.EV;
+        PhotoKey.mark("ev");
         if(!legacy && (ImGui.dragFloat("ND",nd,.05f,0,12,"%.2f stops") | key(window,Field.ND)))field=Field.ND;
+        if(!legacy)PhotoKey.mark("nd");
         if(legacy)ImGui.textDisabled("旧版 · 仅 EV 控制亮度");
         else if(window)summary(McooReplayState.reading(),false);
         if(focusChanged)return new Edit(s.focused(focus[0]),true,null);
         if(!changed && field==null)return new Edit(s,false,null);
         var settings=legacy?ReplayExposure.LEGACY:new ReplayExposure(exp,auto,iso[0],nd[0],angle);
-        var next=new McooCameraState(s.lensId(),mm[0],iris[0],s.focusDistance(),time,ev[0],settings,nextAf,nextWb).sanitized();
+        var next=new McooCameraState(s.lensId(),mm[0],iris[0],s.focusDistance(),time,ev[0],settings,nextAf,nextWb,s.gate()).sanitized();
         return new Edit(next,false,field);
     }
 }

@@ -1,6 +1,7 @@
 package dev.mcoo.time.flashback.mixin;
 
 import com.google.gson.JsonElement;
+import dev.mcoo.time.flashback.PhotoKey;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonSerializationContext;
@@ -40,6 +41,7 @@ public final class McooFlashbackKeyframeAdapterMixin {
             json.addProperty("enabled",lens.enabled());
             json.add("value",context.serialize(lens.value(),McooCameraState.class));
         }
+        ((PhotoKey)keyframe).writeMetadata(json);
         json.add("interpolation_type",context.serialize(keyframe.interpolationType()));cir.setReturnValue(json);
     }
     @Inject(method="deserialize(Lcom/google/gson/JsonElement;Ljava/lang/reflect/Type;Lcom/google/gson/JsonDeserializationContext;)Lcom/moulberry/flashback/keyframe/Keyframe;",at=@At("HEAD"),cancellable=true,remap=false)
@@ -53,26 +55,26 @@ public final class McooFlashbackKeyframeAdapterMixin {
         if(interpolation==null)interpolation=InterpolationType.getDefault();
         if(FilmKeyframe.ID.equals(id)){
             var key=new FilmKeyframe(context.deserialize(json.get("film"),ReplayFilm.class));
-            key.interpolationType(interpolation);cir.setReturnValue(key);return;
+            key.interpolationType(interpolation);cir.setReturnValue(PhotoKey.readMetadata(key,json));return;
         }
         if(WhiteBalanceKeyframe.ID.equals(id)){
             var key=new WhiteBalanceKeyframe(context.deserialize(json.get("balance"),ReplayWhiteBalance.class));
-            key.interpolationType(interpolation);cir.setReturnValue(key);return;
+            key.interpolationType(interpolation);cir.setReturnValue(PhotoKey.readMetadata(key,json));return;
         }
         if(FilterKeyframe.ID.equals(id)){
             var key=new FilterKeyframe(context.deserialize(json.get("filter"),ReplayFilter.class));
-            key.interpolationType(interpolation);cir.setReturnValue(key);return;
+            key.interpolationType(interpolation);cir.setReturnValue(PhotoKey.readMetadata(key,json));return;
         }
         if(field!=null){
             if(!json.has("number"))throw new JsonParseException("Missing One Mcoo exposure value");
-            cir.setReturnValue(new ExposureKeyframe(field,json.get("number").getAsDouble(),json.has("angle") && json.get("angle").getAsBoolean(),interpolation));return;
+            cir.setReturnValue(PhotoKey.readMetadata(new ExposureKeyframe(field,json.get("number").getAsDouble(),json.has("angle") && json.get("angle").getAsBoolean(),interpolation),json));return;
         }
         if(FocusKeyframe.ID.equals(id)){
             if(!json.has("metres"))throw new JsonParseException("Missing One Mcoo focus distance");
-            cir.setReturnValue(new FocusKeyframe(json.get("metres").getAsDouble(),interpolation));return;
+            cir.setReturnValue(PhotoKey.readMetadata(new FocusKeyframe(json.get("metres").getAsDouble(),interpolation),json));return;
         }
         McooCameraState value=context.deserialize(json.get("value"),McooCameraState.class);
         if(value==null)throw new JsonParseException("Missing One Mcoo lens state");
-        cir.setReturnValue(new McooFlashbackKeyframe(value,interpolation,!json.has("enabled") || json.get("enabled").getAsBoolean()));
+        cir.setReturnValue(PhotoKey.readMetadata(new McooFlashbackKeyframe(value,interpolation,!json.has("enabled") || json.get("enabled").getAsBoolean()),json));
     }
 }

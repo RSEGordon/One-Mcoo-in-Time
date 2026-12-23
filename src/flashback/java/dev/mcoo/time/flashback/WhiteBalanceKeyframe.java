@@ -12,7 +12,7 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 
 @JsonAdapter(McooFlashbackKeyframe.HistoryWriter.class)
-public final class WhiteBalanceKeyframe extends Keyframe {
+public final class WhiteBalanceKeyframe extends PhotoKey {
     public static final String ID="one_mcoo_wb";
     public static final KeyframeType<WhiteBalanceKeyframe> TYPE=new KeyframeType<>(){
         public String name(){return "One Mcoo 白平衡";}
@@ -28,7 +28,7 @@ public final class WhiteBalanceKeyframe extends Keyframe {
     public WhiteBalanceKeyframe(ReplayWhiteBalance wb){value=wb==null?ReplayWhiteBalance.DEFAULT:wb;interpolationType(InterpolationType.LINEAR);}
     public ReplayWhiteBalance value(){return value;}
     public KeyframeType<?> keyframeType(){return TYPE;}
-    public WhiteBalanceKeyframe copy(){var copy=new WhiteBalanceKeyframe(value);copy.interpolationType(interpolationType());return copy;}
+    public WhiteBalanceKeyframe copy(){var copy=new WhiteBalanceKeyframe(value);copy.interpolationType(interpolationType());return copyMetadata(copy);}
     public KeyframeChange createChange(){return new Change(value);}
     public KeyframeChange createSmoothInterpolatedChange(Keyframe a,Keyframe b,Keyframe right,float t0,float t1,float t2,float t3,float amount){
         return a.createChange().interpolate(b.createChange(),amount*amount*(3-2*amount));
@@ -40,7 +40,7 @@ public final class WhiteBalanceKeyframe extends Keyframe {
         double t=(tick-a.getKey())/(b.getKey()-a.getKey());
         return a.getValue().createChange().interpolate(b.getValue().createChange(),t*t*(3-2*t));
     }
-    public void renderEditKeyframe(Consumer<Consumer<Keyframe>> update){
+    public void edit(Consumer<Consumer<Keyframe>> update){
         var next=LensControls.whiteBalance(value,false);
         if(!next.equals(value))update.accept(k->((WhiteBalanceKeyframe)k).value=next);
     }

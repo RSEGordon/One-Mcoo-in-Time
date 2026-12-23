@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 
 /** An independent rack focus track. Store metres; interpolate optical power (1/m). */
 @JsonAdapter(McooFlashbackKeyframe.HistoryWriter.class)
-public final class FocusKeyframe extends Keyframe {
+public final class FocusKeyframe extends PhotoKey {
     public static final String ID="one_mcoo_focus";
     public static final KeyframeType<FocusKeyframe> TYPE=new KeyframeType<>(){
         public String name(){return "One Mcoo 对焦";}
@@ -35,7 +35,7 @@ public final class FocusKeyframe extends Keyframe {
     }
     public double metres(){return metres;}
     public KeyframeType<?> keyframeType(){return TYPE;}
-    public FocusKeyframe copy(){return new FocusKeyframe(metres,interpolationType());}
+    public FocusKeyframe copy(){return copyMetadata(new FocusKeyframe(metres,interpolationType()));}
     public KeyframeChange createChange(){return new Change(1/metres);}
     private static float power(Keyframe key){return (float)(1/((FocusKeyframe)key).metres);}
     public KeyframeChange createSmoothInterpolatedChange(Keyframe a,Keyframe b,Keyframe right,float t0,float t1,float t2,float t3,float amount){
@@ -45,7 +45,7 @@ public final class FocusKeyframe extends Keyframe {
         var points=new TreeMap<Float,Double>();keys.forEach((k,v)->points.put(k,(double)power(v)));
         return new Change(Hermite.value(points,tick));
     }
-    public void renderEditKeyframe(Consumer<Consumer<Keyframe>> update){
+    public void edit(Consumer<Consumer<Keyframe>> update){
         float[] m={(float)metres};
         if(ImGui.dragFloat("对焦距离",m,Math.max(.01f,m[0]*.008f),.01f,10000,"%.2f m"))
             update.accept(key->((FocusKeyframe)key).metres=Math.clamp(m[0],.01,10000));

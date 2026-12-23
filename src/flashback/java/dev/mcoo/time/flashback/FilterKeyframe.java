@@ -14,7 +14,7 @@ import java.util.function.Consumer;
 
 /** A filter swap is discrete, even when a user selects a spline in Flashback. */
 @JsonAdapter(McooFlashbackKeyframe.HistoryWriter.class)
-public final class FilterKeyframe extends Keyframe {
+public final class FilterKeyframe extends PhotoKey {
     public static final String ID="one_mcoo_filter";
     public static final KeyframeType<FilterKeyframe> TYPE=new KeyframeType<>(){
         public String name(){return "One Mcoo 滤镜";}
@@ -28,7 +28,7 @@ public final class FilterKeyframe extends Keyframe {
     public FilterKeyframe(ReplayFilter value){filter=value==null?ReplayFilter.NONE:value;interpolationType(InterpolationType.HOLD);}
     public ReplayFilter value(){return filter;}
     public KeyframeType<?> keyframeType(){return TYPE;}
-    public FilterKeyframe copy(){var copy=new FilterKeyframe(filter);copy.interpolationType(interpolationType());return copy;}
+    public FilterKeyframe copy(){var copy=new FilterKeyframe(filter);copy.interpolationType(interpolationType());return copyMetadata(copy);}
     public KeyframeChange createChange(){return new Change(filter);}
     public KeyframeChange createSmoothInterpolatedChange(Keyframe a,Keyframe b,Keyframe right,float t0,float t1,float t2,float t3,float amount){
         return (amount>=1?b:a).createChange();
@@ -37,7 +37,7 @@ public final class FilterKeyframe extends Keyframe {
         var sorted=new TreeMap<>(keys);var left=sorted.floorEntry(tick);
         return (left==null?sorted.firstEntry():left).getValue().createChange();
     }
-    public void renderEditKeyframe(Consumer<Consumer<Keyframe>> update){
+    public void edit(Consumer<Consumer<Keyframe>> update){
         var next=LensControls.filter(filter);
         if(!next.equals(filter))update.accept(key->((FilterKeyframe)key).filter=next);
     }

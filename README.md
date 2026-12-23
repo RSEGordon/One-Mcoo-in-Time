@@ -1,12 +1,12 @@
 # One Mcoo in Time
 
-Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录像。默认拍 PNG 和标准 MP4，专业模式可录制 S-Log3，静态照片可选 [Bayer RAW](docs/bayer-raw.md)、JPEG、Linear DNG、EXR 及同帧组合。**1.2.1 开发版**新增 [Flashback 胶片模拟](docs/flashback.md#胶片模拟) 和胶片机特色散景镜头。
+Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录像。默认拍 PNG 和标准 MP4，专业模式可录制 S-Log3，静态照片可选 [Bayer RAW](docs/bayer-raw.md)、JPEG、Linear DNG、EXR 及同帧组合。**[1.3.0 更新说明](docs/release-1.3.0.md)** · Flashback 回放支持选择传感器画幅。安装兼容的 Vector3 后，可在属性面板分别给焦距、光圈和曝光等参数打关键帧。
 
 **[1.1.9 更新说明](docs/release-1.1.9.md)** · [录像、监控台与服务器共享](docs/media110.md) · [架构与成像管线](#架构与成像管线) · [光晕、星芒与 Clair 联动](#可选clair-hdr-摄影联动) · [常用功能与输出目录](#常用功能与输出目录) · [闪光灯和移轴](#机顶闪光灯) · [飞机实拍](docs/drive14.md#飞机机位) · [装卷与操作](#胶片与拍立得) · [镜头测试](docs/lens-acceptance.md)
 
 **共享相册**：F8 → Backspace → 顶部「本服共享」。Tab 切换本地与共享，C 切换本地照片分类，V 查看视频，F7 编辑选中照片。共享页双击或按空格下载到 `Inbox/`，照片直接预览，无需 FFmpeg。F7 监控台的 Tab 也通往同一个相册，跳转前请先另存编辑。
 
-**[Flashback 镜头轨道（实验版）](docs/flashback.md)**：适配 Flashback 0.43.6。暂停回放，在 Visuals 侧栏中添加镜头轨道，选择 MF、AF-S、AF-C 或 DMF。支持中心、广域和单点，Ctrl + 左键选点。新镜头默认 M + Auto ISO、180° 快门角度。独立滤镜轨道可切换黑柔、白柔、星光镜和摄影配方。请先备份编辑工程。
+**[Flashback 镜头轨道（实验版）](docs/flashback.md)**：适配 Flashback 0.43.6。暂停回放，在「窗口 → One Mcoo 镜头」中添加镜头轨道，选择 MF、AF-S、AF-C 或 DMF。支持中心、广域和单点，Ctrl + 左键选点。新镜头默认 M + Auto ISO、180° 快门角度。独立滤镜轨道可切换黑柔、白柔、星光镜和摄影配方。请先备份编辑工程。
 
 **F7 裁切**：照片和视频都可以点「裁切」或按 C。选比例，拖动边角调整范围，拖框内移动，点「确认」或按空格应用。按 Esc 放弃本次调整。回到监控台后点「另存」生成副本。
 
@@ -353,6 +353,8 @@ v1 包含主光束、镜面、折射与反射光束及光斑。亮度为相对�
 ## 开发
 
 使用 JDK 25。把对应的 Fabric API 完整包、HiOre、Iris 和 `clair-de-mcoo-3.3.0+mc26.2.jar` 放入 `libs/`，或传入 `-PmodsDir=路径` 指定依赖目录。Clair 仅作编译依赖，也可通过 `-PclairJar=路径` 单独指定。构建产物位于 `build/libs/`。
+
+发行版另传 `-PflashbackJar=路径`（Flashback 0.43.6）及 `-Pvector3Jar=路径`（Vector3 1.5.0+mc26.2.r1）。若相邻的 `Vector3-26.2/build/libs/` 已有该版本，可省略后者。两项依赖仅用于编译，运行时按安装情况启用。仅编译基础客户端时不需要这两个模组。
 
 ```powershell
 .\gradlew.bat build

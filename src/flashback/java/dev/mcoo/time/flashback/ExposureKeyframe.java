@@ -15,7 +15,7 @@ import java.util.function.Consumer;
 
 /** Independent overrides. Separate change types let Flashback hold each track's last key. */
 @JsonAdapter(McooFlashbackKeyframe.HistoryWriter.class)
-public final class ExposureKeyframe extends Keyframe {
+public final class ExposureKeyframe extends PhotoKey {
     public enum Field {
         IRIS("iris","光圈",.95,36),TIME("shutter","快门",1./16000,60),EV("ev","曝光补偿",-12,12),
         ISO("iso","ISO",50,204800), ND("nd","ND",0,12);
@@ -61,7 +61,7 @@ public final class ExposureKeyframe extends Keyframe {
     public boolean angle(){return angle;}
     public double number(){return number;}
     public KeyframeType<?> keyframeType(){return field.type;}
-    public Keyframe copy(){return new ExposureKeyframe(field,number,angle,interpolationType());}
+    public Keyframe copy(){return copyMetadata(new ExposureKeyframe(field,number,angle,interpolationType()));}
     private double stops(){return field==Field.EV || field==Field.ND?number:Math.log(number)/Math.log(2);}
     private Change change(double stops){
         return switch(field){case IRIS->new Iris(stops);case TIME->new Shutter(stops,angle);case EV->new Ev(stops);
@@ -85,7 +85,7 @@ public final class ExposureKeyframe extends Keyframe {
         }
         return points.size()<2 || tick>=points.lastKey()?base.createChange():base.change(Hermite.value(points,tick));
     }
-    public void renderEditKeyframe(Consumer<Consumer<Keyframe>> update){
+    public void edit(Consumer<Consumer<Keyframe>> update){
         boolean speed=field==Field.TIME && !angle;
         float[] n={(float)(speed?1/number:number)};
         String format=switch(field){case IRIS->"F%.2f";case TIME->angle?"%.1f°":"1/%.1f s";case EV->"%+.2f EV";

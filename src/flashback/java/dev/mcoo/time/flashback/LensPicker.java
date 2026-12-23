@@ -21,10 +21,11 @@ final class LensPicker {
         float maxWidth=screen.getWorkSizeX()*.96f;
         float height=Math.min(21*em,screen.getWorkSizeY()*.68f);
         ImGui.setNextWindowSizeConstraints(Math.min(maxWidth,Math.max(width,23*em)),height,maxWidth,height);
-        ImGui.setNextItemWidth(-1);
+        if(!PhotoKey.marking())ImGui.setNextItemWidth(-1);
         if(ImGui.beginCombo("##omtLens",compact?state.lensName():label)){
             try{lens=popup(lens,em);}finally{ImGui.endCombo();}
         }
+        PhotoKey.mark("lens");
         if(compact)ImGui.textWrapped(state.lensSpecs());
         return lens;
     }

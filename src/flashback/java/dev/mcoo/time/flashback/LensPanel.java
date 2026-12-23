@@ -16,6 +16,8 @@ import dev.mcoo.time.ReplayFilm;
 import dev.mcoo.time.ReplayLog;
 import imgui.moulberry90.ImGui;
 import java.util.List;
+import java.util.Set;
+import java.util.LinkedHashSet;
 import static dev.mcoo.time.flashback.McooFlashbackKeyframeType.INSTANCE;
 
 /** Timeline edits from the dockable lens window. Each drag creates a single undo entry. */
@@ -63,7 +65,7 @@ public final class LensPanel {
     }
     static void setPoint(EditorState state,int tick,ReplayFocus af){
         var base=LensSampler.sample(state,tick).value;
-        if(base!=null)put(state,tick,base.withAf(af));
+        if(base!=null)editLens(state,tick,base,base.withAf(af),"af");
     }
     // Keep the original lens key's fallback values when the visible value came from a separate track.
     private static McooCameraState baseEdit(LensSampler sample,McooCameraState edited){
@@ -74,9 +76,12 @@ public final class LensPanel {
         return new McooCameraState(edited.lensId(),edited.focalLength(),
                 overrides.containsKey(ExposureKeyframe.Field.IRIS)?base.aperture():edited.aperture(),base.focusDistance(),
                 time?base.shutterSpeed():edited.shutterSpeed(),overrides.containsKey(ExposureKeyframe.Field.EV)?base.exposureCompensation():edited.exposureCompensation(),
-                e,edited.af(),base.whiteBalance()).sanitized();
+                e,edited.af(),base.whiteBalance(),edited.gate()).sanitized();
     }
-    private static boolean putKey(EditorState state,int tick,Keyframe next){
+    private static boolean putKey(EditorState state,int tick,PhotoKey next){
+        return putKey(state,tick,next,null);
+    }
+    private static boolean putKey(EditorState state,int tick,PhotoKey next,Set<String> changed){
         var type=next.keyframeType();
         long stamp=state.acquireWrite();
         try{
@@ -86,13 +91,31 @@ public final class LensPanel {
                 scene.push(new EditorSceneHistoryEntry(List.of(new RemoveTrack(type,i)),
                         List.of(new AddTrack(type,i),new SetKeyframe(type,i,tick,next)),"添加 "+type.name()));
             }else{
-                var track=scene.keyframeTracks.get(i);if(!track.enabled)return false;
+                var track=scene.keyframeTracks.get(i);if(!track.enabled || PhotoKey.locked(track))return false;
                 var old=track.keyframesByTick.get(tick);
-                if(old!=null)next.interpolationType(old.interpolationType());
+                if(old instanceof PhotoKey prior){
+                    next.interpolationType(old.interpolationType());
+                    prior.copyMetadata(next);
+                    if(changed==null)next.markEdited(prior.createChange());
+                    else if(prior.selected()!=null){
+                        var union=new LinkedHashSet<>(prior.selected());
+                        union.addAll(changed);
+                        next.select(union);
+                    }
+                }else if(changed!=null && PhotoKey.channels(track))next.select(changed);
                 scene.setKeyframe(i,tick,next);
             }
             state.markDirty();return true;
         }finally{state.release(stamp);}
+    }
+    static boolean editLens(EditorState state,int tick,McooCameraState base,McooCameraState next,String explicit){
+        var before=new McooFlashbackChange(base);
+        var after=new McooFlashbackKeyframe(next);
+        var change=after.createChange();
+        var changed=new LinkedHashSet<String>();
+        if(explicit!=null)changed.add(explicit);
+        for(String id:PhotoChannels.LENS.fields)if(!PhotoChannels.same(before,change,id))changed.add(id);
+        return putKey(state,tick,after,changed.isEmpty()?null:changed);
     }
     private static void browse(EditorState state,int tick,boolean hasTrack){
         clear();
@@ -105,11 +128,11 @@ public final class LensPanel {
     static void drawControls(){
         var state=EditorStateManager.getCurrent();var replay=Flashback.getReplayServer();
         if(state==null || replay==null || Flashback.isExporting())return;
-        int tick=TimelineWindow.getCursorTick();boolean enabled=true,keyed=false,hasTrack,focusEnabled=true,focusKey=false;
+        int tick=TimelineWindow.getCursorTick();boolean channels=false,enabled=true,keyed=false,hasTrack,focusEnabled=true,focusKey=false;
         long stamp=state.acquireRead();
         try{
             var scene=state.getCurrentScene(stamp);int i=find(scene,INSTANCE);hasTrack=i>=0;
-            if(hasTrack){var track=scene.keyframeTracks.get(i);enabled=track.enabled;keyed=track.keyframesByTick.containsKey(tick);}
+            if(hasTrack){var track=scene.keyframeTracks.get(i);channels=PhotoKey.channels(track);enabled=track.enabled && !PhotoKey.locked(track);keyed=track.keyframesByTick.containsKey(tick);}
             int f=find(scene,FocusKeyframe.TYPE);
             if(f>=0){var track=scene.keyframeTracks.get(f);focusEnabled=track.enabled;focusKey=track.keyframesByTick.containsKey(tick);}
         }finally{state.release(stamp);}
@@ -122,7 +145,7 @@ public final class LensPanel {
             if(enabled && applied!=null){ImGui.textWrapped(McooCameraState.label(applied.lensId()));LensGuide.draw(applied,true);}
             if(enabled && applied!=null && McooReplayState.film().enabled())ImGui.textDisabled(McooReplayState.film().label());
             if(enabled && applied!=null)LensControls.summary(McooReplayState.reading(),applied.af().continuous());
-            ImGui.textDisabled(enabled?"暂停回放后编辑镜头":"请先启用镜头轨道");return;
+            ImGui.textDisabled(enabled?"暂停回放后编辑镜头":"请先启用并解锁镜头轨道");return;
         }
         if(owner!=null && (state!=owner || sceneIndex!=state.getSceneIndex() || tick!=at))clear();
         if(!hasTrack){browse(state,tick,false);return;}
@@ -131,8 +154,27 @@ public final class LensPanel {
         if(base==null){browse(state,tick,true);return;}
         ImGui.pushID("omtProperties");
         try{
+            if(PhotoKey.editor!=null && ImGui.checkbox("Vector3 · 按属性打关键帧",channels)){
+                clear();
+                long write=state.acquireWrite();
+                try{
+                    var scene=state.getCurrentScene(write);
+                    int index=find(scene,INSTANCE);
+                    if(index>=0){
+                        var track=scene.keyframeTracks.get(index);
+                        if(!PhotoKey.locked(track)){PhotoKey.editor.enable(track,!channels);state.markDirty();}
+                    }
+                }finally{state.release(write);}
+                return;
+            }
+            if(channels){
+                ImGui.textDisabled("单独记录改动项 · 独立轨道优先");
+                if(PhotoKey.editor!=null && ImGui.isItemHovered())ImGui.setTooltip("选中镜头关键帧，在 Vector3 属性面板点菱形添加或移除该属性。");
+            }
             if(LensControls.toggle(sample.enabled)){
-                clear();enable(state,tick,base,!sample.enabled);return;
+                clear();
+                putKey(state,tick,new McooFlashbackKeyframe(base,InterpolationType.getDefault(),!sample.enabled),Set.of("enabled"));
+                return;
             }
             if(!sample.enabled){clear();ImGui.textWrapped(McooCameraState.label(base.lensId()));LensGuide.draw(base,false);return;}
             var current=draft!=null?draft:sample.composed();
@@ -148,14 +190,18 @@ public final class LensPanel {
             if(draft!=null && !ImGui.isAnyItemActive()){
                 boolean refocus=false;
                 if(focusEdit){
-                    if(!focus(state,tick,draft.focusDistance()))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用对焦轨道");
+                    if(channels && !Double.isFinite(sample.focus))editLens(state,tick,base,base.focused(draft.focusDistance()),"focus");
+                    else if(!focus(state,tick,draft.focusDistance()))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用对焦轨道");
                 }else if(!draft.whiteBalance().equals(sample.composed().whiteBalance())){
                     if(!balance(state,tick,draft.whiteBalance()))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用白平衡轨道");
                 }else if(field!=null){
-                    if(!exposure(state,tick,field,draft))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用对应的曝光轨道");
+                    if(channels && !sample.overrides.containsKey(field)){
+                        var id=switch(field){case TIME->"time";case EV->"ev";case ISO->"iso";case IRIS->"iris";case ND->"nd";};
+                        editLens(state,tick,base,baseEdit(sample,draft),id);
+                    }else if(!exposure(state,tick,field,draft))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用并解锁对应的曝光轨道");
                 }else{
                     refocus=focusEnabled && draft.af().single() && !draft.af().equals(base.af());
-                    put(state,tick,baseEdit(sample,draft));
+                    editLens(state,tick,base,baseEdit(sample,draft),null);
                 }
                 clear();
                 current=LensSampler.at(state,tick);

@@ -95,7 +95,7 @@ final class ReplayOptics implements AutoCloseable {
             var exposure=beforeTone!=null?beforeTone:s.exposure().solve(s,fps,correction);
             if(s.af().continuous() && Double.isFinite(distance) && distance>0)s=s.focused(distance);
             var wb=s.whiteBalance().resolve(awb?meter.awbKelvin():autoK);
-            s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af(),new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,wb.kelvin(),wb.tint()));
+            s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af(),new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,wb.kelvin(),wb.tint()),s.gate());
             filter.apply(model);
             int source=input.vanilla() || light==null?0:light.input(w,h);
             boolean filmLinear=film.enabled() && source!=0;

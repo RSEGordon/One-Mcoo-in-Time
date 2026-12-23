@@ -230,6 +230,10 @@ public final class CameraRegression {
     }
     private static void replayLens(){
         var standard=McooCameraState.defaults();
+        var cropped=standard.withGate(McooCameraState.Gate.APS_C);
+        check(cropped.sensorWidth(16./9)==23.5f && cropped.verticalFov(16./9)<standard.verticalFov(16./9),"sensor gate crop");
+        check(cropped.focused(3).withLens("FREE").sanitized().gate()==cropped.gate(),"preserve selected sensor");
+        check(standard.lerp(cropped,.99).gate()==standard.gate() && standard.lerp(cropped,1).gate()==cropped.gate(),"sensor cut");
         var helios=new McooCameraState("SWIRL",999,1,.01,0,100).sanitized();
         check(helios.focalLength()==58 && helios.aperture()==2 && helios.focusDistance()==.5,"fixed replay lens");
         check(standard.lerp(helios,.99).equals(standard) && standard.lerp(helios,1).equals(helios),"hold until lens cut");
