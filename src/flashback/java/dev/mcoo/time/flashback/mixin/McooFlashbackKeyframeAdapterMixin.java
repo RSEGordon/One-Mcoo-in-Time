@@ -35,7 +35,11 @@ public final class McooFlashbackKeyframeAdapterMixin {
         else if(keyframe instanceof WhiteBalanceKeyframe wb)json.add("balance",context.serialize(wb.value(),ReplayWhiteBalance.class));
         else if(keyframe instanceof FilterKeyframe f)json.add("filter",context.serialize(f.value(),ReplayFilter.class));
         else if(keyframe instanceof ExposureKeyframe e){json.addProperty("number",e.number());json.addProperty("angle",e.angle());}
-        else json.add("value",context.serialize(((McooFlashbackKeyframe)keyframe).value(),McooCameraState.class));
+        else {
+            var lens=(McooFlashbackKeyframe)keyframe;
+            json.addProperty("enabled",lens.enabled());
+            json.add("value",context.serialize(lens.value(),McooCameraState.class));
+        }
         json.add("interpolation_type",context.serialize(keyframe.interpolationType()));cir.setReturnValue(json);
     }
     @Inject(method="deserialize(Lcom/google/gson/JsonElement;Ljava/lang/reflect/Type;Lcom/google/gson/JsonDeserializationContext;)Lcom/moulberry/flashback/keyframe/Keyframe;",at=@At("HEAD"),cancellable=true,remap=false)
@@ -69,6 +73,6 @@ public final class McooFlashbackKeyframeAdapterMixin {
         }
         McooCameraState value=context.deserialize(json.get("value"),McooCameraState.class);
         if(value==null)throw new JsonParseException("Missing One Mcoo lens state");
-        cir.setReturnValue(new McooFlashbackKeyframe(value,interpolation));
+        cir.setReturnValue(new McooFlashbackKeyframe(value,interpolation,!json.has("enabled") || json.get("enabled").getAsBoolean()));
     }
 }

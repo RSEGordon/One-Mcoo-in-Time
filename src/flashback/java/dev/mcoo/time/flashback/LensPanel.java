@@ -38,6 +38,9 @@ public final class LensPanel {
     public static void put(EditorState state,int tick,McooCameraState value){
         putKey(state,tick,new McooFlashbackKeyframe(value));
     }
+    static void enable(EditorState state,int tick,McooCameraState value,boolean enabled){
+        putKey(state,tick,new McooFlashbackKeyframe(value,InterpolationType.getDefault(),enabled));
+    }
     static boolean focus(EditorState state,int tick,double metres){
         return putKey(state,tick,new FocusKeyframe(metres,InterpolationType.getDefault()));
     }
@@ -120,9 +123,13 @@ public final class LensPanel {
         if(base==null){
             clear();if(ImGui.button("在这里添加镜头"))put(state,tick,McooCameraState.defaults());return;
         }
-        var current=draft!=null?draft:sample.composed();
         ImGui.pushID("omtProperties");
         try{
+            if(LensControls.toggle(sample.enabled)){
+                clear();enable(state,tick,base,!sample.enabled);return;
+            }
+            if(!sample.enabled){clear();return;}
+            var current=draft!=null?draft:sample.composed();
             var film=LensControls.film(sample.film);
             if(!film.equals(sample.film) && !film(state,tick,film))
                 com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用胶片轨道");

@@ -95,6 +95,23 @@ public final class ReplayProbe {
             if(mode==InterpolationType.HOLD)check(sample.equals(start),"hold");
         }
         check(LensSampler.at(copy,25).equals(end),"last");
+        var switches=new EditorState();keys(switches);
+        LensPanel.enable(switches,10,end,false);
+        var switchPath=dir.resolve("omt-switch.json");switches.save(switchPath);
+        var toggle=EditorState.load(switchPath).copy();
+        for(var mode:InterpolationType.values()){
+            var stamp=toggle.acquireWrite();
+            try{toggle.getCurrentScene(stamp).keyframeTracks.getFirst().keyframesByTick.values().forEach(k->k.interpolationType(mode));}
+            finally{toggle.release(stamp);}
+            check(LensSampler.at(toggle,9.9f).equals(start) && LensSampler.at(toggle,10)==null && LensSampler.at(toggle,19.9f)==null && LensSampler.at(toggle,20).equals(end),"enable cut "+mode);
+        }
+        long history=toggle.acquireWrite();
+        try{toggle.getCurrentScene(history).undo(s->{});}finally{toggle.release(history);}
+        check(LensSampler.at(toggle,10)!=null,"undo enable cut");
+        history=toggle.acquireWrite();
+        try{toggle.getCurrentScene(history).redo(s->{});}finally{toggle.release(history);}
+        check(LensSampler.at(toggle,10)==null && LensSampler.sample(toggle,10).value.equals(end),"redo and preserve lens");
+        System.out.println("STABLE lens enable across interpolation modes, history and copy OK");
         long stamp=copy.acquireWrite();
         try{copy.getCurrentScene(stamp).keyframeTracks.getFirst().enabled=false;}finally{copy.release(stamp);}
         check(LensSampler.at(copy,10)==null,"disabled");
@@ -269,12 +286,13 @@ public final class ReplayProbe {
                 System.out.println("STABLE replay camera "+mc.gameRenderer.mainCamera().position());
                 net.minecraft.client.Screenshot.grab(mc.gameDirectory,"replay114.png",mc.gameRenderer.mainRenderTarget(),1,c->{});
                 var state=EditorStateManager.getCurrent();long stamp=state.acquireWrite();
-                try{state.getCurrentScene(stamp).keyframeTracks.getFirst().enabled=false;}finally{state.release(stamp);}
+                try{check(state.getCurrentScene(stamp).keyframeTracks.getFirst().enabled,"track active");}finally{state.release(stamp);}
+                LensPanel.enable(state,10,LensSampler.sample(state,10).value,false);
             }
             case 222 -> {
                 check(McooReplayState.current()==null && Math.abs(mc.gameRenderer.mainCamera().getFov()-24.34)>1,"FOV restored");
                 var state=EditorStateManager.getCurrent();long stamp=state.acquireWrite();
-                try{state.getCurrentScene(stamp).keyframeTracks.getFirst().enabled=true;}finally{state.release(stamp);}
+                try{state.getCurrentScene(stamp).undo(s->{});}finally{state.release(stamp);}
             }
             case 230 -> {
                 frames=Files.createTempDirectory(root,"probe-frames-");

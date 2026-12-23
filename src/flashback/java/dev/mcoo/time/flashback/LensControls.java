@@ -10,6 +10,12 @@ import static dev.mcoo.time.ReplayExposure.Mode;
 /** Shared widgets for the sidebar and Flashback's native key editor. */
 final class LensControls {
     record Edit(McooCameraState value,boolean focusOnly,Field field){}
+    static boolean toggle(boolean enabled){
+        boolean changed=ImGui.checkbox("启用",enabled);
+        if(ImGui.isItemHovered())ImGui.setTooltip("从此处切换镜头。关闭时恢复 Flashback 视角和画面，保留所有参数。");
+        if(!enabled){ImGui.sameLine();ImGui.textDisabled("Flashback 原生画面");}
+        return changed;
+    }
     private static <T extends Enum<T>> T combo(String label,T selected,T[] values,Function<T,String> text){
         if(ImGui.beginCombo(label,text.apply(selected))){
             for(var option:values)if(ImGui.selectable(text.apply(option),option==selected))selected=option;

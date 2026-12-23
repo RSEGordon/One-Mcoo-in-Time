@@ -23,17 +23,25 @@ public final class McooFlashbackKeyframe extends Keyframe {
     }
     public static final String ID="one_mcoo_camera";
     McooCameraState value;
+    private boolean enabled;
     public McooFlashbackKeyframe(McooCameraState value){this(value,InterpolationType.getDefault());}
-    public McooFlashbackKeyframe(McooCameraState value,InterpolationType interpolation){this.value=value.sanitized();interpolationType(interpolation);}
+    public McooFlashbackKeyframe(McooCameraState value,InterpolationType interpolation){this(value,interpolation,true);}
+    public McooFlashbackKeyframe(McooCameraState value,InterpolationType interpolation,boolean enabled){
+        this.value=value.sanitized();this.enabled=enabled;interpolationType(interpolation);
+    }
+    public boolean enabled(){return enabled;}
     public McooCameraState value(){return value;}
     @Override public KeyframeType<?> keyframeType(){return McooFlashbackKeyframeType.INSTANCE;}
-    @Override public Keyframe copy(){return new McooFlashbackKeyframe(value,interpolationType());}
-    @Override public KeyframeChange createChange(){return new McooFlashbackChange(value);}
+    @Override public Keyframe copy(){return new McooFlashbackKeyframe(value,interpolationType(),enabled);}
+    @Override public KeyframeChange createChange(){return new McooFlashbackChange(value,enabled);}
+    private static boolean active(Keyframe key){return ((McooFlashbackKeyframe)key).enabled;}
     @Override public KeyframeChange createSmoothInterpolatedChange(Keyframe p1,Keyframe p2,Keyframe p3,float t0,float t1,float t2,float t3,float amount){
+        if(amount>=1)return p2.createChange();
+        if(!active(p1) || !active(p2))return p1.createChange();
         var a=state(p1);var b=state(p2);var d=state(p3);
         if(!a.lensId().equals(b.lensId()))return new McooFlashbackChange(a);
-        var left=a.lensId().equals(value.lensId())?value:a;
-        var right=b.lensId().equals(d.lensId())?d:b;
+        var left=enabled && a.lensId().equals(value.lensId())?value:a;
+        var right=active(p3) && b.lensId().equals(d.lensId())?d:b;
         return curve(a,b,amount,fn->CatmullRom.value((float)fn.applyAsDouble(left),(float)fn.applyAsDouble(a),
                 (float)fn.applyAsDouble(b),(float)fn.applyAsDouble(right),t1-t0,t2-t0,t3-t0,amount));
     }
@@ -41,12 +49,14 @@ public final class McooFlashbackKeyframe extends Keyframe {
         var sorted=new TreeMap<>(keys);var before=sorted.floorEntry(tick);var after=sorted.higherEntry(tick);
         if(before==null)return sorted.firstEntry().getValue().createChange();
         var a=state(before.getValue());
-        if(after==null || !a.lensId().equals(state(after.getValue()).lensId()))return new McooFlashbackChange(a);
+        if(after==null || !active(before.getValue()) || !active(after.getValue()) || !a.lensId().equals(state(after.getValue()).lensId()))return before.getValue().createChange();
         var run=new TreeMap<Float,McooCameraState>();
         for(var e:sorted.headMap(tick,true).descendingMap().entrySet()){
+            if(!active(e.getValue()))break;
             var s=state(e.getValue());if(!a.lensId().equals(s.lensId()))break;run.put(e.getKey(),s);
         }
         for(var e:sorted.tailMap(tick,false).entrySet()){
+            if(!active(e.getValue()))break;
             var s=state(e.getValue());if(!a.lensId().equals(s.lensId()))break;run.put(e.getKey(),s);
         }
         double t=(tick-before.getKey())/(after.getKey()-before.getKey());
@@ -61,6 +71,12 @@ public final class McooFlashbackKeyframe extends Keyframe {
                 sample.applyAsDouble(McooCameraState::shutterSpeed),sample.applyAsDouble(McooCameraState::exposureCompensation),settings,a.af().interpolate(b.af(),t),a.whiteBalance()));
     }
     @Override public void renderEditKeyframe(Consumer<Consumer<Keyframe>> update){
+        if(LensControls.toggle(enabled)){
+            boolean next=!enabled;
+            update.accept(key->((McooFlashbackKeyframe)key).enabled=next);
+            return;
+        }
+        if(!enabled)return;
         var edited=LensControls.edit(value,null).value();
         if(edited!=value)update.accept(key->((McooFlashbackKeyframe)key).value=edited);
     }

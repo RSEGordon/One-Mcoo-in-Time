@@ -19,6 +19,7 @@ import net.minecraft.client.Minecraft;
 /** Sample only our change type, leaving Flashback's transforms and saved FOV untouched. */
 public final class LensSampler implements KeyframeHandler {
     McooCameraState value;
+    boolean enabled=true;
     double focus=Double.NaN;
     ReplayFilter filter=ReplayFilter.NONE;
     ReplayFilm film=ReplayFilm.OFF;
@@ -39,7 +40,7 @@ public final class LensSampler implements KeyframeHandler {
         return sample(state,tick).composed();
     }
     McooCameraState composed(){
-        if(value==null)return null;
+        if(value==null || !enabled)return null;
         var result=Double.isFinite(focus)?value.focused(focus):value;
         for(var change:overrides.values())result=change.applyTo(result);
         return wb==null?result:result.withWhiteBalance(wb);
@@ -70,7 +71,7 @@ public final class LensSampler implements KeyframeHandler {
         }
         if(!Double.isFinite(aspect) || aspect<=0)return original;
         var sample=sample(state,(float)tick);var value=sample.composed();
-        if(!Flashback.isExporting())value=LensPanel.preview(state,tick,value);
+        if(value!=null && !Flashback.isExporting())value=LensPanel.preview(state,tick,value);
         if(value==null)FocusPicker.cancel();
         else FocusPicker.validate(state,tick,value);
         if(value==null)return original;
