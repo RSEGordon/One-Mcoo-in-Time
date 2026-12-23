@@ -238,6 +238,8 @@ public final class CameraRegression {
         check(standard.withLens("STANDARD")==standard,"browsing unchanged lens");
         check(standard.withLens("FREE").blades()==6 && standard.withLens("MIRROR").blades()==0,"replay iris diagram");
         check(standard.withLens("SCOPE75").squeeze()==2 && standard.withLens("CINE50").transmissionAt(1.2).equals("T1.3"),"cinema guide");
+        var tilt50=standard.withLens("TILT50");
+        check(tilt50.focalLength()==50 && tilt50.minAperture()==1.4f && tilt50.minimumFocus()==.5f,"tilt lens profile");
         var catalog=ReplayLensNotes.CATALOG;
         check(catalog.size()==McooCameraState.LENSES.size() && catalog.stream().map(ReplayLensNotes.Entry::id).distinct().count()==catalog.size(),"picker coverage");
         check(catalog.stream().noneMatch(entry->entry.hint().isBlank() || !McooCameraState.label(entry.id()).equals(entry.name()+" · "+entry.specs())),"picker specs");

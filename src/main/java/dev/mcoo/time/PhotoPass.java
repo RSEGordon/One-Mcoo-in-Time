@@ -75,8 +75,8 @@ final class PhotoPass {
         glUniform1i(glGetUniformLocation(id,"pipeLens"),glass==LensSpec.PIPE?1:0);
         glUniform1f(glGetUniformLocation(id,"purpleEdge"),glass==LensSpec.PURPLE?pupil*pupil:0);
         glUniform1f(glGetUniformLocation(id,"glassWarmth"),glass==LensSpec.TAK50?.09f:glass==LensSpec.FD35?.05f:0);
-        glUniform2f(glGetUniformLocation(id,"tiltSlope"),view.shiftLens()?(float)Math.tan(Math.toRadians(.5*lens.tiltX)):0,
-                view.shiftLens()?(float)Math.tan(Math.toRadians(.5*lens.tiltY)):0);
+        double tilt=Math.toRadians(lens.tiltRotation),tx=view.tiltLens()?(float)Math.tan(Math.toRadians(.5*lens.tiltX)):0,ty=view.tiltLens()?(float)Math.tan(Math.toRadians(.5*lens.tiltY)):0;
+        glUniform2f(glGetUniformLocation(id,"tiltSlope"),(float)(tx*Math.cos(tilt)-ty*Math.sin(tilt)),(float)(tx*Math.sin(tilt)+ty*Math.cos(tilt)));
         float contrast=glass.contax()?.26f:glass.super35()?.14f:0;
         glUniform1f(glGetUniformLocation(id,"microContrast"),contrast);
         glUniform1f(glGetUniformLocation(id,"veiling"),glass.veiling()*pupil*pupil);

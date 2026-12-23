@@ -226,6 +226,7 @@ public final class Viewfinder extends Screen {
         if(Math.abs(session.focal-session.zoomTarget)<.005f)session.focal=session.zoomTarget;
     }
     boolean shiftLens(){return kit.lens==LensSpec.SHIFT;}
+    boolean tiltLens(){return kit.lens==LensSpec.SHIFT || kit.lens==LensSpec.TILT50;}
     float shiftU(){return shiftLens()?session.optics.shiftX/sensorWidth():0;}
     float shiftV(){var win=minecraft.getWindow();return shiftLens()?session.optics.shiftY/sensorWidth()*win.getWidth()/Math.max(1,win.getHeight()):0;}
     float sensorWidth() {

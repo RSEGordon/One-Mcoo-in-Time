@@ -160,7 +160,7 @@ final class FinderDisplay {
                 Math.round(v.mount.bank),v.mount.playing!=0,v.histogram.sampled,rec,progress,note,Math.max(0,timer),v.session.grid,v.session.look,v.aperture(),v.iso(),v.session.ae.mode,v.session.ae.locked,v.session.ae.zebra,v.videoFraming()?100+v.capture.videoAspect():v.session.timing.aspect);
         if(v.kit.body==CameraKit.Body.INSTANT)hash=31*hash+InstantPrint.frame(now);
         if(v.kit.digital())hash=Objects.hash(hash,v.session.ae.monitor,v.session.ae.guide,v.session.ae.rgb,v.session.ae.sensor,v.session.white,v.session.ae.tint,v.pass.rawGuide,v.focusBand);
-        if(v.shiftLens())hash=Objects.hash(hash,v.session.optics.tiltX,v.session.optics.tiltY,v.session.optics.shiftX,v.session.optics.shiftY);
+        if(v.tiltLens())hash=Objects.hash(hash,v.session.optics.tiltX,v.session.optics.tiltY,v.session.optics.tiltRotation,v.session.optics.shiftX,v.session.optics.shiftY);
         if(v.kit.action())hash=Objects.hash(hash,v.actionRig.horizon,v.actionRig.label(),v.actionRig.field,v.session.timing.stabilization);
         if(v.kit.body==CameraKit.Body.FILM)hash=Objects.hash(hash,v.kit.needsWind(),v.mechanism.winding(now)?now/25_000_000L:0,v.rf());
         int next=v.folders.open?13:v.colorPanel.open?12:v.flash.open?11:v.filters.open?10:v.hub?9:v.handMeter.open?8:v.picker!=null?7:v.menu?1+v.page:v.equipment.open?5:v.settings.open?6:0;
@@ -371,7 +371,7 @@ final class FinderDisplay {
         g.setColor(new Color(100,228,154,145));
         int a=scaleX(center,near),b=scaleX(center,far);
         // A horizontal distance scale cannot represent the wedge of a tilted focal plane.
-        if(!v.shiftLens() || v.session.optics.tiltX==0 && v.session.optics.tiltY==0)g.fillRect(a,y,Math.max(2,b-a),5);
+        if(!v.tiltLens() || v.session.optics.tiltX==0 && v.session.optics.tiltY==0)g.fillRect(a,y,Math.max(2,b-a),5);
         for(int i=0;i<marks.length;i++) {
             int p=scaleX(center,marks[i]);
             g.setColor(DIM);g.drawLine(p,y,p,y+6);text(labels[i],p,y-10,12,DIM);
@@ -435,7 +435,10 @@ final class FinderDisplay {
         box(18,12,40,34,hover==MODE.ordinal()?AMBER:WHITE);
         text(v.value(MODE),38,29,v.session.ae.mode==Exposure.Mode.AUTO?12:25,BLACK);
         if(v.session.ae.locked) text("AE-L",120,67,15,AMBER);
-        if(v.shiftLens() && !v.menu)text(v.session.optics.movements()+"     Shift+K 景深",w/2,116,14,AMBER);
+         if(v.tiltLens() && !v.menu){
+             text((v.kit.lens==LensSpec.TILT50?v.session.optics.tiltOnlyMovements():v.session.optics.movements())+"     Shift+K 景深",w/2,116,14,AMBER);
+             text(v.kit.lens==LensSpec.TILT50?"Shift + 方向键：倾斜焦平面    Ctrl + 左右：旋转倾斜轴    Home：归零":"方向键：平移    Shift + 方向键：倾斜焦平面    Home：归零",w/2,138,12,DIM);
+         }
         if(v.session.ae.zebra!=0) text("ZEBRA "+Exposure.ZEBRA[v.session.ae.zebra],208,67,14,AMBER);
         g.setStroke(new BasicStroke(2));
         if(v.session.dial==CameraMenu.Dial.PHOTO) {

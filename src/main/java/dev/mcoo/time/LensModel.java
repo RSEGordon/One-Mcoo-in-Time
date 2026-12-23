@@ -80,7 +80,7 @@ final class LensModel {
             barrel(14,r,RUBBER,true);barrel(6,r,BLACK,false);
         } else {
         barrel(7,29,METAL,false);barrel(9,32,shell,false);
-        if(lens==LensSpec.SHIFT){g.setColor(METAL);g.fillRoundRect((int)(z*side),-50,23,99,4,4);}
+        if(lens==LensSpec.SHIFT || lens==LensSpec.TILT50){g.setColor(METAL);g.fillRoundRect((int)(z*side),-50,23,99,4,4);}
         barrel(length*.13,r*.86,RUBBER,true);barrel(4,r*.88,trim,false);
         barrel(length*.19,r*.87,shell,false);
         double labelX=z*side-r*.86*front;

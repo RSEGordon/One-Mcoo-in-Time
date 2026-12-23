@@ -20,7 +20,7 @@ public final class ReplayLensNotes {
             if(lens.super35())return S35;
             if(lens.squeeze>1)return SCOPE;
             return switch(lens){
-                case FISH,MACRO,SHIFT,PANCAKE,PIPE,PURPLE -> SPECIAL;
+                case FISH,MACRO,SHIFT,TILT50,PANCAKE,PIPE,PURPLE -> SPECIAL;
                 default -> lens.transmission!=1?CINE:lens.min==lens.max?PRIME:ZOOM;
             };
         }
@@ -97,6 +97,7 @@ public final class ReplayLensNotes {
             case VENUS100 -> "变形长焦 · 隔景特写";
             case VENUS135 -> "高倍率变形 · 远摄特写";
             case SHIFT -> "移轴镜头 · 建筑构图";
+            case TILT50 -> "铭匠 50mm F1.4 · 倾斜焦平面 · 可旋转";
             case PANCAKE -> "幻想饼干头 · 超大倍率变焦";
             case PIPE -> "水管头 · 低解析超长焦";
             case PURPLE -> "紫霞仙子 · 趣味紫边";
@@ -169,6 +170,7 @@ public final class ReplayLensNotes {
             case VENUS100 -> "适合隔着前景拍摄远处主体。保留两侧少量虚化遮挡，让视线集中在画面中央。";
             case VENUS135 -> "1.8× 变形长焦适合远距离特写。把点光源放在主体后方，突出纵向拉长的焦外光斑。";
             case SHIFT -> "适合建筑构图。先让机位保持水平，用垂直线检查透视；回放中的机位和俯仰由 Flashback 控制。";
+            case TILT50 -> "只改变焦平面的倾斜和旋转方向，不移动镜头光轴。适合桌面、铁轨或建筑边缘的选择性清晰效果。";
             case PANCAKE -> "幻想镜头覆盖极大的变焦范围。试着从城市全景连续推到远处的车牌，长焦段要放慢变焦速度。";
             case PIPE -> "固定 F36 的超长焦，成像刻意保留低解析感。适合远距离观察镜头，近于 10 米的目标无法合焦。";
             case PURPLE -> "适合逆光下的趣味特写。把高反差的枝叶放在亮天空前，观察边缘的紫色变化。";

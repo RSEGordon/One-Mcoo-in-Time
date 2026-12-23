@@ -23,12 +23,14 @@ final class Optics {
     int near=8, cat=3, axial, sphere, breath, warp, diffuser, grade=1, coating;
     boolean automatic=true;
     boolean correctWarp=true,correctColor=true,correctShade=true,correctBreath;
-    int shiftX,shiftY,tiltX,tiltY;
+    int shiftX,shiftY,tiltX,tiltY,tiltRotation;
     void move(int x,int y,boolean tilt){
         if(tilt){tiltX=Math.clamp(tiltX+x,-17,17);tiltY=Math.clamp(tiltY+y,-17,17);}
         else {shiftX=Math.clamp(shiftX+x,-12,12);shiftY=Math.clamp(shiftY+y,-12,12);}
     }
-    String movements(){return "SHIFT  "+shiftX+" / "+shiftY+" mm     TILT  "+tiltX*.5f+" / "+tiltY*.5f+"°";}
+    void rotateTilt(int amount){tiltRotation=Math.floorMod(tiltRotation+amount+180,360)-180;}
+    String movements(){return "SHIFT  "+shiftX+" / "+shiftY+" mm     TILT  "+tiltX*.5f+" / "+tiltY*.5f+"°     ROT  "+tiltRotation+"°";}
+    String tiltOnlyMovements(){return "TILT  "+tiltX*.5f+" / "+tiltY*.5f+"°     ROT  "+tiltRotation+"°";}
     // Native falloff in EV at a corner, lateral shift, pupil curvature and minimum focus in metres.
     record Design(float shade,float lateral,float curve,float minimum) {}
     private Design design=new Design(0,0,.86f,.35f);
@@ -85,6 +87,7 @@ final class Optics {
             case MIRROR -> new Design(1.5f,0,0,4f);
             case MACRO -> new Design(.8f,.05f,.68f,.2f);
             case SHIFT -> new Design(1.1f,.08f,.75f,.21f);
+            case TILT50 -> new Design(1.5f,.08f,.55f,.5f);
             case PANCAKE -> new Design(.7f,.04f,.55f,.35f);
             case PIPE -> new Design(3f,.9f,0,10f);
             case PURPLE -> new Design(1.9f,.19f,.81f,.45f);
@@ -167,7 +170,7 @@ final class Optics {
             case MF80,MF150 -> {cat=3;sphere=-2;breath=4;}
             case MF110 -> {cat=6;sphere=-4;axial=2;breath=5;}
             case MF90 -> {cat=2;breath=1;}
-            case SHIFT,FREE,PANCAKE -> { }
+            case SHIFT,TILT50,FREE,PANCAKE -> { }
         }
     }
     String glassValue(int i) {

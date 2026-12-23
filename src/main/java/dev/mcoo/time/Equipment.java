@@ -25,7 +25,7 @@ final class Equipment {
     private static final LensSpec[][] SERIES={{FREE,WIDE,STANDARD,PRIME,TELE,SUPER},{AURORA,STREET,NOCTURNE,LUMEN,VELVET,SONNET},
             {CINE25,CINE35,CINE50,CINEZOOM,SCOPE50,SCOPE75},{TRAVEL,FISH,SWIRL,BUBBLE,MIRROR,MACRO},
             {LUX28,LUX35,NOX35,LUX50,NOX50,NOX75},{PK20,PK25,PK35,PK50,PK85,PK135},
-            {CY21,CY28,CY35,CY50,CY85,CY100},{SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135},{SHIFT,PANCAKE,PIPE,PURPLE},
+            {CY21,CY28,CY35,CY50,CY85,CY100},{SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135},{SHIFT,TILT50,PANCAKE,PIPE,PURPLE},
             {OM28,FD35,TAK50,JUP9,NIK105,HEKTOR},{MF45,MF65,MF80,MF110,MF150,MF90},
             {SWIRL,BRASS85,BUBBLE,CY50,CY85,MIRROR,MF120,MFOPAL}};
     private static final int PER_PAGE=6;
@@ -288,7 +288,7 @@ final class Equipment {
         if(tab==5 && kit.remaining()==0) label(g,"R   换相纸",395,444,17,GOLD);
         if(tab==1)label(g,list.length>PER_PAGE?"‹    "+(1+first/PER_PAGE)+" / "+((list.length+PER_PAGE-1)/PER_PAGE)+"    ›":"PgUp / PgDn 换组",394,444,14,DIM);
         if(tab==1 && group==8){
-            label(g,"移轴：方向键平移，Shift + 方向键倾斜",400,350,14,WHITE);
+            label(g,kit.lens==LensSpec.TILT50?"铭匠 Tilt：Shift + 方向键倾斜，Ctrl + 左右旋转":"移轴：方向键平移，Shift + 方向键倾斜",400,350,14,WHITE);
             label(g,"Home   复位镜头与对焦点",400,379,14,DIM);
         }
         done(g,hover);

@@ -318,9 +318,13 @@ final class CameraInput {
     }
 
     private boolean handleShooting(KeyEvent event,int key){
-        if(v.shiftLens() && key>=GLFW_KEY_RIGHT && key<=GLFW_KEY_UP) {
-            v.session.optics.move(key==GLFW_KEY_RIGHT?1:key==GLFW_KEY_LEFT?-1:0,key==GLFW_KEY_UP?1:key==GLFW_KEY_DOWN?-1:0,(event.modifiers()&GLFW_MOD_SHIFT)!=0);
-            v.notify(v.session.optics.movements());v.overlay.invalidate();return true;
+        if(v.tiltLens() && key>=GLFW_KEY_RIGHT && key<=GLFW_KEY_UP) {
+            int dx=key==GLFW_KEY_RIGHT?1:key==GLFW_KEY_LEFT?-1:0,dy=key==GLFW_KEY_UP?1:key==GLFW_KEY_DOWN?-1:0;
+            boolean shift=(event.modifiers()&GLFW_MOD_SHIFT)!=0,ctrl=(event.modifiers()&GLFW_MOD_CONTROL)!=0;
+            if(v.kit.lens==LensSpec.TILT50 && ctrl && dx!=0)v.session.optics.rotateTilt(dx);
+            else if(v.kit.lens==LensSpec.TILT50 && !shift){}
+            else v.session.optics.move(dx,dy,shift);
+            v.notify(v.kit.lens==LensSpec.TILT50?v.session.optics.tiltOnlyMovements():v.session.optics.movements());v.overlay.invalidate();return true;
         }
         switch (key) {
             case GLFW_KEY_ESCAPE -> { if (v.countdown != 0) v.countdown = 0; else v.onClose(); }
@@ -337,7 +341,7 @@ final class CameraInput {
             case GLFW_KEY_Z -> v.session.af.zoom=(v.session.af.zoom+1)%3;
             case GLFW_KEY_HOME -> {
                 if((event.modifiers()&GLFW_MOD_SHIFT)!=0){v.mount.zeroRoll();v.notify("横滚已归零");}
-                else {v.session.af.center();if(v.shiftLens())v.session.optics.shiftX=v.session.optics.shiftY=v.session.optics.tiltX=v.session.optics.tiltY=0;}
+                else {v.session.af.center();if(v.tiltLens())v.session.optics.shiftX=v.session.optics.shiftY=v.session.optics.tiltX=v.session.optics.tiltY=v.session.optics.tiltRotation=0;}
             }
             case GLFW_KEY_COMMA, GLFW_KEY_PERIOD -> v.session.af.ring((event.key()==GLFW_KEY_COMMA?-1:1)*.15);
             case GLFW_KEY_ENTER, GLFW_KEY_SPACE -> v.shutterButton();
