@@ -6,9 +6,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.decoration.ItemFrame;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import java.io.IOException;
 import java.util.*;
+import java.nio.charset.StandardCharsets;
 import static dev.mcoo.time.share.MediaPacket.*;
 
 public final class GalleryClient implements ClientModInitializer {
@@ -22,14 +23,18 @@ public final class GalleryClient implements ClientModInitializer {
     private static long receiptDeadline;
     private static int flags=-1;
     private static int retries;
+    private static Transfer directUpload,directDownload;
+    private static UUID directId;
+    private static long directDeadline;
     static boolean hanging(){return flags>=0 && (flags&HANGING)!=0;}
     static boolean printing(){return flags>=0 && (flags&PRINTING)!=0;}
+    static boolean direct(){return flags>=0 && (flags&DIRECTING)!=0;}
     static boolean sharing(){return flags>=0 && (flags&SHARING)!=0;}
     static boolean online(){return Minecraft.getInstance().getConnection()!=null && ClientPlayNetworking.canSend(TYPE);}
     public void onInitializeClient(){
         ClientPlayNetworking.registerGlobalReceiver(TYPE,(packet,c)->receive(packet));
         ClientPlayConnectionEvents.DISCONNECT.register((connection,mc)->mc.execute(()->{
-            upload=download=null;requested=null;works.clear();queried.clear();status="";receiptDeadline=0;flags=-1;retries=0;WallPrint.clear();
+            upload=download=directUpload=directDownload=null;directId=null;directDeadline=0;requested=null;works.clear();queried.clear();status="";receiptDeadline=0;flags=-1;retries=0;WallPrint.clear();
         }));
         ClientTickEvents.END_CLIENT_TICK.register(mc->{
             RideRecorder.tick(mc);
@@ -39,7 +44,13 @@ public final class GalleryClient implements ClientModInitializer {
                 if(upload.done()){upload=null;receiptDeadline=System.nanoTime()+12_000_000_000L;}
                 else status="上传中  "+upload.progress()+"%";
             }
+            if(directUpload!=null && directId!=null && online()){
+                for(int i=0;i<2 && !directUpload.done();i++)ClientPlayNetworking.send(directUpload.next());
+                if(directUpload.done()){directUpload=null;status="正在发送私人照片…";}
+                else status="私人传输中  "+directUpload.progress()+"%";
+            }
             if(receiptDeadline!=0 && System.nanoTime()>receiptDeadline){receiptDeadline=0;status="服务器响应超时，请检查后重试";}
+            if(directId!=null && directDeadline!=0 && System.nanoTime()>directDeadline){directUpload=null;directId=null;directDeadline=0;status="私人传输超时";}
             if((download!=null || requested!=null) && System.nanoTime()-lastChunk>10_000_000_000L){download=null;requested=null;status="下载超时，请重试";}
         });
     }
@@ -61,6 +72,17 @@ public final class GalleryClient implements ClientModInitializer {
         if(data.length>MAX)return "超过 16 MiB，请缩短片段";
         upload=new Transfer(op,id,data);return status="正在上传到本服…";
     }
+    static String directOffer(String player,byte[] data){
+        if(!direct() || !online())return "本服未启用私人传输 · /omt status";
+        if(directUpload!=null || directId!=null)return "已有私人传输正在处理";
+        if(data.length>MAX)return "超过 16 MiB，请缩短片段";
+        directId=UUID.randomUUID();directUpload=new Transfer(MediaPacket.DIRECT_CHUNK,directId,data);
+        directDeadline=System.nanoTime()+45_000_000_000L;
+        ClientPlayNetworking.send(new MediaPacket(DIRECT_OFFER,directId,0,data.length,player.getBytes(StandardCharsets.UTF_8)));
+        return status="正在请求对方接收…";
+    }
+    static void acceptDirect(UUID id){if(online())ClientPlayNetworking.send(new MediaPacket(DIRECT_ACCEPT,id));}
+    static void declineDirect(UUID id){if(online())ClientPlayNetworking.send(new MediaPacket(DIRECT_DECLINE,id));}
     static void query(ItemFrame frame){
         var mc=Minecraft.getInstance();if(mc.player==null || requested!=null || download!=null || frame.distanceToSqr(mc.player)>95*95)return;
         long now=System.nanoTime();if(now<lastQuery || now<queried.getOrDefault(frame.getUUID(),0L) || !online())return;
@@ -72,7 +94,8 @@ public final class GalleryClient implements ClientModInitializer {
         switch(p.op()){
             case FLAGS -> {
                 boolean wasSharing=sharing();
-                flags=p.total()&7;
+                flags=p.total()&15;
+                if(!direct() && directId!=null){directUpload=null;directId=null;directDeadline=0;status="本服已关闭私人传输";}
                 if(!hanging()){queried.clear();WallPrint.clear();}
                 if(!sharing()){works.clear();requested=null;}
                 if(upload!=null && !(upload.op==WALL?hanging():upload.op==PRINT?printing():sharing())){upload=null;status="服务器已关闭此功能";}
@@ -86,9 +109,30 @@ public final class GalleryClient implements ClientModInitializer {
             case NOTICE -> {
                 receiptDeadline=0;
                 status=new String(p.bytes(),StandardCharsets.UTF_8);RideRecorder.hint(status);
+                if(p.id().equals(directId)){
+                    if(status.equals("DIRECT_ACCEPTED"))status="对方已接受，开始发送";
+                    else if(status.startsWith("对方已收到") || status.startsWith("对方拒绝") || status.startsWith("目标玩家")){directUpload=null;directId=null;directDeadline=0;}
+                }
                 if(upload!=null && (status.startsWith("上传忙") || status.startsWith("请靠近") || status.startsWith("服务器已关闭")))upload=null;
                 var view=Viewfinder.active();
                 if(sharing() && view!=null && view.album.showingShared())send(LIST,NONE);
+            }
+            case DIRECT_OFFER -> {
+                String sender=new String(p.bytes(),StandardCharsets.UTF_8);
+                var mc=Minecraft.getInstance();mc.setScreenAndShow(new DirectOfferScreen(p.id(),sender,p.total()));
+            }
+            case DIRECT_CHUNK -> {
+                if(directDownload==null && p.offset()==0)directDownload=new Transfer(DIRECT_CHUNK,p.id(),new byte[p.total()]);
+                directDownload=Transfer.receive(directDownload,p);if(directDownload==null)return;
+                status="接收私人照片  "+directDownload.progress()+"%";
+                if(directDownload.done()){
+                    byte[] data=directDownload.data;UUID id=directDownload.id;directDownload=null;
+                    Thread.startVirtualThread(()->{
+                        try{var dir=MediaFolders.root().resolve("Inbox");Files.createDirectories(dir);Files.write(dir.resolve("private-"+id+".jpg"),data,StandardOpenOption.CREATE_NEW);Minecraft.getInstance().execute(()->status="私人照片已保存到 Inbox");}
+                        catch(IOException e){Minecraft.getInstance().execute(()->status="私人照片保存失败");}
+                    });
+                    ClientPlayNetworking.send(new MediaPacket(DIRECT_DONE,id));
+                }
             }
             case LIST -> {
                 if(!sharing())return;

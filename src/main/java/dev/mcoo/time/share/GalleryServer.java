@@ -15,6 +15,7 @@ import static dev.mcoo.time.share.MediaPacket.*;
 
 public final class GalleryServer implements ModInitializer {
     private static final Map<UUID,Peer> peers=new HashMap<>();
+    private static final Map<UUID,Direct> direct=new HashMap<>();
     private static final Map<UUID,Entry> library=new LinkedHashMap<>();
     private static Path root;
     private static final class Peer {
@@ -23,6 +24,10 @@ public final class GalleryServer implements ModInitializer {
         int offset;
         long last,upload,window;
         int requests;
+    }
+    private static final class Direct {
+        final UUID id,sender,target;final int total;MediaPacket.Transfer receive;boolean accepted,complete;long expires;
+        Direct(UUID id,UUID sender,UUID target,int total,long expires){this.id=id;this.sender=sender;this.target=target;this.total=total;this.expires=expires;}
     }
     private record Entry(UUID id,UUID owner,int kind,String author){
         Path path(){return root.resolve(id+"_"+owner+"_"+kind+"_"+author+".media");}
@@ -33,8 +38,8 @@ public final class GalleryServer implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(TYPE,CODEC);
         PayloadTypeRegistry.clientboundPlay().register(TYPE,CODEC);
         ServerLifecycleEvents.SERVER_STARTED.register(GalleryServer::load);
-        ServerLifecycleEvents.SERVER_STOPPED.register(s->{peers.clear();library.clear();root=null;});
-        ServerPlayConnectionEvents.DISCONNECT.register((listener,s)->s.execute(()->peers.remove(listener.player.getUUID())));
+        ServerLifecycleEvents.SERVER_STOPPED.register(s->{peers.clear();direct.clear();library.clear();root=null;});
+        ServerPlayConnectionEvents.DISCONNECT.register((listener,s)->s.execute(()->{peers.remove(listener.player.getUUID());direct.values().removeIf(d->d.sender.equals(listener.player.getUUID())||d.target.equals(listener.player.getUUID()));}));
         ServerTickEvents.END_SERVER_TICK.register(s->{
             for(var player:s.getPlayerList().getPlayers()){
                 var peer=peers.get(player.getUUID());if(peer==null)continue;
@@ -54,6 +59,7 @@ public final class GalleryServer implements ModInitializer {
                     }catch(IOException | ArithmeticException ex){peer.out=null;text(player,NOTICE,"读取共享作品失败");}
                 }
             }
+            direct.values().removeIf(d->s.getTickCount()>d.expires || s.getPlayerList().getPlayer(d.sender)==null || s.getPlayerList().getPlayer(d.target)==null);
         });
         ServerPlayNetworking.registerGlobalReceiver(TYPE,(p,c)->handle(c.server(),c.player(),p));
     }
@@ -73,8 +79,11 @@ public final class GalleryServer implements ModInitializer {
         }catch(IOException e){throw new UncheckedIOException(e);}
     }
     private static void text(ServerPlayer player,int op,String text){
+        text(player,op,NONE,text);
+    }
+    private static void text(ServerPlayer player,int op,UUID id,String text){
         byte[] data=text.getBytes(StandardCharsets.UTF_8);
-        ServerPlayNetworking.send(player,new MediaPacket(op,NONE,0,data.length,data));
+        ServerPlayNetworking.send(player,new MediaPacket(op,id,0,data.length,data));
     }
     private static boolean visible(ServerPlayer p,UUID id,boolean edit){
         if(!(p.level().getEntity(id) instanceof ItemFrame f) || !f.getItem().isEmpty())return false;
@@ -90,6 +99,7 @@ public final class GalleryServer implements ModInitializer {
     static void changed(MinecraftServer s){
         for(var p:s.getPlayerList().getPlayers())flags(p);
         for(var peer:peers.values())if(peer.in!=null && !GalleryPolicy.enabled(peer.in.op==WALL?HANGING:SHARING))peer.in=null;
+        if(!GalleryPolicy.enabled(DIRECTING))direct.clear();
     }
     private static void handle(MinecraftServer s,ServerPlayer p,MediaPacket m){
         if(root==null || !ServerPlayNetworking.canSend(p,TYPE))return;
@@ -98,7 +108,8 @@ public final class GalleryServer implements ModInitializer {
         if(++peer.requests>80)return;
         if(m.op()==FLAGS){flags(p);return;}
         int feature=switch(m.op()){
-            case PRINT->PRINTING;case WALL,REMOVE,QUERY->HANGING;case GET,LIST,DELETE,PHOTO,VIDEO->SHARING;default->0;
+            case PRINT->PRINTING;case WALL,REMOVE,QUERY->HANGING;case GET,LIST,DELETE,PHOTO,VIDEO->SHARING;
+            case DIRECT_OFFER,DIRECT_ACCEPT,DIRECT_DECLINE,DIRECT_CHUNK,DIRECT_DONE->DIRECTING;default->0;
         };
         if(!GalleryPolicy.enabled(feature)){
             if(m.op()!=QUERY && m.offset()==0)text(p,NOTICE,"服务器已关闭此功能 · /omt 查看");
@@ -144,6 +155,36 @@ public final class GalleryServer implements ModInitializer {
                     try{Files.write(tmp,upload.data);Files.move(tmp,entry.path());}finally{Files.deleteIfExists(tmp);}
                     library.put(entry.id,entry);if(entry.wall())refresh(s,entry.id);
                     text(p,NOTICE,entry.wall()?"已挂画 · 本服可见":"已发布到本服共享相册");
+                }
+                case DIRECT_OFFER -> {
+                    if(m.total()<1 || m.total()>MAX || m.bytes().length==0 || m.bytes().length>256)return;
+                    String targetName=new String(m.bytes(),StandardCharsets.UTF_8).strip();
+                    var target=s.getPlayerList().getPlayerByName(targetName);
+                    if(target==null || target.getUUID().equals(p.getUUID())){text(p,NOTICE,m.id(),"目标玩家不在线或不能发送给自己");return;}
+                    if(direct.values().stream().anyMatch(d->d.sender.equals(p.getUUID())||d.target.equals(target.getUUID()))){text(p,NOTICE,m.id(),"已有私人传输正在处理");return;}
+                    var d=new Direct(m.id(),p.getUUID(),target.getUUID(),m.total(),s.getTickCount()+600);direct.put(d.id,d);
+                    ServerPlayNetworking.send(target,new MediaPacket(DIRECT_OFFER,d.id,0,d.total,p.getGameProfile().name().getBytes(StandardCharsets.UTF_8)));
+                    text(p,NOTICE,d.id,"已发送私人传输请求，等待对方确认");
+                }
+                case DIRECT_ACCEPT -> {
+                    var d=direct.get(m.id());if(d==null||!d.target.equals(p.getUUID()))return;
+                    d.accepted=true;d.expires=s.getTickCount()+1200;
+                    var sender=s.getPlayerList().getPlayer(d.sender);if(sender!=null)text(sender,NOTICE,d.id,"DIRECT_ACCEPTED");
+                }
+                case DIRECT_DECLINE -> {
+                    var d=direct.remove(m.id());if(d==null||!d.target.equals(p.getUUID()))return;
+                    var sender=s.getPlayerList().getPlayer(d.sender);if(sender!=null)text(sender,NOTICE,d.id,"对方拒绝接收照片");
+                }
+                case DIRECT_CHUNK -> {
+                    var d=direct.get(m.id());if(d==null||!d.accepted||d.complete||!d.sender.equals(p.getUUID())||m.total()!=d.total)return;
+                    d.receive=MediaPacket.Transfer.receive(d.receive,m);if(d.receive==null)return;
+                    var target=s.getPlayerList().getPlayer(d.target);if(target==null){direct.remove(d.id);return;}
+                    ServerPlayNetworking.send(target,m);d.expires=s.getTickCount()+1200;
+                    if(d.receive.done())d.complete=true;
+                }
+                case DIRECT_DONE -> {
+                    var d=direct.remove(m.id());if(d==null||!d.target.equals(p.getUUID()))return;
+                    var sender=s.getPlayerList().getPlayer(d.sender);if(sender!=null)text(sender,NOTICE,d.id,"对方已收到照片");
                 }
             }
         }catch(IOException ex){text(p,NOTICE,"服务器无法读写作品");}

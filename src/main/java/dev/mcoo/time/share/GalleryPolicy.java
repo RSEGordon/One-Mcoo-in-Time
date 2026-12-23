@@ -13,7 +13,7 @@ import static dev.mcoo.time.share.MediaPacket.*;
 /** Policy is server-authoritative. Missing or invalid optional features stay off. */
 final class GalleryPolicy {
     private enum Feature {
-        SHARE("share",SHARING),WALL("wall",HANGING),PRINT("print",PRINTING);
+        SHARE("share",SHARING),WALL("wall",HANGING),PRINT("print",PRINTING),DIRECT("direct",DIRECTING);
         final String key;final int bit;
         Feature(String key,int bit){this.key=key;this.bit=bit;}
     }
@@ -24,11 +24,11 @@ final class GalleryPolicy {
     static int perPlayer(boolean wall){return wall?wallPerPlayer:sharePerPlayer;}
     static int global(boolean wall){return wall?wallGlobal:shareGlobal;}
     static void load(Path root){
-        file=root.resolve("settings.properties");flags=SHARING;sharePerPlayer=wallPerPlayer=24;shareGlobal=wallGlobal=128;
+        file=root.resolve("settings.properties");flags=SHARING|DIRECTING;sharePerPlayer=wallPerPlayer=24;shareGlobal=wallGlobal=128;
         if(!Files.exists(file))return;
         try(var in=Files.newInputStream(file)){
             var p=new Properties();p.load(in);flags=0;
-            for(var f:Feature.values())if(Boolean.parseBoolean(p.getProperty(f.key,"false")))flags|=f.bit;
+            for(var f:Feature.values())if(Boolean.parseBoolean(p.getProperty(f.key,f==Feature.DIRECT?"true":"false")))flags|=f.bit;
             sharePerPlayer=limit(p,"share.per-player",24);shareGlobal=limit(p,"share.global",128);
             wallPerPlayer=limit(p,"wall.per-player",24);wallGlobal=limit(p,"wall.global",128);
         }catch(IOException|IllegalArgumentException e){flags=0;org.slf4j.LoggerFactory.getLogger("OMT").warn("Gallery disabled: invalid settings",e);}
@@ -54,9 +54,9 @@ final class GalleryPolicy {
         });
     }
     private static int status(CommandSourceStack src){
-        String line=String.format(java.util.Locale.ROOT,"OMT  share=%s  wall=%s  print=%s  |  share-limit=%d/player,%d/global  wall-limit=%d/player,%d/global",
-                enabled(SHARING),enabled(HANGING),enabled(PRINTING),sharePerPlayer,shareGlobal,wallPerPlayer,wallGlobal);
-        src.sendSuccess(()->Component.literal(line+"\n/omt <share|wall|print> <true|false>\n/omt limit <share|wall> <per-player> <global>"),false);return 1;
+        String line=String.format(java.util.Locale.ROOT,"OMT  share=%s  wall=%s  print=%s  direct=%s  |  share-limit=%d/player,%d/global  wall-limit=%d/player,%d/global",
+                enabled(SHARING),enabled(HANGING),enabled(PRINTING),enabled(DIRECTING),sharePerPlayer,shareGlobal,wallPerPlayer,wallGlobal);
+        src.sendSuccess(()->Component.literal(line+"\n/omt <share|wall|print|direct> <true|false>\n/omt limit <share|wall> <per-player> <global>"),false);return 1;
     }
     private static int set(CommandSourceStack src,Feature feature,boolean on){
         int next=on?flags|feature.bit:flags&~feature.bit;

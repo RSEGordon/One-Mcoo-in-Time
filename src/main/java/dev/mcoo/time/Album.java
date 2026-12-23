@@ -427,6 +427,9 @@ final class Album {
             if(grid){grid=false;reset();load();}
             share.ask(map);return;
         }
+        if(k==GLFW_KEY_P && !grid && !develop && !filmOnly && page.image!=null){
+            net.minecraft.client.Minecraft.getInstance().setScreenAndShow(new DirectSendScreen(Viewfinder.active(),page.image));return;
+        }
         if(k==GLFW_KEY_B && !grid && !develop && page.image!=null){
             if(!GalleryClient.hanging()){share.message("本服未启用挂画 · /omt 查看");return;}
             mounting=true;mount=PrintMount.current();changeMat(mount.style(),0);return;
@@ -484,12 +487,13 @@ final class Album {
             else if(!photos.isEmpty() && raws.contains(photos.get(index)))items.add(new Action("D 显影",GLFW_KEY_D));
             if(GalleryClient.hanging()){items.add(new Action("B 装裱",GLFW_KEY_B));items.add(new Action("F9 挂画",GLFW_KEY_F9));}
             items.add(new Action(!photos.isEmpty() && library.favorite(photos.get(index))?"S 取消收藏":"S 收藏",GLFW_KEY_S));
-            if(!filmOnly)items.add(new Action("Del 删除",GLFW_KEY_DELETE));
+             if(!filmOnly)items.add(new Action("Del 删除",GLFW_KEY_DELETE));
+             if(!filmOnly && GalleryClient.direct())items.add(new Action("P 私人发送",GLFW_KEY_P));
         }
         if(!develop && !photos.isEmpty())items.add(new Action("F7 编辑",GLFW_KEY_F7));
         if(grid && !photos.isEmpty() && !filmOnly)items.add(new Action("Del 删除",GLFW_KEY_DELETE));
         if(!photos.isEmpty() && GalleryClient.printing())items.add(new Action("M 印图",GLFW_KEY_M));
-        if(!photos.isEmpty() && GalleryClient.sharing())items.add(new Action("U 分享",GLFW_KEY_U));
+         if(!photos.isEmpty() && GalleryClient.sharing())items.add(new Action("U 分享",GLFW_KEY_U));
         if(!filmOnly && undo!=null)items.add(new Action("Y 撤销",GLFW_KEY_Y));
         return items;
     }

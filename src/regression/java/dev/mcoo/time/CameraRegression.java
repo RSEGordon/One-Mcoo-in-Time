@@ -258,6 +258,7 @@ public final class CameraRegression {
     }
     public static void main(String[] args) throws Exception {
         BayerRegression.run();
+        GalleryDirectRegression.run();
         replayLens();replayExposure();
         selection();
         for(var curve:CameraCurve.ALL){
