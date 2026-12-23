@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'dev.mcoo'
-version = '1.2.2+mc26.2'
+version = '1.2.3+mc26.2'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 def mods = file(findProperty('modsDir') ?: 'libs')
@@ -55,9 +55,7 @@ tasks.register('galleryServer', Jar) {
 }
 assemble.dependsOn galleryServer
 
-// Optional Flashback adapter. It is kept in a separate client-only JAR so the
-// base camera remains installable without Flashback. Invoke with
-// -PflashbackJar=<path to Flashback 0.43.6 JAR> flashbackJar.
+// Compile the optional adapter separately, then include it in the client JAR.
 sourceSets {
     flashback {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + files(flashbackFile)
@@ -78,10 +76,35 @@ tasks.named('jar') {
     if (flashbackFile.isFile()) {
         dependsOn tasks.named('flashbackClasses')
         from(sourceSets.flashback.output) {
-            exclude 'fabric.mod.json', 'one_mcoo_in_time_flashback.mixins.json'
+            exclude 'fabric.mod.json'
         }
     }
 }
+
+tasks.register('verifyClientJar') {
+    dependsOn jar
+    def archive = tasks.jar.archiveFile
+    inputs.file(archive)
+    doLast {
+        new java.util.zip.ZipFile(archive.get().asFile).withCloseable { zip ->
+            def json = { name -> new groovy.json.JsonSlurper().parse(zip.getInputStream(zip.getEntry(name))) }
+            def configs = json('fabric.mod.json').mixins
+            def expected = ['one_mcoo_in_time.mixins.json']
+            if (flashbackFile.isFile()) expected.add('one_mcoo_in_time_flashback.mixins.json')
+            if (configs != expected) throw new GradleException("Unexpected client mixins: $configs")
+            def names = zip.entries().collect { it.name }
+            configs.each { name ->
+                if (names.count(name) != 1) throw new GradleException("Missing or duplicate config: $name")
+                def config = json(name)
+                def prefix = config['package'].replace('.', '/') + '/'
+                def targets = config.client.collect { prefix + it.replace('.', '/') + '.class' }
+                def classes = names.findAll { it.startsWith(prefix) && it.endsWith('.class') && !it.contains('$') }
+                if (targets.sort() != classes.sort()) throw new GradleException("Mixin list does not match packaged classes: $name")
+            }
+        }
+    }
+}
+check.dependsOn verifyClientJar
 
 
 tasks.matching { it.name == 'runClient' }.configureEach {

@@ -248,6 +248,17 @@ public final class ReplayProbe {
             case 145 -> Flashback.openReplayWorld(recording);
             case 180 -> {
                 var state=EditorStateManager.getCurrent();check(state!=null,"editor");keys(state);
+                int revision=state.modCount;
+                var snapshot=LensSampler.at(state,10);
+                boolean wasOpen=LensWindow.open();
+                try{
+                    LensWindow.setOpen(!wasOpen);
+                    check(LensWindow.open()!=wasOpen,"lens window toggle");
+                    LensWindow.setOpen(!wasOpen);
+                    check(LensWindow.open()!=wasOpen,"lens window idempotence");
+                }finally{LensWindow.setOpen(wasOpen);}
+                check(state.modCount==revision && snapshot.equals(LensSampler.at(state,10)),"window altered authored lens");
+                System.out.println("STABLE lens window toggle preserves project and sample");
                 // Flashback draws the path wireframe into vanilla depth, exactly across the test target.
                 state.replayVisuals.cameraPath=false;
                 var af=new ReplayFocus(ReplayFocus.Mode.CONTINUOUS,ReplayFocus.Area.CENTER,.5,.5);

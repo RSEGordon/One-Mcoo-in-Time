@@ -7,7 +7,7 @@ import java.util.function.Function;
 import static dev.mcoo.time.flashback.ExposureKeyframe.Field;
 import static dev.mcoo.time.ReplayExposure.Mode;
 
-/** Shared widgets for the sidebar and Flashback's native key editor. */
+/** Shared widgets for the lens window and Flashback's native key editor. */
 final class LensControls {
     record Edit(McooCameraState value,boolean focusOnly,Field field){}
     static boolean toggle(boolean enabled){
@@ -23,8 +23,8 @@ final class LensControls {
         }
         return selected;
     }
-    private static boolean key(boolean sidebar,Field field){
-        if(!sidebar)return false;
+    private static boolean key(boolean window,Field field){
+        if(!window)return false;
         ImGui.sameLine();boolean add=ImGui.smallButton("+##"+field.id);
         if(ImGui.isItemHovered())ImGui.setTooltip("在当前时间添加独立的"+field.title+"关键帧");
         return add;
@@ -95,34 +95,43 @@ final class LensControls {
         if(!Double.isFinite(z) || z<=0)return "无深度 · 使用手动距离";
         return z>=9999?"AF-C · 无限远":String.format(Locale.ROOT,"AF-C · %.2f m",McooReplayState.current().focused(z).focusDistance());
     }
-    static ReplayWhiteBalance whiteBalance(ReplayWhiteBalance wb,boolean sidebar){
+    static ReplayWhiteBalance whiteBalance(ReplayWhiteBalance wb,boolean window){
         var balance=combo("白平衡",wb.mode(),ReplayWhiteBalance.Mode.values(),v->v.label);
         int[] temp={wb.kelvin()},tint={wb.tint()};
         if(balance==ReplayWhiteBalance.Mode.CUSTOM && ImGui.dragInt("色温",temp,50,2000,12000,"%d K"))temp[0]=Math.round(temp[0]/50f)*50;
         ImGui.dragInt("色偏 G/M",tint,1,-15,15,"%+d");
         var next=new ReplayWhiteBalance(balance,temp[0],tint[0]);
-        if(next.automatic() && sidebar)ImGui.textDisabled("AWB · "+McooReplayState.kelvin()+" K");
+        if(next.automatic() && window)ImGui.textDisabled("AWB · "+McooReplayState.kelvin()+" K");
         return next;
     }
-    static Edit edit(McooCameraState s,Runnable picker){
-        boolean sidebar=picker!=null;
-        String lens=s.lensId();boolean changed=false;Field field=null;
+    static String select(McooCameraState state){
+        String lens=state.lensId(),label=McooCameraState.label(lens);
+        boolean compact=ImGui.calcTextSizeX(label)+ImGui.getFrameHeight()+12>ImGui.getContentRegionAvailX();
         ImGui.setNextItemWidth(-1);
-        if(ImGui.beginCombo("##omtLens",McooCameraState.label(lens))){
+        if(ImGui.beginCombo("##omtLens",compact?state.lensName():label)){
             ImGui.textDisabled("胶片镜头 · 135 / 120");
             for(var id:McooCameraState.FILM_LENSES){
-                if(ImGui.selectable(McooCameraState.label(id)+"##film"+id,id.equals(lens))){lens=id;changed=true;}
+                if(ImGui.selectable(McooCameraState.label(id)+"##film"+id,id.equals(lens)))lens=id;
                 if(ImGui.isItemHovered())ImGui.setTooltip(McooCameraState.description(id));
             }
             ImGui.separator();ImGui.textDisabled("其他镜头");
             for(var id:McooCameraState.LENSES){
                 if(McooCameraState.FILM_LENSES.contains(id))continue;
-                if(ImGui.selectable(McooCameraState.label(id)+"##"+id,id.equals(lens))){lens=id;changed=true;}
+                if(ImGui.selectable(McooCameraState.label(id)+"##"+id,id.equals(lens)))lens=id;
                 if(ImGui.isItemHovered())ImGui.setTooltip(McooCameraState.description(id));
             }
             ImGui.endCombo();
         }
-        ImGui.textWrapped(s.description());
+        if(compact)ImGui.textWrapped(state.lensSpecs());
+        return lens;
+    }
+    static Edit edit(McooCameraState s,Runnable picker){
+        boolean window=picker!=null;
+        var picked=s.withLens(select(s));
+        if(window)LensGuide.draw(picked,picked==s);
+        else ImGui.textWrapped(picked.description());
+        if(picked!=s)return new Edit(picked,false,null);
+        boolean changed=false;Field field=null;
         float[] mm={(float)s.focalLength()},iris={(float)s.aperture()},focus={(float)s.focusDistance()},ev={(float)s.exposureCompensation()};
         if(s.minMm()!=s.maxMm())changed|=ImGui.dragFloat("焦距",mm,.1f,s.minMm(),s.maxMm(),"%.1f mm");
         var af=s.af();var wb=s.whiteBalance();
@@ -131,11 +140,11 @@ final class LensControls {
         var nextAf=new ReplayFocus(mode,area,af.x(),af.y());
         changed|=!af.equals(nextAf);
         boolean focusChanged=false;
-        if(mode==ReplayFocus.Mode.CONTINUOUS && sidebar)ImGui.textDisabled(focusLabel());
-        else if(mode==ReplayFocus.Mode.SINGLE && sidebar)ImGui.textDisabled(String.format(Locale.ROOT,"锁焦 · %.2f m",s.focusDistance()));
+        if(mode==ReplayFocus.Mode.CONTINUOUS && window)ImGui.textDisabled(focusLabel());
+        else if(mode==ReplayFocus.Mode.SINGLE && window)ImGui.textDisabled(String.format(Locale.ROOT,"锁焦 · %.2f m",s.focusDistance()));
         else focusChanged=ImGui.dragFloat(mode==ReplayFocus.Mode.DMF?"微调":"对焦",focus,Math.max(.01f,focus[0]*.008f),s.minimumFocus(),10000,"%.2f m");
-        if(sidebar)picker.run();
-        var nextWb=sidebar?whiteBalance(wb,true):wb;
+        if(window)picker.run();
+        var nextWb=window?whiteBalance(wb,true):wb;
         if(!wb.equals(nextWb))return new Edit(s.withWhiteBalance(nextWb),false,null);
         var e=s.exposure();var exp=combo("曝光模式",e.mode(),Mode.values(),v->v.label);
         changed|=exp!=e.mode();
@@ -148,7 +157,7 @@ final class LensControls {
             if(auto){ImGui.sameLine();ImGui.textDisabled("100 - 6400");}
         }
         if(exp.manualIris() && s.minAperture()!=s.maxAperture()){
-            if(ImGui.dragFloat("光圈",iris,.05f,s.minAperture(),s.maxAperture(),"F%.2f") | key(sidebar,Field.IRIS))field=Field.IRIS;
+            if(ImGui.dragFloat("光圈",iris,.05f,s.minAperture(),s.maxAperture(),"F%.2f") | key(window,Field.IRIS))field=Field.IRIS;
         }
         double fps=LensSampler.frameRate();
         if(exp.manualTime()){
@@ -162,20 +171,20 @@ final class LensControls {
             }
             boolean degrees=!legacy && angle>0;
             float[] shutter={(float)(degrees?angle:1/time)};
-            if(ImGui.dragFloat("快门",shutter,1,1,degrees?360:16000,degrees?"%.1f°":"1/%.1f s") | key(sidebar,Field.TIME)){
+            if(ImGui.dragFloat("快门",shutter,1,1,degrees?360:16000,degrees?"%.1f°":"1/%.1f s") | key(window,Field.TIME)){
                 if(degrees)angle=Math.clamp(shutter[0],1,360);else time=1./Math.max(1,shutter[0]);
                 field=Field.TIME;
             }
         }
-        if(!legacy && exp!=Mode.AUTO && !auto && (ImGui.dragFloat("ISO",iso,10,50,204800,"%.0f") | key(sidebar,Field.ISO)))field=Field.ISO;
-        if(ImGui.dragFloat("曝光",ev,.02f,-12,12,"%+.2f EV") | key(sidebar,Field.EV))field=Field.EV;
-        if(!legacy && (ImGui.dragFloat("ND",nd,.05f,0,12,"%.2f stops") | key(sidebar,Field.ND)))field=Field.ND;
+        if(!legacy && exp!=Mode.AUTO && !auto && (ImGui.dragFloat("ISO",iso,10,50,204800,"%.0f") | key(window,Field.ISO)))field=Field.ISO;
+        if(ImGui.dragFloat("曝光",ev,.02f,-12,12,"%+.2f EV") | key(window,Field.EV))field=Field.EV;
+        if(!legacy && (ImGui.dragFloat("ND",nd,.05f,0,12,"%.2f stops") | key(window,Field.ND)))field=Field.ND;
         if(legacy)ImGui.textDisabled("旧版 · 仅 EV 控制亮度");
-        else if(sidebar)summary(McooReplayState.reading(),false);
+        else if(window)summary(McooReplayState.reading(),false);
         if(focusChanged)return new Edit(s.focused(focus[0]),true,null);
         if(!changed && field==null)return new Edit(s,false,null);
         var settings=legacy?ReplayExposure.LEGACY:new ReplayExposure(exp,auto,iso[0],nd[0],angle);
-        var next=new McooCameraState(lens,mm[0],iris[0],s.focusDistance(),time,ev[0],settings,nextAf,nextWb).sanitized();
+        var next=new McooCameraState(s.lensId(),mm[0],iris[0],s.focusDistance(),time,ev[0],settings,nextAf,nextWb).sanitized();
         return new Edit(next,false,field);
     }
 }

@@ -35,7 +35,7 @@ final class ReplayOptics implements AutoCloseable {
         glUniform1f(uniform(program,"maxAperture"),s.minAperture());
         glUniform1f(uniform(program,"ev"),(float)s.exposureCompensation());
         glUniform1f(uniform(program,"anamorphic"),lens.squeeze);
-        glUniform1i(uniform(program,"blades"),lens==LensSpec.FREE?6:lens.blades);
+        glUniform1i(uniform(program,"blades"),s.blades());
         glUniform1f(uniform(program,"irisCurve"),model.curve());
         glUniform1f(uniform(program,"catEye"),model.cat*.1f);
         glUniform1f(uniform(program,"breathing"),model.breath*.1f);

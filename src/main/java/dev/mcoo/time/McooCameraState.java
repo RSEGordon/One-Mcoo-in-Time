@@ -27,9 +27,19 @@ public record McooCameraState(String lensId,double focalLength,double aperture,d
     public static final List<String> FILM_LENSES=Arrays.stream(LensSpec.values()).filter(l->l.film135() || l.mediumFormat()).map(Enum::name).toList();
     public static String label(String id){
         var lens=LensSpec.valueOf(id);
-        return lens.name+" · "+lens.label()+(lens.super35()?" · S35":lens.squeeze>1?" · "+lens.squeeze+"×":lens.mediumFormat()?" · 120":"");
+        return lens.name+" · "+specs(lens);
     }
+    private static String specs(LensSpec lens){return lens.label()+(lens.super35()?" · S35":lens.squeeze>1?" · "+lens.squeeze+"×":lens.mediumFormat()?" · 120":"");}
+    public String lensSpecs(){return specs(lens());}
     LensSpec lens(){return LensSpec.valueOf(lensId);}
+    public McooCameraState withLens(String id){
+        if(lensId.equals(id))return this;
+        return new McooCameraState(id,focalLength,aperture,focusDistance,shutterSpeed,exposureCompensation,exposure,af,whiteBalance).sanitized();
+    }
+    public int blades(){return lens()==LensSpec.FREE?6:lens().blades;}
+    public float squeeze(){return lens().squeeze;}
+    public String lensName(){return lens().name;}
+    public String transmissionAt(double f){return lens().transmission==1?"":lens().iris((float)f);}
     public int minMm(){return lens().min;}
     public int maxMm(){return lens().max;}
     public float minAperture(){return lens().maximum((float)focalLength);}

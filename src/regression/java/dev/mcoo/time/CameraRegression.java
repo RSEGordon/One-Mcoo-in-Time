@@ -235,10 +235,16 @@ public final class CameraRegression {
         check(standard.lerp(helios,.99).equals(standard) && standard.lerp(helios,1).equals(helios),"hold until lens cut");
         check(new McooCameraState("STANDARD",Double.NaN,Double.NaN,10,1./60,0,ReplayExposure.DEFAULT).sanitized().equals(standard),"finite defaults");
         check(Math.abs(standard.verticalFov(16./9)-22.895)<.001,"replay full frame FOV");
+        check(standard.withLens("STANDARD")==standard,"browsing unchanged lens");
+        check(standard.withLens("FREE").blades()==6 && standard.withLens("MIRROR").blades()==0,"replay iris diagram");
+        check(standard.withLens("SCOPE75").squeeze()==2 && standard.withLens("CINE50").transmissionAt(1.2).equals("T1.3"),"cinema guide");
         for(var lens:McooCameraState.LENSES){
             var sample=new McooCameraState(lens,0,0,0,0,0).sanitized();
             check(sample.focalLength()==sample.minMm() && sample.aperture()>=sample.minAperture(),"lens bounds "+lens);
             check(McooCameraState.label(lens).contains("mm") && Float.isFinite(sample.verticalFov(9./16)),"lens info "+lens);
+            var chosen=standard.withLens(lens);
+            check(chosen.lensId().equals(lens) && chosen.focusDistance()>=chosen.minimumFocus(),"browse "+lens);
+            check(!ReplayLensNotes.forLens(chosen).isBlank() && !chosen.lensName().isBlank(),"lens notes "+lens);
         }
     }
     public static void main(String[] args) throws Exception {

@@ -15,19 +15,21 @@ import dev.mcoo.time.ReplayFilter;
 import dev.mcoo.time.ReplayFilm;
 import dev.mcoo.time.ReplayLog;
 import imgui.moulberry90.ImGui;
-import imgui.moulberry90.flag.ImGuiTreeNodeFlags;
 import java.util.List;
 import static dev.mcoo.time.flashback.McooFlashbackKeyframeType.INSTANCE;
 
-/** One lens section in Flashback Visuals. Each drag creates a single undo entry. */
+/** Timeline edits from the dockable lens window. Each drag creates a single undo entry. */
 public final class LensPanel {
     private static EditorState owner;
     private static int sceneIndex,at;
     private static McooCameraState draft;
+    private static McooCameraState candidate=McooCameraState.defaults();
     private static boolean focusEdit;
     private static ExposureKeyframe.Field field;
     private LensPanel(){}
+    static void reset(){clear();candidate=McooCameraState.defaults();}
     static void clear(){draft=null;owner=null;FocusPicker.cancel();}
+    static void collapse(){draft=null;owner=null;FocusPicker.collapse();}
     static McooCameraState preview(EditorState state,double tick,McooCameraState original){
         return owner==state && sceneIndex==state.getSceneIndex() && Math.abs(tick-at)<.001 && draft!=null?draft:original;
     }
@@ -92,7 +94,15 @@ public final class LensPanel {
             state.markDirty();return true;
         }finally{state.release(stamp);}
     }
-    public static void draw(){
+    private static void browse(EditorState state,int tick,boolean hasTrack){
+        clear();
+        String choice=LensControls.select(candidate);
+        if(!choice.equals(candidate.lensId()))candidate=McooCameraState.defaults().withLens(choice);
+        LensGuide.draw(candidate,false);
+        if(ImGui.button(hasTrack?"在这里添加镜头":"添加镜头轨道",-1,0))put(state,tick,candidate);
+        ImGui.textWrapped("选好镜头后再添加。浏览不会改变回放画面。");
+    }
+    static void drawControls(){
         var state=EditorStateManager.getCurrent();var replay=Flashback.getReplayServer();
         if(state==null || replay==null || Flashback.isExporting())return;
         int tick=TimelineWindow.getCursorTick();boolean enabled=true,keyed=false,hasTrack,focusEnabled=true,focusKey=false;
@@ -103,36 +113,29 @@ public final class LensPanel {
             int f=find(scene,FocusKeyframe.TYPE);
             if(f>=0){var track=scene.keyframeTracks.get(f);focusEnabled=track.enabled;focusKey=track.keyframesByTick.containsKey(tick);}
         }finally{state.release(stamp);}
-        if(!ImGui.collapsingHeader("One Mcoo 镜头",ImGuiTreeNodeFlags.DefaultOpen)){draft=null;owner=null;FocusPicker.collapse();return;}
         if(!ReplayLog.status().isEmpty()){
             ImGui.textUnformatted(ReplayLog.status());
             if(ImGui.smallButton("知道了##omtExport"))ReplayLog.clearStatus();
         }
         if(!enabled || !replay.replayPaused){
             clear();var applied=McooReplayState.current();
+            if(enabled && applied!=null){ImGui.textWrapped(McooCameraState.label(applied.lensId()));LensGuide.draw(applied,true);}
             if(enabled && applied!=null && McooReplayState.film().enabled())ImGui.textDisabled(McooReplayState.film().label());
             if(enabled && applied!=null)LensControls.summary(McooReplayState.reading(),applied.af().continuous());
             ImGui.textDisabled(enabled?"暂停回放后编辑镜头":"请先启用镜头轨道");return;
         }
         if(owner!=null && (state!=owner || sceneIndex!=state.getSceneIndex() || tick!=at))clear();
-        if(!hasTrack){
-            clear();if(ImGui.button("添加镜头轨道"))put(state,tick,McooCameraState.defaults());return;
-        }
+        if(!hasTrack){browse(state,tick,false);return;}
         var sample=LensSampler.sample(state,tick);
         var base=sample.value;
-        if(base==null){
-            clear();if(ImGui.button("在这里添加镜头"))put(state,tick,McooCameraState.defaults());return;
-        }
+        if(base==null){browse(state,tick,true);return;}
         ImGui.pushID("omtProperties");
         try{
             if(LensControls.toggle(sample.enabled)){
                 clear();enable(state,tick,base,!sample.enabled);return;
             }
-            if(!sample.enabled){clear();return;}
+            if(!sample.enabled){clear();ImGui.textWrapped(McooCameraState.label(base.lensId()));LensGuide.draw(base,false);return;}
             var current=draft!=null?draft:sample.composed();
-            var film=LensControls.film(sample.film);
-            if(!film.equals(sample.film) && !film(state,tick,film))
-                com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用胶片轨道");
             var shown=current;
             boolean pickerEnabled=focusEnabled || shown.af().continuous();
             var edited=LensControls.edit(current,()->{
@@ -158,6 +161,10 @@ public final class LensPanel {
                 current=LensSampler.at(state,tick);
                 if(refocus && current!=null)FocusPicker.acquire(state,tick,current,current.af());
             }
+            ImGui.separator();
+            var film=LensControls.film(sample.film);
+            if(!film.equals(sample.film) && !film(state,tick,film))
+                com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用胶片轨道");
             var glass=LensControls.filter(sample.filter,film.enabled());
             if(!glass.equals(sample.filter) && !filter(state,tick,glass))
                 com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用滤镜轨道");
