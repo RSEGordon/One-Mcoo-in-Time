@@ -238,6 +238,13 @@ public final class CameraRegression {
         check(standard.withLens("STANDARD")==standard,"browsing unchanged lens");
         check(standard.withLens("FREE").blades()==6 && standard.withLens("MIRROR").blades()==0,"replay iris diagram");
         check(standard.withLens("SCOPE75").squeeze()==2 && standard.withLens("CINE50").transmissionAt(1.2).equals("T1.3"),"cinema guide");
+        var catalog=ReplayLensNotes.CATALOG;
+        check(catalog.size()==McooCameraState.LENSES.size() && catalog.stream().map(ReplayLensNotes.Entry::id).distinct().count()==catalog.size(),"picker coverage");
+        check(catalog.stream().noneMatch(entry->entry.hint().isBlank() || !McooCameraState.label(entry.id()).equals(entry.name()+" · "+entry.specs())),"picker specs");
+        check(ReplayLensNotes.search("Helios 旋焦").getFirst().id().equals("SWIRL"),"picker combined search");
+        check(ReplayLensNotes.search("甜甜圈").getFirst().id().equals("MIRROR") && ReplayLensNotes.search("微距").getFirst().id().equals("MACRO"),"picker aliases");
+        check(ReplayLensNotes.search("   ").equals(catalog) && ReplayLensNotes.search("no_such_lens").isEmpty(),"picker empty states");
+        check(ReplayLensNotes.search("85mm 人像").stream().anyMatch(entry->entry.id().equals("PRIME")),"picker focal length");
         for(var lens:McooCameraState.LENSES){
             var sample=new McooCameraState(lens,0,0,0,0,0).sanitized();
             check(sample.focalLength()==sample.minMm() && sample.aperture()>=sample.minAperture(),"lens bounds "+lens);

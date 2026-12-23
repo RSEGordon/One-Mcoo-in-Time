@@ -29,7 +29,7 @@ public record McooCameraState(String lensId,double focalLength,double aperture,d
         var lens=LensSpec.valueOf(id);
         return lens.name+" · "+specs(lens);
     }
-    private static String specs(LensSpec lens){return lens.label()+(lens.super35()?" · S35":lens.squeeze>1?" · "+lens.squeeze+"×":lens.mediumFormat()?" · 120":"");}
+    static String specs(LensSpec lens){return lens.label()+(lens.super35()?" · S35":lens.squeeze>1?" · "+lens.squeeze+"×":lens.mediumFormat()?" · 120":"");}
     public String lensSpecs(){return specs(lens());}
     LensSpec lens(){return LensSpec.valueOf(lensId);}
     public McooCameraState withLens(String id){

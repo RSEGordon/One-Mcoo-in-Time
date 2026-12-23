@@ -1,8 +1,123 @@
 package dev.mcoo.time;
 
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+
 /** Short composition notes for the simulated lenses. Kept out of replay/project data. */
 public final class ReplayLensNotes {
     private ReplayLensNotes(){}
+    public enum Group {
+        FILM("135 胶片"), MEDIUM("120 胶片"), ZOOM("摄影变焦"), PRIME("摄影定焦"),
+        CINE("电影镜头"), S35("Super 35"), SCOPE("变形宽银幕"), SPECIAL("特殊镜头");
+        public final String title;
+        Group(String title){this.title=title;}
+
+        private static Group of(LensSpec lens){
+            if(lens.film135())return FILM;
+            if(lens.mediumFormat())return MEDIUM;
+            if(lens.super35())return S35;
+            if(lens.squeeze>1)return SCOPE;
+            return switch(lens){
+                case FISH,MACRO,SHIFT,PANCAKE,PIPE,PURPLE -> SPECIAL;
+                default -> lens.transmission!=1?CINE:lens.min==lens.max?PRIME:ZOOM;
+            };
+        }
+    }
+
+    public record Entry(String id,Group group,String name,String specs,String hint,String keywords){
+        private static Entry of(LensSpec lens){
+            var group=Group.of(lens);
+            String specs=McooCameraState.specs(lens),hint=shortNote(lens);
+            String keywords=String.join(" ",lens.name,specs,group.title,hint,lens.description).toLowerCase(Locale.ROOT);
+            return new Entry(lens.name(),group,lens.name,specs,hint,keywords);
+        }
+    }
+    public static final List<Entry> CATALOG=Arrays.stream(LensSpec.values()).map(Entry::of)
+            .sorted(Comparator.comparing(Entry::group)).toList();
+
+    public static List<Entry> search(String query){
+        if(query.isBlank())return CATALOG;
+        var terms=query.strip().toLowerCase(Locale.ROOT).split("\\s+");
+        return CATALOG.stream().filter(entry->{
+            for(String term:terms)if(!entry.keywords().contains(term))return false;
+            return true;
+        }).toList();
+    }
+
+    private static String shortNote(LensSpec lens){
+        return switch(lens){
+            case FREE -> "自由变焦 · 大范围试构图";
+            case WIDE -> "超广角 · 建筑与大场景";
+            case STANDARD -> "标准变焦 · 日常拍摄";
+            case PRIME -> "轻量人像 · 半身特写";
+            case TELE -> "长焦变焦 · 赛车与飞机";
+            case SUPER -> "超长焦 · 远距离拍机";
+            case AURORA -> "星野广角 · 夜景风光";
+            case STREET -> "街拍广角 · 环境人像";
+            case NOCTURNE -> "超大光圈 · 夜景浅景深";
+            case LUMEN -> "柔和散景 · 自然近景";
+            case VELVET -> "柔润人像 · 逆光特写";
+            case SONNET -> "远摄人像 · 背景压缩";
+            case CINE25 -> "低呼吸广角 · 室内运镜";
+            case CINE35 -> "低呼吸定焦 · 双人中景";
+            case CINE50 -> "高速电影定焦 · 暗光拉焦";
+            case CINEZOOM -> "恒定通光量 · 连续变焦";
+            case SCOPE50 -> "蓝色拉丝 · 夜景车灯";
+            case SCOPE75 -> "琥珀拉丝 · 宽银幕特写";
+            case TRAVEL -> "一镜走天下 · 旅行变焦";
+            case FISH -> "对角线鱼眼 · 夸张透视";
+            case SWIRL -> "八羽怪 · 旋焦人像";
+            case BUBBLE -> "泡泡散景 · 逆光亮边";
+            case MIRROR -> "折返长焦 · 甜甜圈散景";
+            case MACRO -> "微距 · 花草与机械细节";
+            case LUX28 -> "旁轴广角 · 街巷近景";
+            case LUX35 -> "旁轴街拍 · 环境人像";
+            case LUX50 -> "旁轴标头 · 静物与人像";
+            case NOX35 -> "大光圈广角 · 暗光街拍";
+            case NOX50 -> "夜景标头 · 极浅景深";
+            case NOX75 -> "大光圈中长焦 · 夜景人像";
+            case PK20 -> "电影超广角 · 驾驶舱内景";
+            case PK25 -> "电影广角 · 空间推进";
+            case PK35 -> "电影标准视角 · 人物中景";
+            case PK50 -> "电影中近景 · 对话镜头";
+            case PK85 -> "电影人像 · 面部特写";
+            case PK135 -> "电影长焦 · 远处细节";
+            case CY21 -> "康泰时超广角 · 低机位风光";
+            case CY28 -> "好莱坞广角 · 近距离叙事";
+            case CY35 -> "康泰时广角 · 复古夜街";
+            case CY50 -> "六叶忍者星 · 复古标头";
+            case CY85 -> "八叶忍者星 · 复古人像";
+            case CY100 -> "康泰时中长焦 · 局部特写";
+            case SATURN35 -> "中性拉丝 · 宽银幕夜景";
+            case VENUS35 -> "变形广角 · 城市全景";
+            case VENUS50 -> "宽银幕中景 · 双人构图";
+            case VENUS75 -> "变形人像 · 椭圆散景";
+            case VENUS100 -> "变形长焦 · 隔景特写";
+            case VENUS135 -> "高倍率变形 · 远摄特写";
+            case SHIFT -> "移轴镜头 · 建筑构图";
+            case PANCAKE -> "幻想饼干头 · 超大倍率变焦";
+            case PIPE -> "水管头 · 低解析超长焦";
+            case PURPLE -> "紫霞仙子 · 趣味紫边";
+            case OM28 -> "轻巧老广角 · 旅行街拍";
+            case FD35 -> "凹前组风格 · 暖调街景";
+            case TAK50 -> "大姑妈 · 暖调柔光";
+            case JUP9 -> "木星九号 · 柔焦人像";
+            case NIK105 -> "经典人像 · 层次过渡";
+            case HEKTOR -> "旁轴远摄 · 低反差风光";
+            case MF45 -> "645 广角 · 建筑与环境";
+            case MF65 -> "6×7 广角 · 环境人像";
+            case MF80 -> "6×6 标头 · 方形构图";
+            case MF110 -> "中画幅人像 · 柔和焦外";
+            case MF150 -> "中画幅长焦 · 远景压缩";
+            case MF90 -> "6×17 宽幅 · 全景风光";
+            case BRASS85 -> "匹兹伐 · 强旋焦人像";
+            case MF120 -> "中画幅旋焦 · 柔和过渡";
+            case MFOPAL -> "中画幅泡泡散景 · 亮边光斑";
+        };
+    }
+
     public static String forLens(McooCameraState camera){
         return switch(camera.lens()){
             case FREE -> "先固定机位，用大范围变焦试构图。找到喜欢的视野后，可以换到相近焦距的定焦镜头比较焦外。";

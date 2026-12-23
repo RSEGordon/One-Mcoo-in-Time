@@ -96,7 +96,7 @@ public final class LensPanel {
     }
     private static void browse(EditorState state,int tick,boolean hasTrack){
         clear();
-        String choice=LensControls.select(candidate);
+        String choice=LensPicker.select(candidate);
         if(!choice.equals(candidate.lensId()))candidate=McooCameraState.defaults().withLens(choice);
         LensGuide.draw(candidate,false);
         if(ImGui.button(hasTrack?"在这里添加镜头":"添加镜头轨道",-1,0))put(state,tick,candidate);

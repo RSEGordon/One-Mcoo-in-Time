@@ -104,30 +104,9 @@ final class LensControls {
         if(next.automatic() && window)ImGui.textDisabled("AWB · "+McooReplayState.kelvin()+" K");
         return next;
     }
-    static String select(McooCameraState state){
-        String lens=state.lensId(),label=McooCameraState.label(lens);
-        boolean compact=ImGui.calcTextSizeX(label)+ImGui.getFrameHeight()+12>ImGui.getContentRegionAvailX();
-        ImGui.setNextItemWidth(-1);
-        if(ImGui.beginCombo("##omtLens",compact?state.lensName():label)){
-            ImGui.textDisabled("胶片镜头 · 135 / 120");
-            for(var id:McooCameraState.FILM_LENSES){
-                if(ImGui.selectable(McooCameraState.label(id)+"##film"+id,id.equals(lens)))lens=id;
-                if(ImGui.isItemHovered())ImGui.setTooltip(McooCameraState.description(id));
-            }
-            ImGui.separator();ImGui.textDisabled("其他镜头");
-            for(var id:McooCameraState.LENSES){
-                if(McooCameraState.FILM_LENSES.contains(id))continue;
-                if(ImGui.selectable(McooCameraState.label(id)+"##"+id,id.equals(lens)))lens=id;
-                if(ImGui.isItemHovered())ImGui.setTooltip(McooCameraState.description(id));
-            }
-            ImGui.endCombo();
-        }
-        if(compact)ImGui.textWrapped(state.lensSpecs());
-        return lens;
-    }
     static Edit edit(McooCameraState s,Runnable picker){
         boolean window=picker!=null;
-        var picked=s.withLens(select(s));
+        var picked=s.withLens(LensPicker.select(s));
         if(window)LensGuide.draw(picked,picked==s);
         else ImGui.textWrapped(picked.description());
         if(picked!=s)return new Edit(picked,false,null);
