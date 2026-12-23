@@ -182,6 +182,9 @@ final class CameraInput {
     }
 
     private boolean handleModal(KeyEvent event){
+        if(v.album.signing() && event.key()==GLFW_KEY_V && (event.modifiers()&GLFW_MOD_CONTROL)!=0){
+            v.album.pasteSignature(minecraft.keyboardHandler.getClipboard());v.overlay.invalidate();return true;
+        }
         if(v.folders.open){v.folders.key(event.key(),(event.modifiers()&GLFW_MOD_CONTROL)!=0);v.overlay.invalidate();return true;}
         if(v.colorPanel.open){v.colorPanel.key(v,event.key());return true;}
         if(!v.album.typing() && v.signing==null && (event.modifiers()&GLFW_MOD_CONTROL)!=0){

@@ -100,7 +100,7 @@ public final class GalleryClient implements ClientModInitializer {
                 if(!sharing()){works.clear();requested=null;}
                 if(upload!=null && !(upload.op==WALL?hanging():upload.op==PRINT?printing():sharing())){upload=null;status="服务器已关闭此功能";}
                 if(download!=null && !(download.op==WALL?hanging():sharing()))download=null;
-                var view=Viewfinder.active();if(view!=null)view.overlay.invalidate();
+                var view=Viewfinder.active();if(view!=null){view.album.policyChanged();view.overlay.invalidate();}
                 if(view!=null && view.album.showingShared() && sharing()!=wasSharing){
                     view.album.sharedChanged();if(sharing())send(LIST,NONE);
                 }

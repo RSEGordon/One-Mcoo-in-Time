@@ -46,10 +46,13 @@ final class Album {
     private int columns(){return compact?5:3;}
     private int rows(){return compact?4:3;}
     private int pageSize(){return rows()*columns();}
-    private boolean mounting;
-    private PrintMount mount;
-    private BufferedImage framePreview;
-    private volatile int previewTicket;
+    private MountEditor mount;
+    private void closeMount(){if(mount!=null)mount.close();mount=null;}
+    private static boolean canMount(){return GalleryClient.hanging() || GalleryClient.printing();}
+    void policyChanged(){
+        if(share.printing && !GalleryClient.printing())share.reset();
+        if(!canMount())closeMount();
+    }
     private boolean digital(){return body==CameraKit.Body.DIGITAL || body==CameraKit.Body.ACTION;}
     private static final Color GOLD=new Color(MediaTheme.ACCENT),PANEL=new Color(MediaTheme.PANEL),FAINT=new Color(MediaTheme.MUTED);
     private List<Path> rolls=List.of();
@@ -65,17 +68,28 @@ final class Album {
     private final SharedAlbum shared=new SharedAlbum();
     private final AlbumShare share=new AlbumShare();
     private String draft;
-    boolean typing(){return draft!=null;}
-    void type(int codepoint){if(typing() && !Character.isISOControl(codepoint) && draft.codePointCount(0,draft.length())<36)draft+=Character.toString(codepoint);}
+    boolean signing(){return mount!=null && mount.typing();}
+    boolean typing(){return draft!=null || signing();}
+    void pasteSignature(String text){if(signing())mount.type(text);}
+    void type(int codepoint){
+        if(signing())mount.type(Character.toString(codepoint));
+        else if(draft!=null && !Character.isISOControl(codepoint) && draft.codePointCount(0,draft.length())<36)draft+=Character.toString(codepoint);
+    }
     private volatile BufferedImage[] cells;
-    Object state() {return shared.active?shared.state():share.state(page);}
-    void close() {shared.close();share.reset();open=strip=shelf=mounting=false;revision++;stripTicket++;previewTicket++;page=null;photos=all=legacy=List.of();cells=stripCells=null;framePreview=null;library=null;}
+    Object state() {
+        if(shared.active)return shared.state();
+        var current=page;
+        if(share.printing && current!=null)share.prepareMap(current.image,reader);
+        if(mount!=null && !share.printing)return mount.state();
+        return share.state(current);
+    }
+    void close() {shared.close();share.reset();closeMount();open=strip=shelf=false;revision++;stripTicket++;page=null;photos=all=legacy=List.of();cells=stripCells=null;library=null;}
     private Recipe custom;
     private int style;
     private Recipe recipe(){return style==Recipe.PRESETS.length?custom:Recipe.PRESETS[style];}
     void show(Path folder,Recipe current,CameraKit.Body camera) {
         shared.close();share.reset();photos=all=legacy=List.of();cells=null;raws=Set.of();
-        body=camera;category=0;mounting=false;loading=true;filmOnly=camera==CameraKit.Body.FILM;roll=-1;rolls=List.of();
+        body=camera;category=0;closeMount();loading=true;filmOnly=camera==CameraKit.Body.FILM;roll=-1;rolls=List.of();
         compact=CameraKit.INSTANCE.ui.flag("compact");
         shelf=filmOnly;strip=positive=false;loadedRoll=-1;stripCells=null;
         custom=current;
@@ -237,7 +251,7 @@ final class Album {
     void click(double x,double y,int w,int h,boolean back,boolean twice){
         release();
         if(back){key(GLFW_KEY_ESCAPE);return;}
-        if(typing()){key(GLFW_KEY_ENTER);return;}
+        if(draft!=null){key(GLFW_KEY_ENTER);return;}
         int px=(int)(x*w),py=(int)(y*h);
         if(shared.active){shared.click(px,py,w,h,twice);return;}
         if(loading || saving)return;
@@ -247,12 +261,8 @@ final class Album {
             return;
         }
         if(confirm){if(py>=h/2 && py<h/2+45 && Math.abs(px-w/2)<160)key(px<w/2?GLFW_KEY_ESCAPE:GLFW_KEY_ENTER);return;}
-        if(mounting){
-            for(int i=0;i<9;i++)if(matButton(i,w,h).contains(px,py)){
-                if(i<5)changeMat(i,0);else if(i<7)changeMat(mount.style(),i==5?-1:1);
-                else key(i==7?GLFW_KEY_ENTER:GLFW_KEY_F9);
-                return;
-            }
+        if(mount!=null){
+            int code=mount.click(px,py,w,h);if(code!=0)key(code);
             return;
         }
         if(shelf){
@@ -318,12 +328,29 @@ final class Album {
         if(k==GLFW_KEY_SPACE && !typing())k=GLFW_KEY_ENTER;
         if(shared.active){shared.key(k);return;}
         if(loading){if(k==GLFW_KEY_ESCAPE || k==GLFW_KEY_BACKSPACE)close();return;}
-        if(mounting){
+        if(share.confirming){
+            if(k==GLFW_KEY_ESCAPE || k==GLFW_KEY_BACKSPACE)share.reset();
+            else if(k==GLFW_KEY_ENTER || k==(share.printing?GLFW_KEY_M:GLFW_KEY_U)){
+                if(share.printing){
+                    if(!GalleryClient.printing()){policyChanged();return;}
+                    if(!share.ready())return;
+                    if(mount!=null){mount.selected().save();closeMount();}
+                }
+                share.publish(page.image,reader);
+            }
+            return;
+        }
+        if(mount!=null){
+            if(mount.typing()){mount.edit(k);return;}
             switch(k){
-                case GLFW_KEY_ESCAPE,GLFW_KEY_BACKSPACE -> {mounting=false;previewTicket++;framePreview=null;}
-                case GLFW_KEY_LEFT,GLFW_KEY_RIGHT -> changeMat(Math.floorMod(mount.style()+(k==GLFW_KEY_LEFT?-1:1),PrintMount.NAMES.length),0);
-                case GLFW_KEY_UP,GLFW_KEY_DOWN -> changeMat(mount.style(),k==GLFW_KEY_UP?1:-1);
-                case GLFW_KEY_ENTER,GLFW_KEY_F9 -> {mount.save();mounting=false;previewTicket++;framePreview=null;if(k==GLFW_KEY_F9)key(k);}
+                case GLFW_KEY_ESCAPE,GLFW_KEY_BACKSPACE -> closeMount();
+                case GLFW_KEY_M -> {if(GalleryClient.printing())share.ask(mount.selected());}
+                case GLFW_KEY_ENTER,GLFW_KEY_F9 -> {
+                    if(k==GLFW_KEY_F9 && !GalleryClient.hanging())return;
+                    mount.selected().save();closeMount();
+                    if(k==GLFW_KEY_F9)key(k);else share.message("已保存装裱样式");
+                }
+                default -> mount.edit(k);
             }
             return;
         }
@@ -337,11 +364,6 @@ final class Album {
             return;
         }
         if(confirm){if(k==GLFW_KEY_ENTER)manage(k);else confirm=false;return;}
-        if(share.confirming){
-            if(k==GLFW_KEY_ESCAPE || k==GLFW_KEY_BACKSPACE)share.reset();
-            else if(k==GLFW_KEY_ENTER || k==(share.printing?GLFW_KEY_M:GLFW_KEY_U))share.publish(page.image,reader);
-            return;
-        }
         if(k==GLFW_KEY_TAB && !saving && !strip){openShared();return;}
         if(k==GLFW_KEY_F7 && !saving && !strip && !shelf && !develop){
             var finder=Viewfinder.active();
@@ -425,14 +447,14 @@ final class Album {
             boolean map=k==GLFW_KEY_M;
             if(map?!GalleryClient.printing():!GalleryClient.sharing()){share.message("本服未启用该功能 · /omt 查看");return;}
             if(grid){grid=false;reset();load();}
-            share.ask(map);return;
+            share.ask(map?PrintMount.current():null);return;
         }
         if(k==GLFW_KEY_P && !grid && !develop && !filmOnly && page.image!=null){
             net.minecraft.client.Minecraft.getInstance().setScreenAndShow(new DirectSendScreen(Viewfinder.active(),page.image));return;
         }
         if(k==GLFW_KEY_B && !grid && !develop && page.image!=null){
-            if(!GalleryClient.hanging()){share.message("本服未启用挂画 · /omt 查看");return;}
-            mounting=true;mount=PrintMount.current();changeMat(mount.style(),0);return;
+            if(!canMount()){share.message("本服未启用挂画或印图 · /omt status");return;}
+            mount=new MountEditor(page.image,reader);return;
         }
         if(!grid && !develop && FilmRoll.published(photos.get(index).getParent())){
             if(k==GLFW_KEY_P || k==GLFW_KEY_C){exportFilm(k==GLFW_KEY_C);return;}
@@ -485,7 +507,8 @@ final class Album {
             items.add(new Action(filmOnly?"G 胶片条":"G 索引",GLFW_KEY_G));items.add(new Action("X 放大",GLFW_KEY_X));
             if(filmOnly){items.add(new Action("P 扫描",GLFW_KEY_P));items.add(new Action("C 裁片",GLFW_KEY_C));}
             else if(!photos.isEmpty() && raws.contains(photos.get(index)))items.add(new Action("D 显影",GLFW_KEY_D));
-            if(GalleryClient.hanging()){items.add(new Action("B 装裱",GLFW_KEY_B));items.add(new Action("F9 挂画",GLFW_KEY_F9));}
+            if(canMount())items.add(new Action("B 装裱",GLFW_KEY_B));
+            if(GalleryClient.hanging())items.add(new Action("F9 挂画",GLFW_KEY_F9));
             items.add(new Action(!photos.isEmpty() && library.favorite(photos.get(index))?"S 取消收藏":"S 收藏",GLFW_KEY_S));
              if(!filmOnly)items.add(new Action("Del 删除",GLFW_KEY_DELETE));
              if(!filmOnly && GalleryClient.direct())items.add(new Action("P 私人发送",GLFW_KEY_P));
@@ -505,42 +528,13 @@ final class Album {
         if(length>r.width-8)g.setFont(g.getFont().deriveFont(14f*(r.width-8)/length));
         g.drawString(text,r.x+(r.width-g.getFontMetrics().stringWidth(text))/2,r.y+r.height/2+5);
     }
-    private void changeMat(int style,int delta){
-        mount=new PrintMount(style,Math.clamp(mount.padding()+delta,0,16));
-        var selected=mount;var source=page.image;int ticket=++previewTicket;
-        reader.execute(()->{
-            if(ticket!=previewTicket)return;
-            var paper=selected.render(source,512);
-            net.minecraft.client.Minecraft.getInstance().execute(()->{
-                if(ticket!=previewTicket || !mounting)return;
-                framePreview=paper;page=new Page(source,page.caption,"");
-            });
-        });
-    }
-    private static Rectangle matButton(int i,int w,int h){
-        if(i<5)return new Rectangle(w/2-325+i*130,h-152,124,36);
-        if(i<7)return new Rectangle(w/2+(i==5?-158:112),h-107,46,35);
-        return new Rectangle(w/2-172+(i-7)*172,h-59,166,39);
-    }
-    private void paintMount(Graphics2D g,int w,int h){
-        int size=Math.min(512,Math.min(w-95,h-240)),y=(h-148-size)/2;
-        g.setColor(GOLD);g.setFont(new Font("SansSerif",Font.BOLD,18));g.drawString("照片装裱    /    "+PrintMount.NAMES[mount.style()],20,30);
-        g.setColor(FAINT);g.setFont(new Font("SansSerif",Font.PLAIN,14));g.drawString("← → 选样式    ↑ ↓ 调边距    Esc 取消",w-270,30);
-        int x=(w-size)/2;g.setColor(FAINT);g.drawString("全服挂画   256 × 256   ·   服务器保存",x,y-9);
-        g.setColor(Color.BLACK);g.fillRoundRect(x-5,y-4,size+10,size+10,5,5);
-        if(framePreview!=null){g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);g.drawImage(framePreview,x,y,size,size,null);}
-        for(int i=0;i<5;i++)chip(g,matButton(i,w,h),PrintMount.NAMES[i],i==mount.style());
-        if(mount.style()!=4){
-            chip(g,matButton(5,w,h),"−",false);chip(g,matButton(6,w,h),"+",false);g.setColor(FAINT);g.drawString("边距   "+mount.padding()+" / 128",w/2-47,h-84);
-        }
-        chip(g,matButton(7,w,h),"空格 / Enter 保存样式",true);chip(g,matButton(8,w,h),"F9   挂画 / 取下",false);
-    }
     void paint(Graphics2D g,int w,int h) {
         Page p=page;var list=photos;
         g.setColor(new Color(MediaTheme.BACKGROUND));g.fillRect(0,0,w,h);
         if(shared.active){shared.paint(g,w,h);return;}
         if(p==null)return;
-        if(mounting){paintMount(g,w,h);return;}
+        if(share.printing){share.paintMap(g,w,h,mount!=null,p.image==null?p.status:"");return;}
+        if(mount!=null){mount.paint(g,w,h);return;}
         if(shelf){FilmDesk.shelf(g,rolls,roll,w,h);chip(g,localTab(),"本地胶卷",true);chip(g,sharedTab(),"本服共享",false);return;}
         if(strip && !list.isEmpty()){desk.paint(g,w,h,list,stripCells,p.image,positive,saving?"正在导出…":p.status);return;}
         if(grid && cells!=null) {
@@ -590,14 +584,14 @@ final class Album {
             g.setColor(FAINT);g.drawString(list.get(index).getFileName().toString(),w/2-155,h/2-18);
             chip(g,new Rectangle(w/2-160,h/2+4,152,39),"Esc 取消",false);chip(g,new Rectangle(w/2+8,h/2+4,152,39),"空格 / Enter 删除",true);}
         if(typing()){g.setColor(Color.BLACK);g.fillRect(0,h/2-44,w,88);g.setColor(Color.WHITE);g.drawString("拍摄备注   /   左键或 Enter 保存   右键或 Esc 取消",30,h/2-12);g.drawString(draft+"_",30,h/2+19);}
-        if(share.confirming){
+        if(share.confirming && !share.printing){
             g.setColor(new Color(9,13,19,248));g.fillRoundRect(w/2-250,h-159,500,151,14,14);
             g.setColor(GOLD);g.setFont(new Font("SansSerif",Font.BOLD,18));
-            g.drawString(share.printing?"打印为锁定地图画？":develop?"分享当前显影效果？":"分享这张照片？",w/2-222,h-127);
+            g.drawString(develop?"分享当前显影效果？":"分享这张照片？",w/2-222,h-127);
             g.setColor(FAINT);g.setFont(new Font("SansSerif",Font.PLAIN,15));
-            g.drawString(share.printing?"128 × 128 原版地图 · 生存消耗一张空地图，创造模式免费":"本服玩家均可下载 · 仅发送整张 JPEG，不含 RAW、备注和评分",w/2-222,h-98);
+            g.drawString("本服玩家均可下载 · 仅发送整张 JPEG，不含 RAW、备注和评分",w/2-222,h-98);
             chip(g,AlbumShare.button(w,h,false),"Esc   取消",false);
-            chip(g,AlbumShare.button(w,h,true),p.image==null?"等待照片载入":share.printing?"空格 / Enter 确认打印":"空格 / Enter 确认分享",p.image!=null);
+            chip(g,AlbumShare.button(w,h,true),p.image==null?"等待照片载入":"空格 / Enter 确认分享",p.image!=null);
         }
     }
 }

@@ -16,10 +16,43 @@ final class AlbumShare {
     private String notice="";
     private long until;
     private int revision;
+    private PrintMount paper;
+    private MapPalette.Proof proof;
+    private boolean preparing;
 
     static Rectangle button(int w,int h,boolean yes){return new Rectangle(w/2+(yes?8:-222),h-71,214,43);}
-    void reset(){revision++;confirming=transferring=false;notice="";}
-    void ask(boolean map){if(!encoding){reset();confirming=true;printing=map;}}
+    void reset(){revision++;confirming=printing=transferring=preparing=false;paper=null;proof=null;notice="";}
+    void ask(PrintMount mat){if(!encoding){reset();confirming=true;printing=mat!=null;paper=mat;}}
+    boolean ready(){return proof!=null;}
+    void prepareMap(BufferedImage image,Executor reader){
+        if(!printing || image==null || preparing || ready())return;
+        preparing=true;int ticket=revision;var mat=paper;
+        reader.execute(()->{
+            MapPalette.Proof result;
+            try{result=MapPalette.proof(image,mat);}catch(RuntimeException error){result=null;}
+            var prepared=result;
+            Minecraft.getInstance().execute(()->{
+                if(ticket!=revision)return;
+                if(prepared==null){reset();message("无法生成地图预览");return;}
+                proof=prepared;preparing=false;
+            });
+        });
+    }
+    void paintMap(Graphics2D g,int w,int h,boolean editing,String pending){
+        g.setColor(new Color(MediaTheme.BACKGROUND));g.fillRect(0,0,w,h);
+        int size=Math.min(512,(h-208)/128*128),x=(w-size)/2,y=(h-110-size)/2;
+        g.setColor(new Color(MediaTheme.ACCENT));g.setFont(new Font("SansSerif",Font.BOLD,18));
+        g.drawString("地图印画   /   "+PrintMount.NAMES[paper.style()],22,32);
+        g.setColor(new Color(MediaTheme.MUTED));g.setFont(new Font("SansSerif",Font.PLAIN,14));
+        g.drawString("原版色板   ·   128 × 128   ·   锁定地图",w-283,32);
+        if(ready()){
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            g.drawImage(proof.preview(),x,y,size,size,null);
+        }else g.drawString(pending.isEmpty()?"正在生成地图预览…":pending,w/2-70,h/2-50);
+        g.drawString("生存模式消耗一张空地图   ·   创造模式免费",w/2-135,h-92);
+        Album.chip(g,button(w,h,false),editing?"Esc 返回装裱":"Esc 取消",false);
+        Album.chip(g,button(w,h,true),ready()?"M / Enter 确认印图":"等待预览",ready());
+    }
     void message(String text){notice=text;until=System.nanoTime()+3_000_000_000L;}
     void feedback(String result){
         message(result);transferring=result.startsWith("正在上传") || result.startsWith("已请求取下");
@@ -35,20 +68,23 @@ final class AlbumShare {
         }
         return System.nanoTime()<until?notice:"";
     }
-    Object state(Object page){String text=status();return text.isEmpty()?page:text;}
+    Object state(Object page){if(proof!=null)return proof;String text=status();return text.isEmpty()?page:text;}
     void publish(BufferedImage image,Executor reader){
         if(image==null || encoding)return;
-        boolean map=printing;
-        confirming=false;encoding=true;message(map?"正在转换地图颜色…":"正在生成分享副本…");
+        if(printing){
+            if(!ready())return;
+            var data=proof.pixels();reset();feedback(GalleryClient.upload(PRINT,NONE,data));return;
+        }
+        confirming=false;encoding=true;message("正在生成分享副本…");
         var mc=Minecraft.getInstance();var connection=mc.getConnection();int ticket=revision;
         reader.execute(()->{
             byte[] encoded;
-            try{encoded=map?MapPalette.convert(image):jpeg(image);}catch(IOException | RuntimeException e){encoded=null;}
+            try{encoded=jpeg(image);}catch(IOException | RuntimeException e){encoded=null;}
             byte[] data=encoded;
             mc.execute(()->{
                 encoding=false;
                 if(mc.getConnection()!=connection || connection==null)return;
-                String result=data==null?"生成副本失败":GalleryClient.upload(map?PRINT:PHOTO,NONE,data);
+                String result=data==null?"生成副本失败":GalleryClient.upload(PHOTO,NONE,data);
                 if(revision==ticket)feedback(result);
                 else RideRecorder.hint(result);
             });

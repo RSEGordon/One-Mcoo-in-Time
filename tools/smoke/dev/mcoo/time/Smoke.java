@@ -62,6 +62,7 @@ public final class Smoke {
         if(Boolean.getBoolean("mcoo.soundTest")){SoundTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.mediaTest")){MediaTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.albumTest")){AlbumTest.tick(mc);return;}
+        if(Boolean.getBoolean("mcoo.mountTest")){MountTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.bench")){VideoBench.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.fieldTest")){FieldTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.videoAspect")){VideoAspectTest.tick(mc);return;}
