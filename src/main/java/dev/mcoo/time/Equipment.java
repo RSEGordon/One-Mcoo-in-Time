@@ -80,7 +80,8 @@ final class Equipment {
         if(tab==FLASH)return FlashShelf.hit(kit.body,x,y);
         if(tab==4 && kit.digital() && x>=18 && x<374 && y>=347 && y<433)return y<390?23:24;
         if(tab==1 && x>=18 && x<374 && y>=288 && y<456){int n=2*((y-288)/28)+(x-18)/178;return n<groups().length?40+groups()[n]:-1;}
-        if(tab==2){int item=FilmShelf.hit(x,y);if(item!=-1)return item;}
+        if(tab==2 && x>=18 && x<350 && y>=417 && y<459)return 85;
+        if(tab==2){int item=FilmShelf.hit(x,y,media.length);if(item!=-1)return item;}
         if(tab==2 && kit.locked() && x>=361 && x<515 && y>=417 && y<459)return 84;
         if(tab==1 && x>=18 && x<374 && y>=104 && y<270)return 70;
         if(tab==1 && list.length>PER_PAGE && x>=390 && x<520 && y>=417 && y<459)return x<455?71:72;
@@ -142,6 +143,11 @@ final class Equipment {
         }
     }
     void choose(Viewfinder v,int hit) {
+        if(hit==85 && tab==2){
+            if(!kit.toggleProcess())v.notify(kit.locked() || Capture.busy()?"曝光后整卷锁定冲洗方式":"此胶卷仅支持正常冲洗");
+            v.overlay.invalidate();
+            return;
+        }
         if(hit==84 && tab==2 && kit.locked()){open=false;v.settings.rewind(v);return;}
         if((tab==2 || tab==5) && hit>=0 && hit<count() && media[hit]!=kit.stock() && !kit.canChange()){
             v.notify(kit.blockedChange());return;
@@ -259,7 +265,7 @@ final class Equipment {
                 var l=list[first+i];title=l.name+"   "+l.label();sub=l.description+(l.blades==0?"":"    /    "+l.blades+" 叶");
                 if(kit.body==Body.FILM && kit.imageCircle && l.circle()>0 && l.circle()<Math.hypot(kit.gate.width,kit.gate.height))sub="像场 Ø"+(int)l.circle()+" mm   ·   当前画幅有暗角";
             } else if(tab==5) {
-                var s=media[i];title=s.name;sub="ISO "+s.iso+"    "+kit.left(s)+" / "+kit.capacity()+" EXP    "+(s.chroma==0?"黑白":s.contrast>1.3?"高反差":s.contrast<1?"柔和":"标准");
+                var s=media[i];title=s.name;sub="ISO "+s.iso+"    "+kit.left(s)+" / "+kit.capacity()+" EXP    "+(s.mono()?"黑白":s.contrast>1.3?"高反差":s.contrast<1?"柔和":"标准");
             } else if(tab==4) {
                 title=switch(i) {
                     case 0 -> "照片    "+kit.selected().label;

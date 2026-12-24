@@ -493,6 +493,8 @@ final class FinderDisplay {
         int x=24,y=h-148;
         String signal=v.histogram.linear?(v.session.ae.signal==2?"高光":"线性"):"显示";
         text((v.kit.meter==3 && v.session.ae.mode!=Exposure.Mode.AUTO?"":signal+" · ")+(v.kit.meter==3 && v.session.ae.mode==Exposure.Mode.AUTO?"平均测光":v.kit.meterName()),x+100,y-14,16,WHITE);
+        if(Double.isFinite(v.histogram.sceneSpan))
+            text(String.format(java.util.Locale.ROOT,"P1–P99   %.1f EV",v.histogram.sceneSpan),x+100,y-36,15,WHITE);
         box(x,y,204,78,PANEL);
         g.setStroke(new BasicStroke(1));
         g.setColor(new Color(255,255,255,68));

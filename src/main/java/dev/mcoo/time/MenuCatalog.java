@@ -142,7 +142,27 @@ final class MenuCatalog {
             Item calibration=Capture.supportsHdr()?choice("光影线性校准",v.calibration(),-12,12,i->String.format(java.util.Locale.ROOT,"%+.1f EV",i/3.),v::calibrate):action("光影线性校准","无 HDR",null);
             Item ev=choice("曝光补偿",v.session.thirds,-12,12,i->String.format(java.util.Locale.ROOT,"%+.1f EV",i/3f),i->v.session.thirds=i);
             Item metering=choices("测光模式",k.meter,new String[]{"平均","中央重点","点测光","光影原生"},i->k.meter=i);
-            Item meter=group("测光",metering,signal,calibration);
+            var profile=Capture.supportsHdr()?IrisReplay.profile():null;
+            var alignment=profile==null?null:profile.automatic();
+            Item measure=profile==null?action("光影一键标定","需要兼容的 HDR 光影",null):
+                    action("光影一键标定",alignment==null?"Bloom 前 · 自动检测":"重新标定 · "+profile.label(),
+                            ()->{close.run();v.probe.start(profile);});
+            Item input=profile==null?action("HDR 输入基准","无 HDR",null):alignment!=null?
+                    group("HDR 输入基准",action("光影取样","Bloom 前 · 自动",null),
+                            action("光影配置",profile.label(),null),
+                            action("RGB 修正 · EV",String.format(java.util.Locale.ROOT,"%+.3f / %+.3f / %+.3f",
+                                    profile.ev(0),profile.ev(1),profile.ev(2)),null),
+                            action("手动定标","请先撤销自动标定",null)):
+                    group("HDR 输入基准",
+                        choices("光影取样",profile.reference()?1:0,new String[]{"原取样","Bloom 前"},i->{close.run();v.inputMode(profile,i);}),
+                        action("光影配置",profile.label(),null),
+                        action("18% 灰卡定标",profile.reference()?"曝光和白平衡":"请选 Bloom 前",
+                                profile.reference()?()->{close.run();v.greyCard(profile);}:null),
+                        action("复位输入增益",String.format(java.util.Locale.ROOT,"%+.3f EV",profile.level()/1000.),
+                                profile.reference()?()->{close.run();v.inputMode(profile,2);}:null));
+            Item meter=alignment==null?group("测光",metering,signal,calibration,input,measure):
+                    group("测光",metering,signal,calibration,input,measure,
+                            action("撤销自动标定","恢复手动设置",()->{close.run();v.probe.undo(profile);}));
             Item wb=choice("白平衡 · W",v.session.white,0,CameraSession.TEMPS.length-1,v::whiteName,i->v.session.white=i);
             Item look=choices("创意外观",v.session.look,CameraSession.LOOKS,i->v.session.look=i);
             var colorGroups=List.of(still?group("曝光",bulb,iso,auto):group("曝光",iso,auto),

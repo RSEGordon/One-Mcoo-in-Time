@@ -38,10 +38,12 @@ final class BayerTest {
                 var preview=Negative.read(file,0,0,1280,Recipe.PRESETS[0]);check(preview.asShot()==4300,"custom WB");
                 javax.imageio.ImageIO.write(preview.image(),"png",dir.getParent().resolve("internal.png").toFile());
                 System.out.println("STABLE Bayer + PNG "+preview.caption());
-                v.kit.photo=Capture.Format.DNG_ONLY;v.shutterButton();
+                v.kit.photo=Capture.Format.BOTH;v.shutterButton();
             }
             case 96 -> {
-                check(Negative.read(last(".dng"),0,0,1280,Recipe.PRESETS[0]).asShot()==5600,"linear");
+                check(Negative.read(last(".dng"),0,0,1280,Recipe.PRESETS[0]).asShot()==4300,"linear");
+                check(Negative.read(last(".exr"),0,0,1280,Recipe.PRESETS[0]).asShot()==4300,"float");
+                System.out.println("STABLE Linear DNG and EXR as-shot 4300 K");
                 v.kit.photo=Capture.Format.BAYER_ONLY;v.session.timing.aspect=3;v.session.ae.customK=7200;v.session.ae.tint=4;
                 v.session.sensitivity=9;v.shutterButton();
             }

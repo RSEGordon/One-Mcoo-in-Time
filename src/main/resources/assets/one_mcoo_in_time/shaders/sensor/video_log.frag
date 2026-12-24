@@ -8,7 +8,7 @@ out uvec2 result;
 float encode(float x){
     if(sony){
         float code=x<.01125?95.+x*(171.2102946929-95.)/.01125:420.+261.5*log((x+.01)/.19)/log(10.);
-        return clamp((code-64.)/876.,0.,1.);
+        return (clamp(code,4.,1019.)-64.)/876.;
     }
     float p=sqrt(min(x,32.)/32.)*8192.;
     int i=min(int(p),8191);
@@ -38,11 +38,11 @@ void main(){
     if(i<pixels){
         ivec2 p=ivec2(i%size.x,i/size.x);
         vec2 y=vec2(dot(signal(p),luma),dot(signal(p+ivec2(1,0)),luma));
-        result=uvec2(round(64.+876.*y));
+        result=uvec2(clamp(round(64.+876.*y),4.,1019.));
     }else{
         i-=pixels;
         bool cb=i<pixels/2;
         if(!cb)i-=pixels/2;
-        result=uvec2(round(512.+896.*vec2(chroma(i,size.x,cb),chroma(i+1,size.x,cb))));
+        result=uvec2(clamp(round(512.+896.*vec2(chroma(i,size.x,cb),chroma(i+1,size.x,cb))),4.,1019.));
     }
 }

@@ -119,7 +119,7 @@ public final class CameraRegression {
         check(Gate.FULL.length()==252 && Gate.M66.length()==720,"legacy roll units");
         check(LensSpec.TRAVEL.maximum(28)==4 && LensSpec.TRAVEL.maximum(220)==8,"zoom aperture limits");
         check(Stock.VELVIA.iso==50 && Stock.COLOR.capacity==8,"film and paper metadata");
-        check(ReplayFilm.STOCKS.size()==18 && !new ReplayFilm("COLOR",100,100).enabled(),"film excludes instant paper");
+        check(ReplayFilm.STOCKS.size()==23 && ReplayFilm.STOCKS.contains("AERO") && !new ReplayFilm("COLOR",100,100).enabled(),"film excludes instant paper");
         check(ReplayFilm.previewFrame(10,24)==12 && ReplayFilm.previewFrame(10,60)==30,"paused grain clock");
         check(new ReplayFilm("NIGHT",-1,500).equals(new ReplayFilm("NIGHT",0,200)),"film control bounds");
         for(var lens:LensSpec.values()){
@@ -131,6 +131,42 @@ public final class CameraRegression {
         }
         check(LensSpec.BRASS85.filmMount(Gate.FULL) && LensSpec.BRASS85.swirl()>LensSpec.SWIRL.swirl(),"Petzval");
         check(LensSpec.MF120.filmMount(Gate.M67) && LensSpec.MFOPAL.bubble() && LensSpec.MF90.filmMount(Gate.XPAN),"120 bokeh");
+        check(Stock.SFX.infraredProxy() && Stock.SFX.mono() && Stock.AERO.aerochrome() && Stock.REDSCALE.redscale(),"special film profiles");
+        check(FilmShelf.hit(30,330,Medium.SLIDE.stocks().length)==6 && Medium.SLIDE.stocks()[6]==Stock.AERO,"Aerochrome shelf");
+        for(int width:new int[]{720,800,1000,1920})for(var tab:AlbumTabs.values()){
+            var box=tab.bounds(width);
+            check(AlbumTabs.hit((int)box.getCenterX(),25,width)==tab,"playback tab "+tab);
+        }
+        check(!FilmDesk.negative(java.nio.file.Path.of("ROLL_test_CROSS_135_Kodak_Portra_400"))
+                && FilmDesk.negative(java.nio.file.Path.of("ROLL_test_CROSS_135_Ektachrome_E100"))
+                && FilmDesk.negative(java.nio.file.Path.of("ROLL_test_135_Kodak_Portra_400")),"archived film polarity");
+        check(FilmProcess.cross(Stock.PORTRA)==FilmProcess.POSITIVE && FilmProcess.cross(Stock.E100)==FilmProcess.NEGATIVE,"cross process directions");
+        for(var fixed:java.util.List.of(Stock.AERO,Stock.K64,Stock.SCALA,Stock.TRIX,Stock.COLOR))
+            check(FilmProcess.cross(fixed)==FilmProcess.NORMAL,"fixed process "+fixed);
+        check(Stock.ACROS.grainPitchMm()<Stock.HP5.grainPitchMm()
+                && Stock.HP5.grainPitchMm()<Stock.DELTA.grainPitchMm()
+                && Stock.PORTRA.grainPitchMm()<Stock.TRIX.grainPitchMm(),"grain scale by stock");
+        check(Stock.NIGHT.redHalation() && Stock.CINED.redHalation() && !Stock.DAY.redHalation(),"800T red halation profile");
+        check(!LensSpec.BLOOM.filmMount(Gate.FULL) && LensSpec.BLOOM.swirl()>LensSpec.SWIRL.swirl(),"digital Bloom lens");
+        check(!dev.mcoo.time.render.ShaderSource.FRAGMENT.text().contains("#include"),"film shader expansion");
+        for(var stock:Stock.values()) {
+            var curve=stock.curve;
+            if(stock.medium!=Medium.PAPER){
+                check(curve.shadows()>0 && curve.highlights()>0 && Math.abs(curve.coupling())<.5,"density range "+stock);
+                check(stock.mono()==(stock.medium==Medium.SILVER || stock==Stock.SCALA),"silver image "+stock);
+                check(curve.paperChroma()==0,"no print grading "+stock);
+            }
+            check(stock.iso>0 && stock.red>0 && stock.green>0 && stock.blue>0 && stock.contrast>0 && stock.grain>=0,"film response "+stock);
+            check(Math.pow(Math.max(1,10),-stock.loss)<=1,"reciprocity "+stock);
+        }
+        for(var lens:LensSpec.values()) for(double aspect:new double[]{1,16./9,9./16,2.39}) {
+            double width=lens.super35()?24.9:36,height=lens.super35()?18.675:24;
+            for(double mm:new double[]{lens.min,(lens.min+lens.max)/2.,lens.max}) {
+                double f=LensCalibration.verticalFov(width,height,lens.squeeze,mm,aspect);
+                double back=LensCalibration.focalFromVerticalFov(width,height,lens.squeeze,f,aspect);
+                check(Math.abs(back-mm)<1e-8*Math.max(1,mm),"focal calibration "+lens);
+            }
+        }
         for(var shader:ShaderSource.values()){
             String text=shader.text();
             check(text.startsWith("#version 330 core") && text.contains("void main(") && !text.contains("#include"),shader.name());
@@ -262,16 +298,18 @@ public final class CameraRegression {
     }
     public static void main(String[] args) throws Exception {
         BayerRegression.run();
+        PhotometryRegression.run();
+        RangeRegression.run();
         GalleryDirectRegression.run();
         MountRegression.run();
         replayLens();replayExposure();
         selection();
         for(var curve:CameraCurve.ALL){
-            int last=-1;byte[] pixel=new byte[6];
+            float last=-1;float[] pixel=new float[3];
             for(float x:new float[]{0,.001f,.01f,.18f,1,4,16}){
-                curve.encode(x,x,x,pixel,0);int code=(pixel[0]&255)+256*(pixel[1]&255);
+                curve.transform(x,x,x,pixel,0);float code=pixel[0];
                 check(code>=last,curve.id+" monotonicity");last=code;
-                if(x==.18f)check(Math.abs(code/65535.-curve.grey)<.001,curve.id+" middle grey");
+                if(x==.18f)check(Math.abs(code-curve.grey)<.001,curve.id+" middle grey");
             }
         }
         for(boolean tiles:new boolean[]{true,false}){

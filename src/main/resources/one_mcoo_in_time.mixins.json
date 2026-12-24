@@ -3,6 +3,6 @@
   "package": "dev.mcoo.time.mixin",
   "plugin": "dev.mcoo.time.OptionalMixins",
   "compatibilityLevel": "JAVA_21",
-  "client": ["Keys", "Keyboard", "ActionMouse", "AudioBuffer", "AudioChannel", "Gallery", "Composite", "FinalFrame", "Lens", "FlySeat", "HideHud", "HidePlayerNames", "StillTarget", "IrisHands", "SchematicSize", "DistantTerrain"],
+  "client": ["Keys", "Keyboard", "ActionMouse", "AudioBuffer", "AudioChannel", "Gallery", "Composite", "FinalFrame", "Lens", "FlySeat", "HideHud", "HidePlayerNames", "StillTarget", "IrisHands", "SchematicSize", "DistantTerrain", "PlantMaterials", "AnimalIds"],
   "injectors": { "defaultRequire": 1 }
 }

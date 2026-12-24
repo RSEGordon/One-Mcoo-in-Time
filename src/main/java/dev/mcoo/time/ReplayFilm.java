@@ -16,7 +16,7 @@ public record ReplayFilm(String stockId,int grain,int halo) {
     public String label(){return enabled()?stock().name:"关闭 · 数码";}
     public String description(){
         if(!enabled())return "";
-        var s=stock();return s.medium.label+" · "+(s.chroma==0?"黑白":s.contrast>1.3?"高反差":s.contrast<1?"柔和":"标准")+" · ISO "+s.iso;
+        var s=stock();return s.medium.label+" · "+(s.mono()?"黑白":s.contrast>1.3?"高反差":s.contrast<1?"柔和":"标准")+" · ISO "+s.iso;
     }
     public static String group(String id){return Stock.valueOf(id).medium.label;}
     public static String name(String id){return Stock.valueOf(id).name;}

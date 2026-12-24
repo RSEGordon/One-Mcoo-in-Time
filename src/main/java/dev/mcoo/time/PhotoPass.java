@@ -63,6 +63,11 @@ final class PhotoPass {
         else glUniform4f(glGetUniformLocation(id,"tile"),tile.sx(),tile.sy(),tile.ox(),tile.oy());
         glUniform1i(glGetUniformLocation(id,"sensorPath"),raw?1:0);
         glUniform1i(glGetUniformLocation(id,"scene"),0);
+        // Complementary's private HDR replay stores its foliage material mask in alpha.
+        // The sampler is harmless for other passes and packs because it is only enabled
+        // when CapturePipeline reports a compatible replay texture.
+        glUniform1i(glGetUniformLocation(id,"nirScene"),14);
+        glUniform1i(glGetUniformLocation(id,"nirMaskAvailable"),capture.nirProxy()?1:0);
         glUniform1i(glGetUniformLocation(id,"depthMap"),1);
         glUniform1i(glGetUniformLocation(id,"emitterDepth"),7);
         glUniform1i(glGetUniformLocation(id,"hasEmitters"),view.layers.depth!=0?1:0);
@@ -273,6 +278,14 @@ final class PhotoPass {
             }
             glActiveTexture(GL_TEXTURE10);
             glBindSampler(10,0);glBindTexture(GL_TEXTURE_2D,DistantDepth.texture);
+            glActiveTexture(GL_TEXTURE14);
+            glBindSampler(14,0);
+            // Clair may replace the visible scene with its combined layer. The NIR
+            // alpha always belongs to OMT's private Iris replay base instead.
+            glBindTexture(GL_TEXTURE_2D,capture.nirProxy()?capture.base(width,height):0);
+            glActiveTexture(GL_TEXTURE15);
+            glBindSampler(15,0);
+            glBindTexture(GL_TEXTURE_2D,targets.material());
             glActiveTexture(GL_TEXTURE7);
             glBindSampler(7,0);
             glBindTexture(GL_TEXTURE_2D,v.layers.depth);
@@ -385,7 +398,13 @@ final class PhotoPass {
             if(!raw)rawGuide=clipping;
             glUniform1i(uniform("look"), v.session.look);
             var stock=opticalFinder?null:v.kit.stock();
-            FilmResponse.bind(program,stock,stock==null || v.shutter()==0?1:1/v.shutter(),stock==null?0:v.kit.remaining(),1,1);
+            FilmResponse.bind(program,stock,stock==null || v.shutter()==0?1:1/v.shutter(),stock==null?0:v.kit.remaining(),1,1,stock!=null && v.kit.body==CameraKit.Body.FILM?v.kit.process():FilmProcess.NORMAL);
+            glUniform1i(uniform("nirMaskAvailable"),stock!=null && capture.nirProxy()?1:0);
+            glUniform1i(uniform("foliageMaterial"),15);
+            // colortex6 is only a foliage contract for the compatible pack that
+            // IrisReplay inspected. Other packs may also expose a target 6 with
+            // unrelated data, so do not interpret it as a spectral mask.
+            glUniform1i(uniform("foliageMaterialAvailable"),stock!=null && targets.material()!=0 && IrisReplay.nirProxyAvailable()?1:0);
             if(stacking) {
                 integrate(v,filmExposure?sensor:color.glId(),raw,exposure!=null && exposure.movie,depth!=0 && projection!=null);
                 stackDrawn=true;

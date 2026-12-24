@@ -25,7 +25,7 @@ enum LensSpec {
     VENUS50("Venus",50,50,2.8f,10,"1.6× · 13 组 16 片",2.9f,1.6f), VENUS75("Venus",75,75,2.8f,10,"1.6× · 13 组 15 片",2.9f,1.6f),
     VENUS100("Venus",100,100,2.8f,13,"1.6× · 13 组 15 片",2.9f,1.6f), VENUS135("Venus",135,135,2.8f,12,"1.8× · 11 组 16 片",2.9f,1.8f),
     SHIFT("Axis TS",24,24,3.5f,8,"移轴 · ±12 mm / ±8.5°"),
-    TILT50("铭匠 Tilt 50",50,50,1.4f,12,"倾斜焦平面 · 可旋转 · 无平移"),
+    TILT50("铭匠 Tilt 50",50,50,1.4f,12,"倾斜焦平面 · 可旋转 · 无平移"), BLOOM("七工匠 繁花",50,50,1.4f,10,"炸焦 · 强烈旋焦 · 边缘花瓣散景"),
     PANCAKE("SONY 饼干头",9,1200,.95f,11,"幻想镜头 · F0.95–22 · 内变焦"),
     PIPE("沧野 1250 抬镜",1250,1250,36,0,"水管头 · 固定 F36 · 低解析"),
     PURPLE("SONY 紫霞仙子",50,50,1.8f,7,"FE 50 趣味 G 版 · 5 组 6 片"),
@@ -66,11 +66,11 @@ enum LensSpec {
         default->false;
     };}
     boolean filmMount(Gate gate){return gate.roll120()?mediumFormat():film135() || gate==Gate.XPAN && this==MF90;}
-    float swirl(){return switch(this){case SWIRL->1.32f;case BRASS85->1.8f;case MF120->1.52f;default->0;};}
-    float curvature(){return switch(this){case BRASS85->.31f;case MF120->.15f;default->0;};}
+    float swirl(){return switch(this){case SWIRL->1.32f;case BRASS85->1.8f;case MF120->1.52f;case BLOOM->1.65f;default->0;};}
+    float curvature(){return switch(this){case BRASS85->.31f;case MF120->.15f;case BLOOM->.28f;default->0;};}
     boolean bubble(){return this==BUBBLE || this==MFOPAL;}
     float veiling(){return switch(this){
-        case SWIRL -> .085f;case BRASS85 -> .11f;case MF120 -> .065f;case MFOPAL -> .04f;
+        case SWIRL -> .085f;case BRASS85 -> .11f;case MF120 -> .065f;case BLOOM -> .16f;case MFOPAL -> .04f;
         case JUP9 -> .12f;case TAK50,HEKTOR -> .07f;case FD35 -> .03f;
         case NOX50 -> .055f;case NOX35,NOX75 -> .025f;case CY50,CY85 -> .065f;case CY28,CY35 -> .035f;
         default -> 0;
@@ -80,7 +80,7 @@ enum LensSpec {
         case SHIFT,TILT50->67;case FREE,PANCAKE->0;default->super35()?32:46;
     };}
     boolean closesAt16(){return switch(this){
-        case SWIRL,BRASS85,TILT50,LUX28,LUX35,LUX50,NOX35,NOX50,NOX75,SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135->true;
+        case SWIRL,BRASS85,BLOOM,TILT50,LUX28,LUX35,LUX50,NOX35,NOX50,NOX75,SATURN35,VENUS35,VENUS50,VENUS75,VENUS100,VENUS135->true;
         default->false;
     };}
 }

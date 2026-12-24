@@ -3,6 +3,12 @@
 in vec2 uv;
 out vec4 result;
 uniform sampler2D highlights, farColor;
+// Compatible Iris packs may carry a material-derived foliage mask in replay alpha.
+// When unavailable, the film model uses a deliberately conservative visible proxy.
+uniform sampler2D nirScene;
+uniform bool nirMaskAvailable;
+uniform sampler2D foliageMaterial;
+uniform bool foliageMaterialAvailable;
 uniform sampler2D pulse;
 uniform bool usePulse;
 uniform bool pulseStack;
@@ -74,6 +80,7 @@ vec3 sensorSample(vec3 inputRGB) {
 uniform bool rawOutput, resolveStack, integrateCharge;
 uniform float elapsedGain;
 uniform int look, lutSize, stock, frameNo;
+uniform bool infraredProxy, aerochrome, redscale;
 uniform bool scatterOn;
 vec3 decode(vec3 c) { return sensorPath ? c : pow(max(c,vec3(0)),vec3(2.2)); }
 vec3 sampleColor(vec2 p) { return decode(texture(scene,p).rgb); }
@@ -101,28 +108,7 @@ vec3 cylinderFlare(vec2 p,vec2 size) {
     vec3 tint=neutralStreak?vec3(.72):anamorphic>1.8?vec3(1.,.48,.12):vec3(.065,.42,1.);
     return tint*(1.-exp(-.11*energy))*mix(.35,1.,maxAperture/max(aperture,.1));
 }
-uniform vec3 sensitivityRGB;
-uniform vec4 emulsion;
-uniform float reciprocity;
-vec3 exposeFilm(vec3 light) {
-    light=max(light,vec3(0))*reciprocity;
-    bool mono=emulsion.y==0.;
-    vec3 response=mono?vec3(dot(light,sensitivityRGB)):light*sensitivityRGB;
-    float grey=dot(response,vec3(.25,.65,.10));
-    response=mix(response,vec3(grey),stock==4?.16:.042);
-    vec3 logH=log2(max(response,vec3(.000001))/.18);
-    vec3 slope=emulsion.x*(mono?vec3(1.):vec3(1.015,1.,.975));
-    vec3 c=1./(1.+4.55556*exp2(-logH*slope));
-    c=mix(vec3(dot(c,vec3(.25,.65,.10))),c,emulsion.y);
-    if(stock==4)c=.036+c*.83;
-    else if(stock==3)c=(c-.004)*1.035;
-    else c=.004+.978*c;
-    uvec3 h=scramble(uvec3(uint(gl_FragCoord.x)+65536u*uint(gl_FragCoord.y)+uint(frameNo)*19417u)^uvec3(57u,1441u,7919u));
-    vec3 noise=vec3(h)*2.32830644e-10-.5;
-    vec3 grain=mix(vec3(noise.g),noise,mono?0.:.36);
-    c+=emulsion.z*grain*sqrt(max(vec3(0),c*(1.-c)));
-    return mono?vec3(c.g):c;
-}
+#include "sensor/film.glsl"
 vec3 curvePoint(int index) {
     int row = textureSize(grade,0).x;
     return texelFetch(grade,ivec3(index%row,index/row,0),0).rgb;
@@ -175,6 +161,7 @@ vec3 throughLens(vec2 uv) {
     vec2 dir=normalize((fullUV(p0)-.5)*size/tile.xy+vec2(.0001));
     float squeezeAmount=squeeze(p0);
     vec3 color = sampleColor(p0);
+    if(infraredProxy || aerochrome)filmMask=materialCoverage(p0);
     float radius = 0.0;
     if (aperture > 0.0) {
         float z = distanceAt(p0);
@@ -182,6 +169,7 @@ vec3 throughLens(vec2 uv) {
         if (radius > 0.5) {
             vec3 sum=vec3(0);
             float weight = 0.0;
+            vec2 nirSum = vec2(0.);
             float lod = max(0.0,log2(radius/(4.5-1.65*softness)));
             int taps = radius > 5.0 ? 48 : 16;
             bool behind = target>0. && z > 1.01 * target;
@@ -199,9 +187,17 @@ vec3 throughLens(vec2 uv) {
                     w *= smoothstep(z*.85,z*.99,distanceAt(p));
                     sum += decode(textureLod(scene,p,lod).rgb) * w;
                 }
+                // Use the same pupil taps and weights for the foliage mask as
+                // for colour. This prevents a single sharp leaf classification
+                // from brightening an out-of-focus background.
+                if(infraredProxy || aerochrome)nirSum += materialCoverage(p) * max(w,0.0);
                 weight += w;
             }
-            if(weight>.001) color=mix(color,sum/weight,smoothstep(.5,1.8,radius));
+            if(weight>.001) {
+                float opticalMix=smoothstep(.5,1.8,radius);
+                color=mix(color,sum/weight,opticalMix);
+                filmMask=mix(filmMask,clamp(nirSum/weight,0.,1.),opticalMix);
+            }
         } else if (softness>0.0) {
             vec3 blur=decode(textureLod(scene,p0,1.0).rgb);
             vec3 detail=clamp(color-blur,-color*.18,color*.18);
@@ -257,13 +253,7 @@ vec3 throughLens(vec2 uv) {
         color*=1.-smoothstep(.445*imageCircle,.5*imageCircle,length(mm));
     }
     color *= exp2(ev);
-    if(stock!=0) {
-        float lod=max(1.,log2(size.y/140.));
-        vec3 spread=decode(textureLod(scene,p0,lod).rgb)*exp2(ev);
-        if(stock==4)color=mix(color,spread,.13);
-        vec3 haloLight=max(spread-.65,vec3(0));
-        color+=vec3(1.,.21,.07)*emulsion.w*dot(haloLight,vec3(.5,.4,.1));
-    }
+    if(stock!=0) color=filmScatter(color,p0,size);
     if(usePulse && !pulseStack)color+=textureLod(pulse,uv,0.).rgb/(stock!=0?max(.01,reciprocity):1.);
     if(isoGain>0. && !integrateCharge) color=sensorSample(color);
     return color;

@@ -70,6 +70,8 @@ final class CapturePipeline implements AutoCloseable {
     }
 
     int base(int width,int height) { return w==width && h==height ? baseTexture : 0; }
+    /** Whether the current private HDR base texture carries the shader pack foliage mask in alpha. */
+    boolean nirProxy() { return baseTexture!=0 && IrisReplay.nirProxyAvailable(); }
     // Only our own replay allocation is reused. Its contents are valid for a single frame.
     public void releaseBase() { baseTexture=0; }
 
@@ -115,7 +117,7 @@ final class CapturePipeline implements AutoCloseable {
         if(job.video() && kit.stock()!=null) { status="延时视频需要数码机身"; return false; }
         if(job.output.hdr && !supportsHdr()) { status="当前光影不支持 HDR"; return false; }
         if(kit.remaining()==0) { status="胶卷已用完，请换卷"; return false; }
-        if(job.video()) video.start(kit,true,clair.gpuBase());
+        if(job.video()) video.start(owner,true,clair.gpuBase());
         run=job;
         status="正在定时拍摄…";
         return true;
@@ -179,7 +181,7 @@ final class CapturePipeline implements AutoCloseable {
         } else if (owner.kit.stock()!=null) status = "请切换到数码机身录像";
         else if (owner.kit.log && !supportsHdr()) status = "Log 录像需要兼容 HDR 光影 · 可切换 MP4";
         else if (!pending && !writing() && !LogRecorder.finishing) {
-            video.start(owner.kit,false,clair.gpuBase());
+            video.start(owner,false,clair.gpuBase());
         }
     }
 

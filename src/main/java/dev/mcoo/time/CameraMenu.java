@@ -253,7 +253,7 @@ final class CameraMenu {
             g.setColor(ink);g.fillRect(42,93,233,233);
             for(int i=0;i<5;i++) {
                 int shade=65+i*40;
-                g.setColor(k.stock().chroma==0?new Color(shade,shade,shade):new Color[]{new Color(214,77,60),new Color(242,151,54),amber,new Color(72,158,114),new Color(68,129,179)}[i]);
+                g.setColor(k.stock().mono()?new Color(shade,shade,shade):new Color[]{new Color(214,77,60),new Color(242,151,54),amber,new Color(72,158,114),new Color(68,129,179)}[i]);
                 g.fillRect(42+i*46,93,47,233);
             }
             var preview=(Graphics2D)g.create();preview.translate(25,76);imprint.draw(preview,17,233);preview.dispose();

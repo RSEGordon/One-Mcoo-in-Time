@@ -88,6 +88,7 @@ final class Optics {
             case MACRO -> new Design(.8f,.05f,.68f,.2f);
             case SHIFT -> new Design(1.1f,.08f,.75f,.21f);
             case TILT50 -> new Design(1.5f,.08f,.55f,.5f);
+            case BLOOM -> new Design(2.5f,.25f,.68f,.45f);
             case PANCAKE -> new Design(.7f,.04f,.55f,.35f);
             case PIPE -> new Design(3f,.9f,0,10f);
             case PURPLE -> new Design(1.9f,.19f,.81f,.45f);
@@ -171,6 +172,7 @@ final class Optics {
             case MF110 -> {cat=6;sphere=-4;axial=2;breath=5;}
             case MF90 -> {cat=2;breath=1;}
             case SHIFT,TILT50,FREE,PANCAKE -> { }
+            case BLOOM -> {cat=9;axial=4;sphere=6;coating=2;breath=5;}
         }
     }
     String glassValue(int i) {

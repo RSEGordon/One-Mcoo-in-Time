@@ -20,6 +20,7 @@ final class ReplayLight implements AutoCloseable {
     }
     void clear(){base=0;layers.reset();}
     int base(int w,int h){return width==w && height==h?base:0;}
+    boolean nirProxy(){return base!=0 && IrisReplay.nirProxyAvailable();}
     int input(int w,int h){return base(w,h)==0?0:layers.combined!=0?layers.combined:base;}
     void capture(int program,int mode,int count,int type,long offset){
         clear();

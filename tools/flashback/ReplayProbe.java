@@ -212,7 +212,10 @@ public final class ReplayProbe {
         if(Flashback.isExporting())return;
         var root=mc.gameDirectory.toPath().toAbsolutePath().normalize();
         switch(++tick){
-            case 30 -> {test(root);ChannelProbe.test(root);}
+            case 30 -> {
+                test(root);ChannelProbe.test(root);
+                if(Boolean.getBoolean("mcoo.logChart"))Class.forName("dev.mcoo.time.LogChart").getMethod("run",Path.class).invoke(null,root);
+            }
             case 45 -> {
                 var server=mc.getSingleplayerServer();server.execute(()->{
                     var src=server.getPlayerList().getPlayers().getFirst().createCommandSourceStack();

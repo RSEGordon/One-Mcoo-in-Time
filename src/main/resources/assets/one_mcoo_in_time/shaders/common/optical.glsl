@@ -18,19 +18,24 @@ const float PI = 3.14159265;
 uniform bool reverseDepth;
 uniform sampler2D distantMap;
 uniform vec3 distantProjection;
+// Compare axial distances, never raw depth values from different projections.
 float distanceAt(vec2 p) {
-    p=clamp(p,vec2(.001),vec2(.999));
-    float depth = textureLod(depthMap,p,0.0).r;
+    p=clamp(p,vec2(0.),vec2(.999999));
+    float depth=textureLod(depthMap,p,0.).r;
+    bool sky=reverseDepth?depth<=0.:depth>=1.;
+    float ndc=reverseDepth?depth:depth*2.-1.;
+    float nearestZ=sky?10000.:abs(projection.y)/max(abs(ndc+projection.x),1e-8);
     if(distantProjection.y!=0.){
-        float lod=textureLod(distantMap,p,0.).r;
-        // Voxy marks vanilla occluders at the near endpoint and sky at the far one.
+        // Fetch a single texel. Filtering sky and geometry invents a false distance.
+        ivec2 dims=textureSize(distantMap,0);
+        float lod=texelFetch(distantMap,min(ivec2(p*vec2(dims)),dims-1),0).r;
         if(lod>0. && lod<1.){
-            float z=abs(distantProjection.y)/max(abs(mix(lod*2.-1.,lod,distantProjection.z)+distantProjection.x),1e-7);
-            if(z>0. && z<10000.)return z;
+            float distantNdc=mix(lod*2.-1.,lod,distantProjection.z);
+            float z=abs(distantProjection.y)/max(abs(distantNdc+distantProjection.x),1e-8);
+            nearestZ=min(nearestZ,z);
         }
     }
-    float ndc = reverseDepth?depth:depth * 2.0 - 1.0;
-    return abs(projection.y) / max(abs(ndc + projection.x), 1e-6);
+    return min(nearestZ,10000.);
 }
 float lightDepth(vec2 p) {
     float z=distanceAt(p);

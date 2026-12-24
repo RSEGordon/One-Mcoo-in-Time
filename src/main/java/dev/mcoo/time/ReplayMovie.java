@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 /** Offline export has no wall clock and never drops or repeats frames. Publish only complete takes. */
 final class ReplayMovie implements AutoCloseable {
     private final CameraCurve curve;
+    private final String input=IrisReplay.inputNote(0);
     private final double rate;
     private final Path output,temporary,errors;
     private final Process encoder;
@@ -20,11 +21,10 @@ final class ReplayMovie implements AutoCloseable {
         temporary=Files.createTempFile(dir,".omt-",".mov");
         errors=temporary.resolveSibling(temporary.getFileName()+".log");
         try{
-            encoder=new ProcessBuilder("ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y",
+            encoder=LogVideo.mov(new ProcessBuilder("ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y",
                     "-f","rawvideo","-pixel_format","yuv422p10le","-video_size",frame.evenWidth()+"x"+frame.evenHeight(),
-                    "-framerate",Double.toString(rate),"-i","pipe:0","-an","-c:v","prores_aw","-profile:v","3","-tag:v","apch",
-                    "-pix_fmt","yuv422p10le","-colorspace","bt709","-color_range","tv","-metadata","comment="+curve.label()+"; video levels",
-                    temporary.toString()).redirectError(errors.toFile()).start();
+                    "-framerate",Double.toString(rate),"-colorspace","bt709","-color_range","tv","-i","pipe:0","-an","-c:v","prores_aw","-profile:v","3",
+                    "-pix_fmt","yuv422p10le"),curve,temporary,input).redirectError(errors.toFile()).start();
             pipe=encoder.getOutputStream();
         }catch(IOException e){Files.deleteIfExists(temporary);throw new IOException("无法启动 FFmpeg，请检查 PATH",e);}
     }
@@ -43,10 +43,9 @@ final class ReplayMovie implements AutoCloseable {
                 source=Files.createTempFile(output.getParent(),".omt-audio-",".mov");
                 // AAC decoders can expose padding from the last packet. Match Flashback's video clock.
                 String duration=Double.toString(frames/rate);
-                await(new ProcessBuilder("ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y","-i",temporary.toString(),
+                await(LogVideo.mov(new ProcessBuilder("ffmpeg","-nostdin","-hide_banner","-loglevel","error","-y","-i",temporary.toString(),
                         "-i",audio.toAbsolutePath().toString(),"-map","0:v:0","-map","1:a:0?","-c:v","copy","-c:a","pcm_s24le",
-                        "-af","apad=whole_dur="+duration+",atrim=duration="+duration,
-                        "-movflags","+faststart",source.toString()).redirectError(errors.toFile()).start());
+                        "-af","apad=whole_dur="+duration+",atrim=duration="+duration),curve,source,input).redirectError(errors.toFile()).start());
             }
             Path dest=output;
             for(int i=2;Files.exists(dest,LinkOption.NOFOLLOW_LINKS);i++){

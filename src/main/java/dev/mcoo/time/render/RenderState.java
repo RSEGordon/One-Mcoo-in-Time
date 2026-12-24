@@ -4,7 +4,7 @@ import static org.lwjgl.opengl.GL33C.*;
 
 /** Scope the bindings changed by the camera. Unit 3 holds the 3D LUT. */
 public final class RenderState implements AutoCloseable {
-    private static final int UNITS=14;
+    private static final int UNITS=16;
     private final int[] textures=new int[UNITS], samplers=new int[UNITS];
     private final int active = glGetInteger(GL_ACTIVE_TEXTURE), previous = glGetInteger(GL_CURRENT_PROGRAM);
     private final int draw = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING), read = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);

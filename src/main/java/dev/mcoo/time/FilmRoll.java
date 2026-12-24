@@ -44,7 +44,7 @@ final class FilmRoll {
             if(Files.exists(dir.resolve(SEALED))){rewind(root,kit,stock,lastGate(files));continue;}
             int consumed=full(files,gate)?gate.length():length(files);
             kit.recoverFilm(stock,lastGate(files),consumed);
-            if(full(files,gate))publish(root,dir,files,stock,gate);
+            if(full(files,gate))publish(root,kit,dir,files,stock,gate);
         }
     }
     static String rewind(Path root,CameraKit kit,Stock stock,Gate gate)throws IOException {
@@ -71,11 +71,12 @@ final class FilmRoll {
                 Files.move(Files.write(dir.resolve("black.tmp"),black),target);
             }
         }
-        return publish(root,dir,frames(dir),stock,gate);
+        return publish(root,kit,dir,frames(dir),stock,gate);
     }
-    private static String publish(Path root,Path dir,List<Path> files,Stock stock,Gate gate)throws IOException {
+    private static String publish(Path root,CameraKit kit,Path dir,List<Path> files,Stock stock,Gate gate)throws IOException {
         String first=files.getFirst().getFileName().toString();
-        String name=PREFIX+first.substring(8,first.lastIndexOf('_'))+(gate.roll120()?"_120_":"_135_")+stock.name.replace(' ','_');
+        String process=kit.process(stock,gate)==FilmProcess.NORMAL?"":"_CROSS";
+        String name=PREFIX+first.substring(8,first.lastIndexOf('_'))+process+(gate.roll120()?"_120_":"_135_")+stock.name.replace(' ','_');
         Files.createDirectories(root);
         for(Path p:files)if(p.toString().endsWith(".frame"))Files.move(p,p.resolveSibling(p.getFileName().toString().replace(".frame",".png")));
         Files.move(dir,root.resolve(name));
@@ -97,7 +98,7 @@ final class FilmRoll {
         boolean done=next+gate.pitch()>gate.length();
         kit.commitFilm(stock,gate,done?gate.length():next);
         if(!done && !kit.manualWind)Mechanism.motor();
-        if(done)return publish(root,dir,frames(dir),stock,gate);
+        if(done)return publish(root,kit,dir,frames(dir),stock,gate);
         return (kit.manualWind?"V 过片上弦":"已过片")+" · 余 "+((gate.length()-next)/gate.pitch())+" 张";
     }
     static boolean hasFrames(Path root,Stock stock,Gate gate){return Files.isDirectory(pending(root,stock,gate));}

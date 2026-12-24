@@ -33,7 +33,16 @@ public final class Capture {
     public static boolean shaders(){return IrisReplay.shaders();}
     static boolean supportsHdr(){return IrisReplay.supportsHdr();}
     public static String prepare(String source){return IrisReplay.prepare(source);}
+    public static String prepareChart(String source){
+        return IrisReplay.compatiblePack()?InputProbe.prepare(source,true):source;
+    }
+    public static void chart(int mode,int count,int type,long offset){
+        var view=Viewfinder.active();
+        if(view!=null && view.probe.running())view.probe.draw(true,mode,count,type,offset);
+    }
     public static void beforeToneMap(int mode,int count,int type,long offset){
+        var view=Viewfinder.active();
+        if(view!=null && view.probe.running())view.probe.draw(false,mode,count,type,offset);
         McooReplayState.beforeToneMap(mode,count,type,offset);
         var capture=active();
         if(capture!=null)capture.beforeToneMap(mode,count,type,offset);

@@ -47,7 +47,7 @@ final class PhotoWriter {
         var name = series?String.format(java.util.Locale.ROOT,"%06d",job.completed+1):shot.format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS"))+(body==CameraKit.Body.FILM?"":"_"+body.name());
         var stock = kit.stock();
         var gate=kit.loadedGate();
-        var metadata=Shot.from(view,shot,job);
+        var metadata=Shot.from(view,shot,job,data!=null);
         var imprint=InstantPrint.imprint(kit,shot);
         double ratio=stock==null?view.photoRatio(width,height):0;
         int scale=job==null?1:job.scale;
@@ -77,13 +77,13 @@ final class PhotoWriter {
                     float[] rgb=frame.resolve(data);
                     if(output==Format.LOG_TIFF){
                         var logDir=dir.resolve("Log");Files.createDirectories(logDir);
-                        LogTiff.write(logDir.resolve(name+"_"+curve.id+".tif"),frame.width(),frame.height(),rgb,curve,warmth,tint);
+                        LogTiff.write(logDir.resolve(name+"_"+curve.id+".tif"),frame.width(),frame.height(),rgb,curve,warmth,tint,metadata.hdrInput());
                         curve.writeLut(logDir.resolve("LUTs"));
                     }
                     if (output == Format.EXR || output == Format.EXR_ONLY || output == Format.BOTH)
-                        Exr.write(dir.resolve(name + ".exr"),frame.width(),frame.height(),rgb,metadata.caption());
+                        Exr.write(dir.resolve(name + ".exr"),frame.width(),frame.height(),rgb,metadata,tint);
                     if (output == Format.DNG || output == Format.DNG_ONLY || output == Format.BOTH)
-                        Dng.write(dir.resolve(name + ".dng"),frame.width(),frame.height(),rgb,metadata);
+                        Dng.write(dir.resolve(name + ".dng"),frame.width(),frame.height(),rgb,metadata,tint);
                     if(output.bayer()){
                         var sensor=new BayerSensor(metadata.iso());
                         var mosaic=sensor.capture(frame.width(),frame.height(),rgb,shot.toLocalTime().toNanoOfDay());

@@ -25,7 +25,7 @@ for name in c.LOG_ENCODINGS:
         profiles[name.replace(' ','').replace('-','')]=(name,'ITU-R BT.709')
 index=[]
 sources=['# Log 编码资料与校验点','',
-         '下表由 `tools/camera_curves.py` 生成，链接指向 Colour 0.4.7 对应的公开参考实现与其中的文献来源。灰值为转换到 FFmpeg 输入范围后的 18% 中灰，非 IRE。', '',
+         '下表由 `tools/camera_curves.py` 生成，链接指向 Colour 0.4.7 对应的公开参考实现与其中的文献来源。灰值为以视频黑白电平归一化的 18% 中灰，10 位中性亮度码为 64 + 876 × 灰值。详见[编码和验收](photometry.md)。', '',
          '| 文件标识 | 传递函数 | 工作色域 | 18% 灰 |','| --- | --- | --- | ---: |',
          '| SLog3_SGamut3Cine | [S-Log3](../src/main/java/dev/mcoo/time/SLog3.java) | S-Gamut3.Cine | 0.406393 |']
 for slug,(name,gamut) in profiles.items():
@@ -35,14 +35,15 @@ for slug,(name,gamut) in profiles.items():
     values=fn(axis)
     # 10-bit code-value curves already carry their video pedestal. Other
     # functions output normalized signals, which FFmpeg maps to legal range.
-    if name in {'S-Log','S-Log2','S-Log3','Canon Log','Canon Log 2','Canon Log 3','F-Log','F-Log2','V-Log','N-Log','L-Log','ACESproxy'}:
+    code_values=name in {'S-Log','S-Log2','S-Log3','Canon Log','Canon Log 2','Canon Log 3','F-Log','F-Log2','V-Log','N-Log','L-Log','ACESproxy'}
+    if code_values:
         values=(values*1023-64)/876
     # Some log definitions have -infinity at zero; L-Log's rounded join
     # differs by less than a tenth of a 10-bit code. Keep the table monotone.
-    values=np.clip(values,0,1)
+    values=np.clip(values,(4-64)/876,(1019-64)/876) if code_values else np.clip(values,0,1)
     assert np.isfinite(values).all() and np.all(np.diff(values)>=-.0001),name
     values=np.maximum.accumulate(values)
-    data=np.concatenate((matrix.flatten(),np.linalg.inv(matrix).flatten(),np.clip(values,0,1)))
+    data=np.concatenate((matrix.flatten(),np.linalg.inv(matrix).flatten(),values))
     (dest/(slug.lower()+'.bin')).write_bytes(data.astype('>f4').tobytes())
     index.append(f'{slug}|{name}|{gamut}|{np.interp(.18,axis,values):.7f}')
     module=inspect.getmodule(fn).__name__.replace('.','/')

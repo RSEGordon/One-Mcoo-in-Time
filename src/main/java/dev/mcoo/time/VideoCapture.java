@@ -35,14 +35,16 @@ final class VideoCapture {
     boolean expired(long now){return active() && now-lastFrame>5_000_000_000L;}
     String label(){return !active() || recorder.lapse?null:recorder.label();}
 
-    void start(CameraKit kit,boolean lapse,boolean gpuBase){
+    void start(Viewfinder view,boolean lapse,boolean gpuBase){
+        var kit=view.kit;
         if(active())throw new IllegalStateException("Already recording");
         var window=net.minecraft.client.Minecraft.getInstance().getWindow();
         int limit=CameraKit.VIDEO_EDGES[kit.videoSize()];
         aspect=kit.videoAspect();
         edge=!lapse && limit<Math.max(window.getWidth(),window.getHeight())?limit:0;
         warmup=edge==0?0:3;
-        recorder=new LogRecorder(kit.log?kit.curve:null,kit.fps,lapse,!lapse && (!kit.log || gpuBase));
+        recorder=new LogRecorder(kit.log?kit.curve:null,kit.fps,lapse,!lapse && (!kit.log || gpuBase),
+                kit.log?IrisReplay.inputNote(view.calibration()):"");
         lastFrame=System.nanoTime();
         if(!lapse)Capture.status=(kit.log?kit.curve.name+" / ":"MP4 / ")+kit.fps+" fps";
     }

@@ -13,7 +13,16 @@ final class CameraCurve {
     final String id,name,gamut;
     final float grey;
     private final float[] matrix=new float[9],inverse=new float[9],table=new float[8193];
-    private CameraCurve(String id,String name,String gamut,float grey){this.id=id;this.name=name;this.gamut=gamut;this.grey=grey;}
+    private CameraCurve(String id,String name,String gamut,float grey){
+        this.id=id;this.name=name;this.gamut=gamut;this.grey=grey;
+        if(id.equals("SLog3_SGamut3Cine")){
+            float[] cine={.64567948f,.25911455f,.09520598f,.08753000f,.75969956f,.15277045f,.03695742f,.12928090f,.83376167f};
+            float[] back={1.62694741f,-.54013855f,-.08680888f,-.17851555f,1.41794094f,-.23942541f,-.04443611f,-.19591996f,1.24035609f};
+            System.arraycopy(cine,0,matrix,0,9);
+            System.arraycopy(back,0,inverse,0,9);
+        }
+    }
+    boolean sony(){return name.equals("S-Log3");}
     String label(){return switch(id){
         case "BMDGen5"->"BMD Film Gen 5 / BWG";
         case "AppleLog"->"Apple Log / Rec.2020";
@@ -21,7 +30,7 @@ final class CameraCurve {
         default->name+" / "+gamut.replace("ITU-R BT.","Rec.").replace("ARRI Wide Gamut ","AWG");
     };}
     static CameraCurve find(String key){return ALL.stream().filter(c->c.id.equals(key)).findFirst().orElse(SONY);}
-    float[] primaries(){return this==SONY?new float[]{.64567948f,.25911455f,.09520598f,.08753000f,.75969956f,.15277045f,.03695742f,.12928090f,.83376167f}:matrix;}
+    float[] primaries(){return matrix;}
     float[] samples(){return table;}
     private static List<CameraCurve> load(){
         var list=new ArrayList<CameraCurve>();list.add(SONY);
@@ -36,32 +45,45 @@ final class CameraCurve {
         }catch(IOException e){throw new UncheckedIOException(e);}
         return List.copyOf(list);
     }
-    private void put(float x,byte[] dst,int offset){
-        float pos=(float)Math.sqrt(Math.clamp(x,0f,32f)/32f)*8192;
+    float signal(float x){
+        if(sony())return SLog3.signal(x>0?x:0);
+        if(!(x>0))return table[0];
+        if(x>=32)return table[8192];
+        float pos=(float)Math.sqrt(x/32f)*8192;
         int i=Math.min(8191,(int)pos);
-        int v=Math.round(65535*(table[i]+(table[i+1]-table[i])*(pos-i)));
-        dst[offset]=(byte)v;dst[offset+1]=(byte)(v>>>8);
+        return table[i]+(table[i+1]-table[i])*(pos-i);
     }
-    void encode(float r,float g,float b,byte[] dst,int offset){
-        if(this==SONY){SLog3.encode(r,g,b,dst,offset);return;}
-        for(int i=0;i<9;i+=3){put(matrix[i]*r+matrix[i+1]*g+matrix[i+2]*b,dst,offset);offset+=2;}
+    void transform(float r,float g,float b,float[] dst,int offset){
+        for(int i=0;i<9;i+=3)dst[offset++]=signal(matrix[i]*r+matrix[i+1]*g+matrix[i+2]*b);
     }
     private double decode(float v){
-        int i=Arrays.binarySearch(table,v);if(i<0)i=-1-i;
+        if(sony())return SLog3.decode(v);
+        // Lower bound chooses the onset of saturation on a flat tail.
+        int lo=0,hi=table.length;
+        while(lo<hi){
+            int mid=(lo+hi)>>>1;
+            if(table[mid]<v)lo=mid+1;else hi=mid;
+        }
+        int i=lo;
         if(i==0)return 0;
         if(i>=table.length)return 32;
         double t=table[i]==table[i-1]?0:(v-table[i-1])/(table[i]-table[i-1]);
         double u=(i-1+t)/8192.;return 32*u*u;
     }
     String lut(){return "OMIT_"+(this==SONY?"SLog3_Cine":id)+"_to_709_Neutral_v1.cube";}
+    String codeLut(){return "OMIT_"+id+"_Code1023_to_709_Neutral_v2.cube";}
     void writeLut(Path folder)throws IOException{
-        if(this==SONY){SLog3.writePresets(folder);return;}
-        Files.createDirectories(folder);var dest=folder.resolve(lut());if(Files.exists(dest))return;
+        writeLut(folder,true);
+        writeLut(folder,false);
+    }
+    private void writeLut(Path folder,boolean codes)throws IOException{
+        if(!codes && this==SONY){SLog3.writePresets(folder);return;}
+        Files.createDirectories(folder);var dest=folder.resolve(codes?codeLut():lut());if(Files.exists(dest))return;
         var tmp=Files.createTempFile(folder,"curve-",".tmp");
         try{
             try(var w=Files.newBufferedWriter(tmp)){
                 w.write("TITLE \""+label()+" to Rec709\"\nLUT_3D_SIZE 33\n");
-                double[] axis=new double[33];for(int i=0;i<=32;i++)axis[i]=decode(i/32f);
+                double[] axis=new double[33];for(int i=0;i<=32;i++)axis[i]=decode(codes?(1023*i/32f-64)/876:i/32f);
                 for(double b:axis)for(double g:axis)for(double r:axis)for(int i=0;i<9;i+=3){
                     double x=Math.max(0,inverse[i]*r+inverse[i+1]*g+inverse[i+2]*b);
                     w.write(Float.toString((float)Math.pow(x/(1+x),1/2.4)));w.write(i==6?'\n':' ');

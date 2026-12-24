@@ -14,8 +14,7 @@ final class Negative {
     private int width,height,offset;
     private double unit;
     private BayerImage bayer;
-    private int asShot=5600;
-    private double tint;
+    private RawBalance balance=RawBalance.DEFAULT;
     String caption="";
 
     record Preview(BufferedImage image,String caption,int asShot) {}
@@ -24,7 +23,7 @@ final class Negative {
         try(var channel=FileChannel.open(path);var arena=java.lang.foreign.Arena.ofConfined()) {
             check(channel.size()>8 && channel.size()<420_000_000);
             var raw=new Negative(channel.map(FileChannel.MapMode.READ_ONLY,0,channel.size(),arena).asByteBuffer());
-            return new Preview(raw.develop(ev,kelvin,edge,recipe),raw.caption,raw.asShot);
+            return new Preview(raw.develop(ev,kelvin,edge,recipe),raw.caption,raw.balance.kelvin());
         }catch(IndexOutOfBoundsException | IllegalArgumentException | BufferUnderflowException malformed){
             throw new IOException("原片数据不完整",malformed);
         }
@@ -34,6 +33,8 @@ final class Negative {
         if(file.getInt(0)==0x002a4949) {
             int root=file.getInt(4),raw=tag(file,root,330);
             caption=caption(file,root);
+            int marker=caption.indexOf(" | OMT ");
+            if(marker>=0)caption=caption.substring(0,marker);
             width=tag(file,raw,256);height=tag(file,raw,257);offset=tag(file,raw,273);
             int gain=tag(file,root,50730);
             check(tag(file,raw,259)==1 && gain>0 && offset>0 && width>0 && height>0 && (long)width*height<=34_000_000);
@@ -47,39 +48,64 @@ final class Negative {
                 double range=Math.pow(2,(double)file.getInt(gain)/file.getInt(gain+4));
                 check(range>=3.99 && range<=8.01);
                 bayer=new BayerImage(file.slice(offset,file.limit()-offset).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer(),width,height,range);
-                int neutral=tag(file,root,50728);check(neutral>0);
-                double[] n=new double[3];
-                for(int i=0;i<3;i++)n[i]=(double)file.getInt(neutral+8*i)/file.getInt(neutral+8*i+4);
-                double r=BayerSensor.linear(0,n[0],n[1],n[2]),g=BayerSensor.linear(1,n[0],n[1],n[2]),b=BayerSensor.linear(2,n[0],n[1],n[2]);
-                check(r>0 && g>0 && b>0 && Double.isFinite(r+g+b));
-                asShot=(int)Math.round(Math.clamp(5600+1600*Math.log(b/r)/Math.log(2),2000,12000));
-                tint=Math.clamp(Math.log(g/Math.sqrt(r*b))/Math.log(2),-.3,.3);
             }else{
-                check(tag(file,raw,262)==34892 && tag(file,raw,277)==3 && file.getInt(gain+4)==1);
+                int bits=tag(file,raw,258),white=tag(file,raw,50717),black=tag(file,raw,50714);
+                check(tag(file,raw,262)==34892 && tag(file,raw,277)==3 && tag(file,raw,284)==1
+                        && tag(file,raw,279)==6L*width*height && file.getInt(gain+4)==1
+                        && bits>0 && white>0 && black>0 && file.getInt(gain)>=0 && file.getInt(gain)<=128);
+                for(int i=0;i<3;i++)check(file.getShort(bits+2*i)==16 && file.getShort(black+2*i)==0 && file.getInt(white+4*i)==65535);
                 unit=Math.scalb(1.,file.getInt(gain))/65535;
-                check(unit>0 && Double.isFinite(unit) && offset+6L*width*height==file.limit());
+                check(offset+6L*width*height==file.limit());
             }
+            int neutral=tag(file,root,50728);
+            check(neutral>0);
+            double[] n=new double[3];
+            for(int i=0;i<3;i++){
+                int p=neutral+8*i;
+                check(file.getInt(p)>0 && file.getInt(p+4)>0);
+                n[i]=(double)file.getInt(p)/file.getInt(p+4);
+            }
+            balance=RawBalance.fromNeutral(n,bayer!=null);
         } else {
             check(file.getInt()==20000630 && file.getInt()==2);
-            boolean plain=false,rgb=false;
+            boolean plain=false,rgb=false,ascending=false;
             while(true) {
                 String name=string();if(name.isEmpty())break;
-                string();int length=file.getInt(),p=file.position();
+                String type=string();int length=file.getInt(),p=file.position();
                 check(length>=0 && length<=file.remaining());
                 switch(name) {
                     case "comments" -> caption=text(file,p,length);
-                    case "compression" -> plain=file.get(p)==0;
+                    case "compression" -> plain=type.equals("compression") && length==1 && file.get(p)==0;
+                    case "lineOrder" -> ascending=type.equals("lineOrder") && length==1 && file.get(p)==0;
+                    case "omtWhiteBalance" -> {
+                        check(type.equals("v2f") && length==8);
+                        float k=file.getFloat(p),t=file.getFloat(p+4);
+                        check(k>=2000 && k<=12000 && k==Math.round(k) && Math.abs(t)<=.300001);
+                        balance=new RawBalance((int)k,t);
+                    }
                     case "channels" -> {
-                        check(length==55);
-                        for(int c=0;c<3;c++)check(file.get(p+18*c)=="BGR".charAt(c) && file.getInt(p+18*c+2)==2);
+                        check(type.equals("chlist") && length==55 && file.get(p+54)==0);
+                        for(int c=0;c<3;c++){
+                            int q=p+18*c;
+                            check(file.get(q)=="BGR".charAt(c) && file.get(q+1)==0 && file.getInt(q+2)==2
+                                    && file.getInt(q+10)==1 && file.getInt(q+14)==1);
+                        }
                         rgb=true;
                     }
-                    case "dataWindow" -> {width=file.getInt(p+8)+1;height=file.getInt(p+12)+1;}
+                    case "dataWindow" -> {
+                        check(type.equals("box2i") && length==16 && file.getLong(p)==0);
+                        width=file.getInt(p+8)+1;height=file.getInt(p+12)+1;
+                    }
                 }
                 file.position(p+length);
             }
+            check(plain && rgb && ascending && width>0 && height>0 && (long)width*height<=34_000_000);
             offset=file.position()+8*height;
-            check(plain && rgb && offset>0 && offset+(8L+12L*width)*height==file.limit());
+            check(offset+(8L+12L*width)*height==file.limit());
+            for(int y=0;y<height;y++){
+                int row=offset+y*(8+12*width);
+                check(file.getLong(file.position()+8*y)==row && file.getInt(row)==y && file.getInt(row+4)==12*width);
+            }
         }
         check(width>0 && height>0 && (long)width*height<=34_000_000);
     }
@@ -118,10 +144,9 @@ final class Negative {
         int w=Math.max(1,width/step),h=Math.max(1,height/step);
         var image=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
         int[] pixels=((DataBufferInt)image.getRaster().getDataBuffer()).getData();
-        double[] gains=new double[3];
-        if(kelvin==0)kelvin=asShot;
-        for(int i=0;i<3;i++)gains[i]=Math.pow(2,thirds/3.+(1-i)*(kelvin-5600)/3200.);
-        gains[1]*=Math.pow(2,-tint);
+        double[] gains=(kelvin==0?balance:new RawBalance(kelvin,balance.tint())).gains();
+        double gain=Math.pow(2,thirds/3.);
+        for(int c=0;c<3;c++)gains[c]*=gain;
         double[] color=new double[3];
         for(int y=0;y<h;y++) {
             int row=offset+y*step*(unit==0?8+12*width:6*width);
@@ -129,7 +154,7 @@ final class Negative {
                 if(bayer!=null)bayer.pixel(x*step,y*step,color);
                 for(int c=0;c<3;c++) {
                     double v=bayer!=null?color[c]:unit==0?file.getFloat(row+8+4*((2-c)*width+x*step)):(file.getShort(row+6*x*step+2*c)&65535)*unit;
-                    v=Math.max(0,v*gains[c]);
+                    v=Double.isFinite(v)?Math.max(0,v*gains[c]):0;
                     color[c]=v/(1+v);
                 }
                 pixels[y*w+x]=recipe.pixel(color[0],color[1],color[2]);

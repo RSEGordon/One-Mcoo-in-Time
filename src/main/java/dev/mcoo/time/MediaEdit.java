@@ -38,15 +38,38 @@ record MediaEdit(Path source,double start,double end,int exposure,int contrast,i
         try{if(!p.waitFor(seconds,TimeUnit.SECONDS) || p.exitValue()!=0)throw new IOException("FFmpeg 处理失败");}
         finally{if(p.isAlive())p.destroyForcibly();}
     }
+    private String embeddedProfile()throws IOException{
+        if(!video())return format().equals("tiff_pipe")?LogTiff.profile(source):"";
+        if(!source.toString().toLowerCase(Locale.ROOT).endsWith(".mov"))return "";
+        var probe=new ProcessBuilder("ffprobe","-v","error","-protocol_whitelist","file","-f","mov",
+                "-show_entries","format_tags=omt_profile","-of","default=nw=1:nk=1",source.toAbsolutePath().toString())
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        try{
+            await(probe,15);
+            try(var in=probe.getInputStream()){return new String(in.readNBytes(128),java.nio.charset.StandardCharsets.UTF_8).trim();}
+        }catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}
+        catch(Exception e){throw new IOException("无法读取 Log 标记",e);}
+    }
     private ProcessBuilder command(double time,String extra)throws IOException{
         var filters=new ArrayList<String>();
         var cmd=new ArrayList<>(List.of("ffmpeg","-nostdin","-v","error","-n","-protocol_whitelist","file","-threads","2","-f",format()));
         if(video())cmd.addAll(List.of("-ss",Double.toString(time)));
         cmd.addAll(List.of("-i",source.toAbsolutePath().toString(),"-map","0:v:0","-map_metadata","-1"));
         if(video())cmd.addAll(List.of("-t",Double.toString(Math.max(.01,end-time))));
-        for(var c:CameraCurve.ALL)if(source.getFileName().toString().contains("_"+c.id+".")){
-            var dir=source.getParent().resolve("LUTs");c.writeLut(dir);
-            filters.add("lut3d=file="+c.lut());break;
+        String profile=embeddedProfile();
+        Path lutDir=null;
+        for(var c:CameraCurve.ALL){
+            boolean tagged=!profile.isEmpty();
+            if(tagged?!profile.equals(c.id):!source.getFileName().toString().matches(".*_"+c.id+"(_[0-9]+)?[.](mov|tif)"))continue;
+            lutDir=source.toAbsolutePath().getParent().resolve("LUTs");
+            c.writeLut(lutDir);
+            if(video()){
+                // Map signal S to (64+876*S)/1023 before RGB conversion. Ordinary TV expansion would clip superwhites.
+                filters.add("format=yuv422p16le,lutyuv=y=4096+val*876/1023:u=32768+(val-32768)*876/1023:v=32768+(val-32768)*876/1023");
+                filters.add("scale=in_color_matrix=bt709:in_range=tv:out_range=full,format=gbrp16le");
+            }
+            filters.add("lut3d=file="+(tagged || video()?c.codeLut():c.lut()));
+            break;
         }
         if(crop!=null)filters.add("crop="+crop.width()+":"+crop.height()+":"+crop.x()+":"+crop.y()+":exact=1");
         if(exposure!=0)filters.add("exposure=exposure="+(exposure/3.));
@@ -54,7 +77,7 @@ record MediaEdit(Path source,double start,double end,int exposure,int contrast,i
         if(contrast!=0 || saturation!=0)filters.add("eq=contrast="+(1+contrast*.05)+":saturation="+(1+saturation*.1));
         filters.add(extra);cmd.addAll(List.of("-vf",String.join(",",filters)));
         var pb=new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD);
-        if(filters.getFirst().startsWith("lut3d"))pb.directory(source.getParent().resolve("LUTs").toFile());
+        if(lutDir!=null)pb.directory(lutDir.toFile());
         return pb;
     }
     Process preview(double time,boolean play)throws IOException{

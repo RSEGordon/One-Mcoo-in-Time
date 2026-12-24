@@ -102,7 +102,6 @@ final class SharedAlbum {
     private static Rectangle row(int i,int w,int h){int pitch=(h-172)/PAGE;return new Rectangle(20,72+i*pitch,w-40,pitch-5);}
     private static final int[] KEYS={GLFW_KEY_PAGE_UP,GLFW_KEY_PAGE_DOWN,GLFW_KEY_R,GLFW_KEY_ENTER,GLFW_KEY_DELETE};
     void click(int x,int y,int w,int h,boolean twice){
-        if(Album.localTab().contains(x,y)){close();return;}
         if(new Rectangle(w-98,10,85,34).contains(x,y)){key(GLFW_KEY_ESCAPE);return;}
         if(image!=null)return;
         for(int i=0;i<actionCount();i++)if(action(i,w,h).contains(x,y)){key(KEYS[i]);return;}
@@ -117,9 +116,10 @@ final class SharedAlbum {
     private int actionCount(){var list=GalleryClient.works;return index>=list.size()?3:list.get(index).mine()?5:4;}
     void paint(Graphics2D g,int w,int h){
         var list=GalleryClient.works;
-        g.setColor(Color.WHITE);g.setFont(new Font("SansSerif",Font.BOLD,16));g.drawString("回放相册",16,33);
-        Album.chip(g,Album.localTab(),"本地素材",false);Album.chip(g,Album.sharedTab(),"本服共享",true);
-        g.setColor(DIM);g.drawString(image==null?"共 "+list.size()+" 件    /    第 "+(index/PAGE+1)+" 页":"照片    /    "+author,322,32);
+        AlbumTabs.paint(g,w,AlbumTabs.SHARED);
+        var clip=g.getClip();
+        g.clipRect(AlbumTabs.end(w),0,Math.max(0,w-AlbumTabs.end(w)-105),54);
+        g.setColor(DIM);g.drawString(image==null?"共 "+list.size()+" 件    /    第 "+(index/PAGE+1)+" 页":"照片    /    "+author,AlbumTabs.end(w)+5,32);g.setClip(clip);
         Album.chip(g,new Rectangle(w-98,10,85,34),"Esc 返回",false);
         if(image!=null){
             double scale=Math.min((w-40.)/image.getWidth(),(h-122.)/image.getHeight());

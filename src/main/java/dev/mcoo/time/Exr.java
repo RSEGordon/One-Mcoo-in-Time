@@ -22,9 +22,18 @@ final class Exr {
         out.putInt(bytes.length).put(bytes);
     }
 
-    static void write(Path file, int width, int height, float[] rgb,String caption) throws IOException {
-        var header = buffer(768).putInt(20000630).putInt(2);
+    static void write(Path file, int width, int height, float[] rgb,Shot shot,float tint) throws IOException {
+        if(width<=0 || height<=0 || rgb.length!=3L*width*height)throw new IllegalArgumentException();
+        String caption=shot.caption();
+        var header = buffer(1024+caption.length()).putInt(20000630).putInt(2);
         attribute(header,"comments","string",caption.getBytes(StandardCharsets.US_ASCII));
+        if(!shot.hdrInput().isEmpty())attribute(header,"omtInput","string",shot.hdrInput().getBytes(StandardCharsets.US_ASCII));
+        attribute(header,"omtWhiteBalance","v2f",buffer(8).putFloat(shot.kelvin()).putFloat(tint).array());
+        attribute(header,"expTime","float",buffer(4).putFloat((float)shot.seconds()).array());
+        attribute(header,"isoSpeed","float",buffer(4).putFloat(shot.iso()).array());
+        attribute(header,"aperture","float",buffer(4).putFloat(shot.aperture()).array());
+        attribute(header,"omtFocalLengthMm","float",buffer(4).putFloat(shot.mm()).array());
+        attribute(header,"omtExposureBiasEV","float",buffer(4).putFloat(shot.thirds()/3f).array());
         var channels = buffer(55);
         for (String name : new String[]{"B", "G", "R"}) {
             string(channels, name);
@@ -57,7 +66,10 @@ final class Exr {
                 row.clear().putInt(y).putInt(width * 12);
                 int base = (height - 1 - y) * width * 3;
                 for (int c = 2; c >= 0; c--)
-                    for (int x = 0; x < width; x++) row.putFloat(rgb[base + 3 * x + c]);
+                    for (int x = 0; x < width; x++) {
+                        float v=rgb[base+3*x+c];
+                        row.putFloat(Float.isFinite(v)?v:0);
+                    }
                 out.write(row.array());
             }
         }

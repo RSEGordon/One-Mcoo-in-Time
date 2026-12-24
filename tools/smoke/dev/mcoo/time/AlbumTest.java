@@ -61,14 +61,14 @@ final class AlbumTest {
                  check(found,"map in bag");cmd(mc,"omt print off","omt wall on","omt share on","gamemode creative @s");
              }
             case 620 -> {check(!GalleryClient.printing() && GalleryClient.hanging() && GalleryClient.sharing(),"switches");GalleryClient.send(LIST,NONE);}
-            case 640 -> {v.album.click(.25,.05,1000,600,false);check(v.album.showingShared(),"shared tab");}
+            case 640 -> {v.album.click(.17,.05,1000,600,false);check(v.album.showingShared(),"shared tab");}
             case 660 -> {
                 count(3);snap(mc,"shared");
                 v.album.click(.5,.15,1000,600,false,true);
             }
             case 700 -> {check(GalleryClient.status.contains("已保存至 Inbox"),"shared album download");snap(mc,"download");key(GLFW_KEY_ESCAPE);}
             case 708 -> {check(v.album.showingShared(),"photo returns to list");key(GLFW_KEY_DELETE);key(GLFW_KEY_DELETE);}
-            case 723 -> {count(2);v.album.click(.16,.05,1000,600,false);check(!v.album.showingShared(),"local tab");}
+            case 723 -> {count(2);v.album.click(.06,.05,1000,600,false);check(!v.album.showingShared(),"local tab");}
             case 730 -> {snap(mc,"local");key(GLFW_KEY_TAB);cmd(mc,"omt share off");}
             case 746 -> {key(GLFW_KEY_ESCAPE);check(!v.album.showingShared(),"exit disabled gallery");cmd(mc,"omt share on");}
             case 754 -> {key(GLFW_KEY_F7);check(mc.gui.screen() instanceof MediaConsole,"edit selected local photo");}

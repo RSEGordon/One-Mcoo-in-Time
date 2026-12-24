@@ -13,6 +13,7 @@ final class ReplayOptics implements AutoCloseable {
     private int stars,glow;
     private static final boolean CLAIR=net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("clair_de_mcoo");
     private int probe,focusTarget;
+    private int nirTexture;
     private final ReplayMeter meter=new ReplayMeter();
     record Result(ReplayExposure.Reading exposure,double focus,int kelvin){}
     private final Optics model=new Optics();
@@ -24,6 +25,12 @@ final class ReplayOptics implements AutoCloseable {
         var p=input.projection();var lens=s.lens();
         if(last!=lens){model.profile(lens,false);last=lens;}
         glUniform1i(uniform(program,"scene"),0);glUniform1i(uniform(program,"depthMap"),1);
+        glUniform1i(uniform(program,"nirScene"),14);
+        glUniform1i(uniform(program,"nirMaskAvailable"),nirTexture!=0?1:0);
+        glUniform1i(uniform(program,"foliageMaterial"),15);
+        // Iris target 6 is interpreted as the foliage marker only after the
+        // active pack has passed the NIR material contract check.
+        glUniform1i(uniform(program,"foliageMaterialAvailable"),input.material()!=0 && IrisReplay.nirProxyAvailable()?1:0);
         glUniform1i(uniform(program,"grade"),3);
         glUniform4f(uniform(program,"tile"),1,1,0,0);
         if(p!=null)glUniform2f(uniform(program,"projection"),p.m22(),p.m32());
@@ -98,6 +105,9 @@ final class ReplayOptics implements AutoCloseable {
             s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af(),new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,wb.kelvin(),wb.tint()),s.gate());
             filter.apply(model);
             int source=input.vanilla() || light==null?0:light.input(w,h);
+            nirTexture=light!=null && light.nirProxy()?light.base(w,h):0;
+            glActiveTexture(GL_TEXTURE14);glBindSampler(14,0);glBindTexture(GL_TEXTURE_2D,nirTexture);
+            glActiveTexture(GL_TEXTURE15);glBindSampler(15,0);glBindTexture(GL_TEXTURE_2D,input.material());
             boolean filmLinear=film.enabled() && source!=0;
             if(filmLinear)bindLinear(source);
             throughLens(s,input,filter,color.glId(),filmLinear,false,filmLinear?exposure.gainEv():s.exposureCompensation(),film);
@@ -137,8 +147,9 @@ final class ReplayOptics implements AutoCloseable {
         if(localStars)drawStars(s,input,output,power,linear);
         parameters(image,s,input);depthLayers.uniforms(image);
         glUniform1i(uniform(image,"sensorPath"),linear?1:0);glUniform1i(uniform(image,"rawOutput"),log?1:0);
-        FilmResponse.bind(image,film.stock(),s.shutterSpeed(),McooReplayState.frameNumber(),film.grain()*.01f,film.halo()*.01f);
+        FilmResponse.bind(image,log?null:film.stock(),s.shutterSpeed(),McooReplayState.frameNumber(),film.grain()*.01f,film.halo()*.01f);
         glUniform1f(uniform(image,"ev"),(float)gain);
+        glUniform1i(uniform(image,"nirMaskAvailable"),nirTexture!=0 && film.enabled()?1:0);
         glUniform1f(uniform(image,"warmth"),(s.whiteBalance().kelvin()-5600)/3200f);
         glUniform1f(uniform(image,"wbTint"),s.whiteBalance().tint()*.02f);
         var recipe=filter.recipe();
@@ -197,6 +208,7 @@ final class ReplayOptics implements AutoCloseable {
         mist.close();glDeleteTextures(glow);if(stars!=0)glDeleteProgram(stars);
         glDeleteTextures(focusTarget);if(probe!=0)glDeleteProgram(probe);
         glDeleteTextures(copy);depthLayers.close();glDeleteVertexArrays(vao);glDeleteFramebuffers(fbo);
+        nirTexture=0;
         if(image!=0)glDeleteProgram(image);if(separate!=0)glDeleteProgram(separate);
     }
 }

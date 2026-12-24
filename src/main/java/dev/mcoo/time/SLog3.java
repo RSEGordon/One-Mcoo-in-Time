@@ -8,35 +8,13 @@ import java.nio.file.StandardOpenOption;
 /** S-Log3 code values with S-Gamut3.Cine primaries, assuming linear Rec.709 / D65 scene RGB. */
 final class SLog3 {
     private static final double TOE = 171.2102946929;
-    private static final short[] TABLE = table();
-
-    // FFmpeg maps full RGB to 10-bit legal YUV. Undo this scale first so a neutral
-    // patch is actually written as 95 (black), 420 (18% gray), or 598 (90% white).
-    private static short[] table() {
-        short[] result = new short[65536];
-        for (int i=0;i<result.length;i++) {
-            double x=i/65535.0;
-            double linear=20*x*x;
-            double code=linear<.01125 ? 95+linear*(TOE-95)/.01125 : 420+261.5*Math.log10((linear+.01)/.19);
-            result[i]=(short)Math.round(Math.clamp((code-64)/876,0,1)*65535);
-        }
-        return result;
+    // Signal 0..1 is nominal video black..white. Superwhites intentionally exceed 1.
+    static float signal(double linear) {
+        double code=linear<.01125 ? 95+linear*(TOE-95)/.01125 : 420+261.5*Math.log10((linear+.01)/.19);
+        return (float)((Math.clamp(code,4,1019)-64)/876);
     }
 
-    private static void put(float x,byte[] bytes,int offset) {
-        int i=(int)(Math.sqrt(Math.clamp(x,0f,20f)*.05)*65535+.5);
-        int sample=TABLE[i];
-        bytes[offset]=(byte)sample;
-        bytes[offset+1]=(byte)(sample>>>8);
-    }
-
-    static void encode(float r,float g,float b,byte[] bytes,int offset) {
-        put(.64567948f*r+.25911455f*g+.09520598f*b,bytes,offset);
-        put(.08753000f*r+.75969956f*g+.15277045f*b,bytes,offset+2);
-        put(.03695742f*r+.12928090f*g+.83376167f*b,bytes,offset+4);
-    }
-
-    private static double decode(double y) {
+    static double decode(double y) {
         double code=64+876*y;
         return code<TOE ? .01125*(code-95)/(TOE-95) : .19*Math.pow(10,(code-420)/261.5)-.01;
     }

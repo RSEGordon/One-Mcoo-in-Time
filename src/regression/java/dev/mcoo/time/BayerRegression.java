@@ -8,7 +8,7 @@ import java.util.Arrays;
 /** Synthetic flat fields, chart orientation and file round trips, without an OpenGL context. */
 final class BayerRegression {
     private static void check(boolean ok,String what){if(!ok)throw new AssertionError(what);}
-    private static Shot shot(int k,int iso){return new Shot(LocalDateTime.of(2026,12,23,12,0),50,4,1./125,iso,0,k,false,"Standard","",false);}
+    private static Shot shot(int k,int iso){return new Shot(LocalDateTime.of(2026,12,23,12,0),50,4,1./125,iso,0,k,false,"Standard","",false,"");}
     static void run()throws Exception{
         int w=321,h=241;float[] light=new float[w*h*3];
         for(int y=0;y<h;y++)for(int x=0;x<w;x++){
@@ -38,7 +38,7 @@ final class BayerRegression {
             check(Files.size(file)<3L*w*h,"CFA strip size");
         }
         Path legacy=raw.resolve("linear.dng");Files.deleteIfExists(legacy);
-        Dng.write(legacy,w,h,light,shot(5600,100));
+        Dng.write(legacy,w,h,light,shot(5600,100),0);
         check(Negative.read(legacy,0,0,4096,Recipe.PRESETS[0]).image().getWidth()==w,"legacy DNG");
         Arrays.fill(light,100f);
         for(short code:sensor.capture(w,h,light,11))check(code<=BayerSensor.WHITE && code>BayerSensor.WHITE-400,"saturation");

@@ -82,6 +82,20 @@ final class Dng {
         }
     }
 
+    // One uncompressed RGB strip. Leave ICC unspecified for camera Log data.
+    static byte[] logHeader(int width,int height,String description){
+        var image=new Directory(width,height,true);
+        image.put(262,SHORT,2);
+        image.put(274,SHORT,1);
+        image.text(270,description);
+        image.text(305,MODEL);
+        int start=8+image.size();
+        image.put(273,LONG,start);
+        var header=bytes(start).putInt(0x002a4949).putInt(8);
+        image.write(header);
+        return header.array();
+    }
+
     private static Directory details(Shot shot) {
         Directory d=new Directory();
         d.put(33434,RATIONAL,(int)Math.round(shot.seconds()*1_000_000),1_000_000);
@@ -105,7 +119,7 @@ final class Dng {
         main.write(out);exif.write(out);
         return out.array();
     }
-    static void write(Path file, int width, int height, float[] rgb, Shot shot) throws IOException {
+    static void write(Path file, int width, int height, float[] rgb, Shot shot,float tint) throws IOException {
         if (width <= 0 || height <= 0 || rgb.length != 3L * width * height) throw new IllegalArgumentException();
         // Keep a single scale for all channels. The next whole stop fits the brightest sample.
         double range = 1;
@@ -113,7 +127,7 @@ final class Dng {
             if (!Float.isFinite(value)) continue;
             while (value > range) range *= 2;
         }
-        writeImage(file,width,height,shot,rgb,null,range,0);
+        writeImage(file,width,height,shot,rgb,null,range,tint);
     }
 
     static void writeBayer(Path file,int width,int height,short[] sites,BayerSensor sensor,Shot shot,float tint)throws IOException{
@@ -131,7 +145,7 @@ final class Dng {
         preview.put(274, SHORT, 1);
         preview.text(305, MODEL);
         preview.text(306, shot.time().format(DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")));
-        preview.text(270,shot.caption());
+        preview.text(270,shot.caption()+(shot.hdrInput().isEmpty()?"":" | OMT "+shot.hdrInput()));
         Directory exif=details(shot);
         preview.put(34665,LONG,0);
         preview.put(330, LONG, 0);
@@ -141,7 +155,8 @@ final class Dng {
         // ColorMatrix1 maps XYZ D65 to the assumed linear sRGB primaries, not the inverse.
         preview.put(50721, SRATIONAL, 3240454,1000000, -1537139,1000000, -498531,1000000,
                 -969266,1000000, 1876011,1000000, 41556,1000000, 55643,1000000, -204026,1000000, 1057225,1000000);
-        preview.put(50728, RATIONAL, 1,1, 1,1, 1,1);
+        var balance=new RawBalance(shot.kelvin(),tint);
+        preview.put(50728,RATIONAL,balance.neutral(cfa));
         if(cfa)preview.put(50730,SRATIONAL,(int)Math.round(1e6*Math.log(range)/Math.log(2)),1000000);
         else preview.put(50730,SRATIONAL,Math.getExponent(range),1);
         preview.put(50778, SHORT, 21);
@@ -154,7 +169,6 @@ final class Dng {
         BayerImage mosaic=null;
         if(cfa){
             preview.put(50721,SRATIONAL,BayerSensor.matrix());
-            preview.put(50728,RATIONAL,BayerSensor.asShot(shot.kelvin(),tint));
             raw.put(258,SHORT,16); // uint16 storage, 14 significant bits
             raw.put(262,SHORT,32803);
             raw.put(277,SHORT,1);
@@ -178,14 +192,14 @@ final class Dng {
         exif.write(header);
         raw.write(header);
         double[] sample=new double[3];
-        double warmth=(shot.kelvin()-5600)/3200.;
-        double[] gains={Math.pow(2,warmth),Math.pow(2,-tint),Math.pow(2,-warmth)};
+        double[] gains=balance.gains();
         for (int y = 0; y < th; y++) {
             for (int x = 0; x < tw; x++) {
                 int p = ((height - 1 - y * step) * width + x * step) * 3;
                 if(cfa)mosaic.pixel(x*step,y*step,sample);
                 for (int c = 0; c < 3; c++) {
-                    double v = Math.max(0,cfa?sample[c]*gains[c]:rgb[p + c]);
+                    double v = Math.max(0,(cfa?sample[c]:rgb[p + c])*gains[c]);
+                    if(!Double.isFinite(v))v=0;
                     header.put((byte) Math.round(255 * Math.pow(v / (1 + v), 1 / 2.2)));
                 }
             }

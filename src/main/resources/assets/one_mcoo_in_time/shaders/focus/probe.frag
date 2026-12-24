@@ -17,6 +17,9 @@ void main() {
     measured=abs(a[4]-center)<.03*center ? center : a[4];
     if(subjectBox.z>0.0) {
         // An occluder at the aim point cannot be overruled by a shoulder tap.
+        if(center<subjectBox.z-subjectBox.w){measured=center;return;}
+        // A thin subject can occupy the centre but miss all eight shoulder taps.
+        if(abs(center-subjectBox.z)<=subjectBox.w){measured=center;return;}
         if(measured<subjectBox.z-subjectBox.w)return;
         float nearest=1e8;
         int matches=0;
@@ -28,7 +31,4 @@ void main() {
         measured=matches>=2?nearest:1e8;
         return;
     }
-    if((reverseDepth?textureLod(depthMap,p,0.0).r<=.0000001:textureLod(depthMap,p,0.0).r>=.9999999) && measured>=center*.999
-            && (distantProjection.y==0. || textureLod(distantMap,p,0.).r<=0. || textureLod(distantMap,p,0.).r>=1.)
-            && (!hasEmitters || textureLod(emitterDepth,p,0.0).r==0.0)) measured=10000.0;
 }

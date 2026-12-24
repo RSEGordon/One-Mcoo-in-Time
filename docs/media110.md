@@ -43,11 +43,11 @@
 
 [全部 35 组曲线与工作色域、参考来源和中灰值](log-profiles.md)
 
-数码或运动相机按 `/ → 格式 / 画幅 / 8K`。普通 TIFF 是 8 位 RGB 直出；选 **Log TIFF16 + PNG**，在「照片 / 录像共用 Log」里挑曲线，获得直出和 `Log/` 中的 16 位 RGB TIFF。Log TIFF 包含白平衡；使用曲线归一化值，不是传感器 RAW。录像格式第一项为 H.264 MP4，后面的曲线对应 10 位 ProRes 422 HQ MOV。选择曲线会更新机身的共用设置。HDR 输入要求见 [主说明](../README.md#文件与色彩)。
+数码或运动相机按 `/ → 格式 / 画幅 / 8K`。普通 TIFF 是 8 位 RGB 直出；选 **Log TIFF16 + PNG**，在「照片 / 录像共用 Log」里挑曲线，获得直出和 `Log/` 中的 16 位 RGB TIFF。Log TIFF 已应用白平衡。1.3.1 起使用带标记的 Code1023 归一化，配套 v2 监看 LUT，详见[编码约定](photometry.md)。录像格式第一项为 H.264 MP4，后面的曲线对应 10 位 ProRes 422 HQ MOV。选择曲线会更新机身的共用设置。HDR 输入要求见 [主说明](../README.md#文件与色彩)。
 
 保留原有 Sony S-Log3 / S-Gamut3.Cine。新增表由 [Colour 0.4.7](https://colour.readthedocs.io/en/v0.4.7/colour.models.html) 的公开函数和 RGB 原色矩阵离线生成；[列表](../src/main/resources/assets/one_mcoo_in_time/curves/index.txt) 每行为 ID、曲线、工作色域和 18% 灰的归一化值。运行 `python tools/camera_curves.py` 可重新生成，运行游戏无需 Python。曲线覆盖 Sony、Canon、ARRI、RED、Nikon、Panasonic、Fujifilm、DJI、Apple、Blackmagic 等，另有 ACES 和传统电影编码。标注 Rec.709 的仅替换传递曲线。LogC3 用默认 EI 800。不同相机使用的相近名称不保证可互换，D-Log 和 D-Log M 也不能混用。
 
-输入假设为线性 Rec.709/D65。曲线和矩阵是近似工作流程，不含厂家私有传感器标定；没有未公开曲线。输出文件名保留曲线 ID，配套 `LUTs/` 是模组生成的中性 SDR 转换。监控台按文件名自动还原；外部剪辑软件请手动匹配色域和曲线，避免重复套 LUT。视频使用 BT.709 YUV 矩阵、视频范围。
+输入假设为线性 Rec.709/D65。曲线和矩阵是近似工作流程，不含厂家私有传感器标定；没有未公开曲线。输出文件名保留曲线 ID，配套 `LUTs/` 是模组生成的中性 SDR 转换。监控台优先读取 MOV 和 TIFF 内的标记，旧素材按文件名匹配；外部剪辑软件请手动匹配色域和曲线，避免重复套 LUT。视频使用 BT.709 YUV 矩阵、视频范围。
 
 ## 服务端开关与共享
 

@@ -23,9 +23,13 @@ final class FilmDesk {
     void move(int next,boolean open){from=open?next-1.7f:position();index=next;started=System.nanoTime();}
     boolean animating(){return System.nanoTime()-started<190_000_000L;}
     static boolean spool(Path folder){return folder.getFileName().toString().contains("_120_");}
-    static boolean negative(Stock s){return s!=null && (s.medium==Medium.NEGATIVE || s.medium==Medium.SILVER);}
+    static boolean crossed(Path folder){return folder.getFileName().toString().contains("_CROSS_");}
+    static boolean negative(Path folder){
+        var s=FilmRoll.stock(folder);
+        return s!=null && ((s.medium==Medium.NEGATIVE || s.medium==Medium.SILVER)!=crossed(folder));
+    }
     static BufferedImage emulsion(BufferedImage image,Stock stock,boolean blank){
-        if(blank || !negative(stock))return image;
+        if(blank)return image;
         int w=image.getWidth(),h=image.getHeight();var result=new BufferedImage(w,h,BufferedImage.TYPE_INT_RGB);
         int[] line=new int[w];
         for(int y=0;y<h;y++){
@@ -45,7 +49,7 @@ final class FilmDesk {
         var dir=MediaFolders.media(Body.FILM).resolve(cut?"film-cuts":"scans").resolve(folder.getFileName());Files.createDirectories(dir);
         var result=dir.resolve(base.getFileName()+"_"+System.currentTimeMillis()+".png");
         if(!cut)return Files.copy(source,result);
-        var im=emulsion(ImageIO.read(source.toFile()),stock,FilmRoll.blank(base));
+        var im=emulsion(ImageIO.read(source.toFile()),stock,FilmRoll.blank(base) || !negative(folder));
         boolean spool=spool(folder);int w=im.getWidth(),h=im.getHeight();
         int edge=Math.max(16,h/(spool?15:5)),side=Math.max(6,h/28);
         var strip=new BufferedImage(w+2*side,h+2*edge,BufferedImage.TYPE_INT_ARGB);
@@ -83,7 +87,7 @@ final class FilmDesk {
     }
     static void shelf(Graphics2D g,List<Path> rolls,int roll,int w,int h){
         int size=pageSize(w,h),first=roll/size*size;
-        label(g,"胶卷暗盒",16,33,18,AMBER);
+
         label(g,rolls.isEmpty()?"还没有已归档的胶卷":(roll+1)+"  /  "+rolls.size()+"   卷",w-205,44,15,DIM);
         for(int i=first;i<Math.min(rolls.size(),first+size);i++){
             Path folder=rolls.get(i);Stock stock=FilmRoll.stock(folder);var r=card(i-first,w,h);
@@ -91,7 +95,7 @@ final class FilmDesk {
             if(i==roll){g.setColor(AMBER);g.drawRoundRect(r.x,r.y,r.width,r.height,14,14);}
             if(stock!=null)FilmShelf.cartridge(g,r.x+8,r.y+14,stock,spool(folder));
             String name=folder.getFileName().toString();
-            label(g,spool(folder)?"120":"135",r.x+95,r.y+29,15,AMBER);
+            label(g,(spool(folder)?"120":"135")+(crossed(folder) && stock!=null?" · "+FilmProcess.cross(stock).label:""),r.x+95,r.y+29,15,AMBER);
             label(g,stock==null?"FILM":stock.name,r.x+95,r.y+56,12,Color.WHITE);
             if(name.length()>=20)label(g,name.substring(5,20).replace('_',' '),r.x+95,r.y+84,12,DIM);
             label(g,"展开胶片   ›",r.x+95,r.y+112,14,AMBER);
@@ -102,7 +106,7 @@ final class FilmDesk {
     int frameAt(int x,int w){return Math.round(position()+(x-w/2f)/PITCH);}
     void paint(Graphics2D g,int w,int h,List<Path> frames,BufferedImage[] cells,BufferedImage preview,boolean positive,String status){
         var base=frames.get(index);var folder=base.getParent();var stock=FilmRoll.stock(folder);boolean spool=spool(folder);
-        String type=negative(stock)?positive?"正片预览":"负片预览":"反转片";
+        String type=negative(folder)?positive?"正片预览":"负片预览":"反转片";
         label(g,"‹  暗盒      /      "+(stock==null?"FILM":stock.name)+"     "+(spool?"120":"135")+"     "+type,25,34,17,AMBER);
         label(g,(FilmRoll.blank(base)?"未曝光   ":"")+(index+1)+" / "+frames.size(),w-184,34,16,Color.WHITE);
         if(preview==null && cells!=null)preview=cells[index];
@@ -120,7 +124,7 @@ final class FilmDesk {
         }
         for(int i=0;i<ACTIONS.length;i++){
             var r=button(i,w,h);g.setColor(new Color(47,51,57));g.fillRoundRect(r.x,r.y,r.width,r.height,8,8);
-            label(g,i==0?(negative(stock)?positive?"N  看负片":"N  看正片":"反转片"):ACTIONS[i],r.x+20,r.y+25,15,i==0?AMBER:Color.WHITE);
+            label(g,i==0?(negative(folder)?positive?"N  看负片":"N  看正片":"反转片"):ACTIONS[i],r.x+20,r.y+25,15,i==0?AMBER:Color.WHITE);
         }
         label(g,status.isEmpty()?"滚轮 / 点击选片    ·    右键返回":status,24,h-71,13,DIM);
     }

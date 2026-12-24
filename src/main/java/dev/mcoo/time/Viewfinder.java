@@ -35,13 +35,17 @@ public final class Viewfinder extends Screen {
         if(!inFrame(session.af.x,session.af.y))session.af.center();
         overlay.invalidate();
     }
+    final InputProbe probe=new InputProbe(this);
     private String lastProfile="";
     private int offset;
     int calibration(){
         if(!kit.digital())return 0;
-        String profile=Capture.profileId();
+        var hdr=IrisReplay.profile();
+        String profile=hdr==null?"":hdr.trimKey();
         if(!profile.equals(lastProfile)) {
-            lastProfile=profile;offset=new CameraMemory(kit.memory,"profile").get(profile,0,-12,12);
+            var memory=new CameraMemory(kit.memory,"profile");
+            int legacy=hdr==null || hdr.reference()?0:memory.get(Capture.profileId(),0,-12,12);
+            lastProfile=profile;offset=memory.get(profile,legacy,-12,12);
         }
         return offset;
     }
@@ -182,6 +186,7 @@ public final class Viewfinder extends Screen {
             Mechanism.focus();
         action.sync(actionLive());
         capture.expire();
+        if(probe.running())probe.check();
         String status = Capture.status;
         if (!status.equals(previousStatus)) {
             previousStatus = status;
@@ -203,6 +208,7 @@ public final class Viewfinder extends Screen {
         kit.save();
         album.close();
         layers.close();
+        probe.close();
         capture.close();
         countdown = mount.playing = 0;
         middle = touching = false;
@@ -306,8 +312,24 @@ public final class Viewfinder extends Screen {
             histogram.sample(this);
             if(measureWhite){
                 measureWhite=false;
-                if(histogram.neutralK==0)notify("灰卡太暗或过曝，请重新取样");
-                else {session.white=CUSTOM;session.ae.customK=histogram.neutralK;session.ae.tint=histogram.neutralTint;notify("灰卡  "+session.ae.customK+" K   G/M "+session.ae.tint);}
+                var profile=levelRequest;levelRequest=null;
+                if(profile!=null){
+                    var card=histogram.card;
+                    if(profile!=IrisReplay.profile() || !profile.reference() || profile.automatic()!=null || card==null){
+                        notify("需要均匀的线性灰卡 · 未更改基准");return;
+                    }
+                    int level=card.correction(profile.level());
+                    if(Math.abs(level)>4000){notify("超出 ±4 EV · 未更改基准");return;}
+                    profile.level(level);
+                    histogram.correction=0;
+                    kit.save();
+                }
+                if(histogram.neutralK==0)notify("灰卡过暗、偏色过大或不均匀");
+                else {
+                    session.white=CUSTOM;session.ae.customK=histogram.neutralK;session.ae.tint=histogram.neutralTint;
+                    notify((profile==null?histogram.card==null?"显示灰卡 ":"线性灰卡 ":String.format(Locale.ROOT,"基准 %+.3f EV  ",profile.level()/1000.))
+                            +session.ae.customK+" K   G/M "+session.ae.tint);
+                }
             }
         }
         pass.focusPending=kit.body==CameraKit.Body.DIGITAL;
@@ -319,6 +341,7 @@ public final class Viewfinder extends Screen {
     }
     int sampleSeed;
     public void beginOptics() {
+        if(probe.running())probe.beginFrame();
         sampleSeed++;
         capture.releaseBase();
         capture.beginFrame();
@@ -350,9 +373,21 @@ public final class Viewfinder extends Screen {
     float aperture() {return stops()[reading().stop()];}
     int iso() {return reading().iso();}
     private boolean measureWhite;
-    void greyCard(){
+    private InputProfile levelRequest;
+    boolean samplingCard(){return measureWhite;}
+    boolean anchoringInput(){return levelRequest!=null;}
+    void greyCard(){greyCard(null);}
+    void greyCard(InputProfile profile){
         if(session.ae.mode==Exposure.Mode.AUTO){notify("AUTO 使用自动白平衡，请切换曝光档");return;}
+        if(capture.filming() || capture.busy()){notify("拍摄结束后再测灰卡");return;}
+        levelRequest=profile;
         measureWhite=true;
+    }
+    void inputMode(InputProfile profile,int mode){
+        if(capture.filming() || capture.busy() || profile!=IrisReplay.profile() || profile.automatic()!=null || probe.running()){notify("当前无法更改光影基准");return;}
+        if(mode==2)profile.level(0);else profile.reference(mode==1);
+        kit.save();histogram.correction=0;histogram.sampled=0;
+        notify(mode==2?"已复位输入增益":profile.reference()?"基准取样 · Bloom 前":"原取样 · 保留光影 Bloom");
     }
     boolean awb() {return TEMPS[session.white]==0 || session.ae.mode==Exposure.Mode.AUTO;}
     String whiteName(int index){

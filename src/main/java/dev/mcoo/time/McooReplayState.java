@@ -51,7 +51,7 @@ public final class McooReplayState {
         int gain=glGetUniformLocation(program,"mcooReplayEv");
         if(gain<0)return;
         // Program uniforms persist across draws, track disable, and leaving the replay.
-        glUniform1f(gain,0);
+        glUniform3f(gain,0,0,0);
         beforeTone=null;
         var log=ReplayLog.active();
         if(current==null || failed || !film.enabled() && log==null)releaseLight();
@@ -75,7 +75,11 @@ public final class McooReplayState {
                 correction=linear.sample(capture,mode,count,type,offset);
             }
             beforeTone=current.exposure().solve(current,fps,correction);
-            glUniform1f(gain,(float)beforeTone.gainEv());
+            // The original Iris draw does not execute the capture branch used by metering and Log.
+            var profile=IrisReplay.profile();
+            float ev=(float)beforeTone.gainEv();
+            if(profile==null)glUniform3f(gain,ev,ev,ev);
+            else glUniform3f(gain,ev+profile.ev(0),ev+profile.ev(1),ev+profile.ev(2));
         }catch(RuntimeException e){
             linearFailed=true;
             org.slf4j.LoggerFactory.getLogger("OneMcooInTime").warn("Using display metering for this replay",e);

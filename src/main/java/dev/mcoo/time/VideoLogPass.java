@@ -25,7 +25,7 @@ final class VideoLogPass {
         if(current!=curve){
             glUniform1i(glGetUniformLocation(program,"sensor"),0);
             glUniform1i(glGetUniformLocation(program,"curve"),9);
-            glUniform1i(glGetUniformLocation(program,"sony"),curve==CameraCurve.SONY?1:0);
+            glUniform1i(glGetUniformLocation(program,"sony"),curve.sony()?1:0);
             glUniformMatrix3fv(glGetUniformLocation(program,"primaries"),true,curve.primaries());
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
             glTexImage2D(GL_TEXTURE_2D,0,GL_R32F,256,33,0,GL_RED,GL_FLOAT,java.util.Arrays.copyOf(curve.samples(),256*33));

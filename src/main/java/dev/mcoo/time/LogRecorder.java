@@ -16,7 +16,8 @@ final class LogRecorder {
     final boolean lapse;
     final CameraCurve curve;
     private final boolean gpu;
-    LogRecorder(CameraCurve curve,int fps,boolean lapse,boolean gpu) { this.gpu=gpu;this.curve=curve;this.log=curve!=null; this.fps=fps; this.lapse=lapse; }
+    private final String input;
+    LogRecorder(CameraCurve curve,int fps,boolean lapse,boolean gpu,String input) { this.input=input;this.gpu=gpu;this.curve=curve;this.log=curve!=null; this.fps=fps; this.lapse=lapse; }
     private record Frame(long index, float[] rgb, int[] display,byte[] packed) {}
     byte[] packedBuffer(int size){var f=recycled.poll();return f==null?new byte[size]:f.packed;}
     private final ArrayBlockingQueue<Frame> queue = new ArrayBlockingQueue<>(10);
@@ -101,32 +102,30 @@ final class LogRecorder {
     private void encode() {
         Process process = null;
         Path pcm=null;
-        boolean planar=log && gpu;
-        int w=planar?area.evenWidth():gpu?area.width():width;
-        int h=planar?area.evenHeight():gpu?area.height():height;
+        int w=log?area.evenWidth():gpu?area.width():width;
+        int h=log?area.evenHeight():gpu?area.height():height;
         try {
             Files.createDirectories(dir);
             Path movie = dir.resolve((lapse?"TL_":"")+name + (log?"_"+curve.id+".mov":".mp4"));
             var builder = new ProcessBuilder("ffmpeg", "-hide_banner", "-loglevel", "error", "-n",
-                    "-f", "rawvideo", "-pixel_format", log?gpu?"yuv422p10le":"rgb48le":"bgra", "-video_size", w + "x" + h,
+                    "-f", "rawvideo", "-pixel_format", log?"yuv422p10le":"bgra", "-video_size", w + "x" + h,
                     "-framerate", String.valueOf(fps), "-i", "pipe:0", "-an", "-colorspace", "bt709", "-color_range", "tv");
-            if(!planar){
+            if(!log){
                 String crop=(w==area.width() && h==area.height())?"":"crop="+area.width()+":"+area.height()+":"+area.x()+":"+area.y()+",";
-                builder.command().addAll(java.util.List.of("-vf",(log?"":"vflip,")+crop+"pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv"));
+                builder.command().addAll(java.util.List.of("-vf","vflip,"+crop+"pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv"));
             }
             if(log) {
                 curve.writeLut(dir.resolve("LUTs"));
-                builder.command().addAll(java.util.List.of("-c:v",planar?"prores_aw":"prores_ks","-profile:v","3","-pix_fmt","yuv422p10le",
-                         "-metadata","comment="+curve.label()+"; video levels"));
+                builder.command().addAll(java.util.List.of("-c:v","prores_aw","-profile:v","3","-pix_fmt","yuv422p10le"));
             } else builder.command().addAll(java.util.List.of("-c:v","libx264","-preset","superfast","-crf","17",
                     "-pix_fmt","yuv420p","-movflags","+faststart"));
-            Path video=planar?Files.createTempFile(dir,name+"-",".mkv"):audio==null?movie:dir.resolve(name+"_video"+(log?".mov":".mp4"));
+            Path video=log?Files.createTempFile(dir,name+"-",".mkv"):audio==null?movie:dir.resolve(name+"_video.mp4");
             if(audio!=null)pcm=Files.createTempFile(dir,"sound-",".pcm");
-            if(planar)builder.command().addAll(java.util.List.of("-f","image2pipe","pipe:1"));
+            if(log)builder.command().addAll(java.util.List.of("-f","image2pipe","pipe:1"));
             else builder.command().add(video.toString());
             process=builder.redirectError(dir.resolve(name+".log").toFile()).start();
-            var track=planar?new ProResTrack(process,video,w,h,fps):null;
-            byte[] packed = new byte[gpu?0:width * height * (log?6:4)];
+            var track=log?new ProResTrack(process,video,w,h,fps):null;
+            byte[] packed = new byte[gpu?0:w*h*4];
             Frame previous=null;
             var bgra=java.nio.ByteBuffer.wrap(packed).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer();
             long count=0,unique=0,longest=0;
@@ -144,11 +143,11 @@ final class LogRecorder {
                         if(previous!=null)recycled.offer(previous);
                         previous=frame;packed=frame.packed;
                     }else{
-                        if (log) pack(frame.rgb, packed); else bgra.clear().put(frame.display);
+                        if (log) LogVideo.pack(curve,frame.rgb,width,height,area,packed); else bgra.clear().put(frame.display);
                         recycled.offer(frame);
                     }
                     pipe.write(packed);
-                    if(track!=null){recycled.offer(previous);previous=null;}
+                    if(track!=null && previous!=null){recycled.offer(previous);previous=null;}
                     count=frame.index+1;unique++;
                     if(audio!=null)audio.writeUntil(samples,count*GameAudio.RATE/fps);
                 }
@@ -163,8 +162,11 @@ final class LogRecorder {
             if(audio!=null || track!=null){
                 var mux=new ProcessBuilder("ffmpeg","-hide_banner","-loglevel","error","-n","-i",video.toString());
                 if(audio!=null)mux.command().addAll(java.util.List.of("-f","s16le","-ar","48000","-ac","2","-i",pcm.toString(),"-c:a",log?"pcm_s16le":"aac"));
-                if(track!=null)mux.command().addAll(java.util.List.of("-video_track_timescale",String.valueOf(512*fps),"-tag:v","apch","-metadata","comment="+curve.label()+"; video levels"));
-                mux.command().addAll(java.util.List.of("-c:v","copy","-movflags","+faststart",movie.toString()));
+                mux.command().addAll(java.util.List.of("-c:v","copy"));
+                if(track!=null){
+                    mux.command().addAll(java.util.List.of("-video_track_timescale",String.valueOf(512*fps)));
+                    LogVideo.mov(mux,curve,movie,input);
+                }else mux.command().addAll(java.util.List.of("-movflags","+faststart",movie.toString()));
                 process=mux.redirectError(dir.resolve(name+"-mux.log").toFile()).start();
                 if(!process.waitFor(120,TimeUnit.SECONDS) || process.exitValue()!=0)throw new IOException("Mux failed; video retained: "+video);
                 Files.deleteIfExists(video);
@@ -185,13 +187,4 @@ final class LogRecorder {
         }
     }
 
-    private void pack(float[] rgb, byte[] bytes) {
-        int dst = 0;
-        for (int y = height - 1; y >= 0; y--) {
-            for (int i = y * width * 3; i < (y + 1) * width * 3; i+=3) {
-                curve.encode(rgb[i],rgb[i+1],rgb[i+2],bytes,dst);
-                dst+=6;
-            }
-        }
-    }
 }

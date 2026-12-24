@@ -60,6 +60,7 @@ final class LensModel {
         if(lens==LensSpec.PANCAKE){r=52;length=36;extension=0;trim=new Color(238,110,40);}
         if(lens==LensSpec.PIPE){r=20;length=304;}
         if(lens==LensSpec.PURPLE){r=39;length=90;trim=new Color(121,70,189);}
+        if(lens==LensSpec.BLOOM){r=43;length=92;trim=new Color(236,90,139);}
         z=-(length+extension)/2;
         g.setColor(new Color(0,0,0,95));g.fillOval(-122,(int)r-4,244,13);
         g.rotate(-.065);g.setStroke(new BasicStroke(.48f));

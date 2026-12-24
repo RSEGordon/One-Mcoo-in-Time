@@ -10,6 +10,9 @@ final class Histogram {
     final int[] bins = new int[64];
     final int[][] rgb=new int[3][64];
     int neutralK,neutralTint;
+    GrayCard card;
+    double sceneSpan=Double.NaN;
+    private final float[] levels=new float[128*72];
     private final int[] pixels = new int[128 * 72];
     private final float[] scene=new float[128*72*4];
     private final float[] peaks=new float[128*72];
@@ -25,6 +28,8 @@ final class Histogram {
         long now = System.nanoTime();
         if (now - sampled < 200_000_000L) return;
         sampled = now;
+        if(v.samplingCard())card=null;
+        neutralK=0;sceneSpan=Double.NaN;
         var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
         if (!(main.getColorTexture() instanceof GlTexture texture)) return;
         int read = glGetInteger(GL_READ_FRAMEBUFFER_BINDING), draw = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
@@ -49,10 +54,13 @@ final class Histogram {
             glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
             for (int key : keys) glPixelStorei(key, 0);
             glReadPixels(0,0,128,72,GL_RGBA,GL_UNSIGNED_INT_8_8_8_8_REV,pixels);
-            int source=v.layers.combined!=0?v.layers.combined:v.capture.base(main.width,main.height);
+            // A per-pack input anchor must not include additive Clair lights merged after the gain.
+            int source=v.layers.combined!=0 && !v.anchoringInput()?v.layers.combined:v.capture.base(main.width,main.height);
             boolean film=v.kit.body==CameraKit.Body.FILM;
-            linear=(v.session.ae.signal!=0 || !v.kit.digital()) && source!=0 && Capture.supportsHdr();
-            if(linear) {
+            boolean hdr=source!=0 && Capture.supportsHdr();
+            linear=(v.session.ae.signal!=0 || !v.kit.digital()) && hdr;
+            boolean readScene=linear || hdr && (v.samplingCard() || v.display==1 || v.awb());
+            if(readScene) {
                 glBindFramebuffer(GL_READ_FRAMEBUFFER,input);
                 glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,source,0);
                 glBlitFramebuffer(0,0,main.width,main.height,0,0,128,72,GL_COLOR_BUFFER_BIT,GL_LINEAR);
@@ -62,7 +70,8 @@ final class Histogram {
             Arrays.fill(bins, 0);
             for(var channel:rgb)Arrays.fill(channel,0);
             double patchR=0,patchG=0,patchB=0;
-            int patchCount=0;
+            int patchCount=0,levelCount=0;
+            var patch=readScene && v.samplingCard()?new GrayCard.Sample():null;
             double sum=0, weights=0, cast=0;
             double[] region=new double[5];int[] counts=new int[5];
             int neutrals=0,count=0;
@@ -78,10 +87,20 @@ final class Histogram {
                 int red=p&255, green=(p>>8)&255, blue=(p>>16)&255;
                 int hi=Math.max(red,Math.max(green,blue)),lo=Math.min(red,Math.min(green,blue));
                 rgb[0][red>>2]++;rgb[1][green>>2]++;rgb[2][blue>>2]++;
-                if(Math.abs(x-v.session.af.x)*aspect<.055 && Math.abs(y-v.session.af.y)<.055 && lo>10 && hi<249){
+                boolean spot=Math.abs(x-v.session.af.x)*aspect<.055 && Math.abs(y-v.session.af.y)<.055;
+                if(spot && !hdr && lo>10 && hi<249){
                     patchR+=red;patchG+=green;patchB+=blue;patchCount++;
                 }
-                if(level>45 && hi<245 && hi-lo<level*.36) {
+                if(readScene){
+                    float r=scene[4*i],g=scene[4*i+1],b=scene[4*i+2];
+                    if(spot && patch!=null)patch.add(r,g,b);
+                    double l=.2126*r+.7152*g+.0722*b;
+                    if(v.display==1 && Double.isFinite(l))levels[levelCount++]=(float)Math.max(0,l);
+                    if(v.awb() && l>.008 && l<.88 && r>0 && b>0 && Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b))<.36*l){
+                        cast+=GrayCard.stops((double)b/r);
+                        neutrals++;
+                    }
+                }else if(level>45 && hi<245 && hi-lo<level*.36) {
                     cast+=Math.log((blue+1.)/(red+1.))/Math.log(2);
                     neutrals++;
                 }
@@ -104,8 +123,11 @@ final class Histogram {
                 }
                 sum+=luminance*weight;weights+=weight;
             }
-            neutralK=0;
-            if(patchCount>=6){
+            sceneSpan=GrayCard.span(levels,levelCount);
+            if(patch!=null){
+                card=patch.resolve();
+                if(card!=null){neutralK=card.kelvin();neutralTint=card.tint();}
+            }else if(patchCount>=6){
                 neutralK=(int)Math.clamp(Math.round((5600+3520*Math.log(patchB/patchR)/Math.log(2))/50)*50,2000,12000);
                 neutralTint=(int)Math.clamp(Math.round(110*Math.log(patchG/Math.sqrt(patchR*patchB))/Math.log(2)),-15,15);
             }

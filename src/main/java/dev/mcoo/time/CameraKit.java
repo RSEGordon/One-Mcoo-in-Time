@@ -153,6 +153,20 @@ final class CameraKit {
         }
         meters[body.ordinal()]=meter;
     }
+    private final boolean[][] crossProcess=new boolean[2][Stock.values().length];
+    FilmProcess process(){
+        return process(film,gate);
+    }
+    synchronized FilmProcess process(Stock stock,Gate format){
+        return crossProcess[format.roll120()?1:0][stock.ordinal()]?FilmProcess.cross(stock):FilmProcess.NORMAL;
+    }
+    synchronized boolean toggleProcess(){
+        if(body!=Body.FILM || !canChange() || FilmProcess.cross(film)==FilmProcess.NORMAL)return false;
+        boolean[] row=crossProcess[gate.roll120()?1:0];
+        row[film.ordinal()]=!row[film.ordinal()];
+        save();
+        return true;
+    }
     Stock film = Stock.NEG, instant = Stock.COLOR;
     int meter = 3;
     Capture.Format photo=Capture.Format.PNG;
@@ -253,6 +267,8 @@ final class CameraKit {
             for(Body type:Body.values()) meters[type.ordinal()]=Math.clamp(Integer.parseInt(p.getProperty("meter."+type.name(),Integer.toString(meters[type.ordinal()]))),0,type==Body.FILM?4:3);
             gate=Gate.valueOf(p.getProperty("gate","FULL"));
             for(Stock s:Stock.values()){
+                crossProcess[0][s.ordinal()]=Boolean.parseBoolean(p.getProperty("cross.135."+s.name()));
+                crossProcess[1][s.ordinal()]=Boolean.parseBoolean(p.getProperty("cross.120."+s.name()));
                 int old=Math.clamp(Integer.parseInt(p.getProperty(s.name(),"0")),0,s.capacity);
                 if(s.medium==Medium.PAPER)used[0][s.ordinal()]=old;
                 else {
@@ -285,7 +301,8 @@ final class CameraKit {
             remember();
         } catch (IOException | IllegalArgumentException e) { LoggerFactory.getLogger("OneMcooInTime").warn("Camera settings",e); }
     }
-    synchronized void save() {
+    void save(){saveChecked();}
+    synchronized boolean saveChecked() {
         remember();
         Properties p = new Properties();
         p.putAll(memory);
@@ -316,6 +333,8 @@ final class CameraKit {
         for(Stock s:Stock.values()){
             if(s.medium==Medium.PAPER)p.setProperty(s.name(),Integer.toString(used[0][s.ordinal()]));
             else {
+                p.setProperty("cross.135."+s.name(),Boolean.toString(crossProcess[0][s.ordinal()]));
+                p.setProperty("cross.120."+s.name(),Boolean.toString(crossProcess[1][s.ordinal()]));
                 p.setProperty("roll.135."+s.name(),Integer.toString(used[0][s.ordinal()]));
                 p.setProperty("roll.120."+s.name(),Integer.toString(used[1][s.ordinal()]));
             }
@@ -325,6 +344,7 @@ final class CameraKit {
             Path tmp=Files.createTempFile(path.getParent(),"kit-", ".tmp");
             try (var out=Files.newOutputStream(tmp)) { p.store(out,"One Mcoo in Time"); }
             Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) { LoggerFactory.getLogger("OneMcooInTime").warn("Cannot save kit",e); }
+            return true;
+        } catch (IOException e) { LoggerFactory.getLogger("OneMcooInTime").warn("Cannot save kit",e);return false; }
     }
 }

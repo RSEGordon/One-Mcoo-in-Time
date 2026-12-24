@@ -8,15 +8,17 @@ final class FilmShelf {
     private static final Color GOLD=new Color(255,190,75),WHITE=new Color(248,245,238),INK=new Color(19,20,24);
     private static final int[] COLORS={0xffbb43,0xe48e45,0x73a7b8,0xf5d586,0xffc23f,0x72c986,
             0xbfcada,0xefece2,0xe4e7dc,0xcfd5d5,0xcbdfc6,0xabb5d4,
-            0x61c87a,0x9cce91,0x74b8e8,0xffc34c,0xcaabd7,0xc2c6cc};
+            0x61c87a,0x9cce91,0x74b8e8,0xffc34c,0xcaabd7,0xc2c6cc,0xe36a4c,0xd6d9e1,0xd9863a,0xf0c468,0xbf3f5c};
     private static final int[] BANDS={0xb04c26,0x68392c,0xb64136,0x783548,0xd3352b,0x285959,
             0x444f63,0x131615,0x397b4e,0x33577c,0x1d352d,0x43325b,
-            0xa52d6b,0x164e85,0x15569f,0xb32729,0x7b355c,0x2a303c};
-    static int hit(int x,int y){
+            0xa52d6b,0x164e85,0x15569f,0xb32729,0x7b355c,0x2a303c,0x7d332a,0x5b626b,0x28534a,0xe7a34f,0x8f1f38};
+    private static int pitch(int count){return count>6?87:131;}
+    static int hit(int x,int y,int count){
         if(x>=18 && x<474 && y>=104 && y<138)return 80+(x-18)/152;
         if(x>=18 && x<726 && y>=147 && y<409){
-            int u=x-18,v=y-147;
-            if(u%236<228 && v%131<124)return u/236+3*(v/131);
+            int u=x-18,v=y-147,row=pitch(count);
+            int index=u/236+3*(v/row);
+            if(u%236<228 && v%row<row-7 && index<count)return index;
         }
         if(x>=495 && x<720 && y>=104 && y<138)return 83;
         return -1;
@@ -35,10 +37,20 @@ final class FilmShelf {
         boolean spool=k.gate.roll120();
         for(int i=0;i<rolls.length;i++) {
             Stock film=rolls[i];boolean chosen=film==k.film;
-            int x=18+i%3*236,y=147+i/3*131;
-            g.setPaint(new GradientPaint(x,y,chosen?new Color(73,59,40):hover==i?new Color(72,79,88):new Color(46,51,58),x,y+124,INK));
-            g.fillRoundRect(x,y,228,124,10,10);
-            if(chosen){g.setColor(GOLD);g.setStroke(new BasicStroke(2));g.drawRoundRect(x+1,y+1,226,122,10,10);}
+            int row=pitch(rolls.length),x=18+i%3*236,y=147+i/3*row;
+            g.setPaint(new GradientPaint(x,y,chosen?new Color(73,59,40):hover==i?new Color(72,79,88):new Color(46,51,58),x,y+row-7,INK));
+            g.fillRoundRect(x,y,228,row-7,10,10);
+            if(chosen){g.setColor(GOLD);g.setStroke(new BasicStroke(2));g.drawRoundRect(x+1,y+1,226,row-9,10,10);}
+            if(row<131){
+                var icon=(Graphics2D)g.create();
+                icon.translate(x+8,y+5);icon.scale(.68,.68);
+                cartridge(icon,0,0,film,spool);icon.dispose();
+                text(g,film.name,x+67,y+27,13,chosen?GOLD:WHITE);
+                text(g,"ISO "+film.iso+"    "+k.left(film)+" / "+k.capacity(),x+67,y+51,13,WHITE);
+                g.setColor(k.left(film)==0?Color.RED:GOLD);
+                g.fillRect(x+67,y+64,Math.round(140*k.fraction(film)),3);
+                continue;
+            }
             cartridge(g,x+12,y+12,film,spool);
             String name=film.name;int cut=name.indexOf(' ');
             text(g,name.substring(0,cut).toUpperCase(java.util.Locale.ROOT),x+100,y+28,12,new Color(178,186,195));
@@ -50,14 +62,18 @@ final class FilmShelf {
             g.setColor(k.left(film)==0?Color.RED:GOLD);g.fillRect(x+100,y+110,Math.round(110*k.fraction(film)),3);
             if(chosen)text(g,"✓",x+201,y+103,16,GOLD);
         }
-        text(g,k.locked()?"已装卷 · "+k.film.name+"    余 "+k.remaining()+" 张":"PgUp / PgDn 切组    Y 换画幅",22,443,14,new Color(180,187,198));
+        boolean change=!k.locked() && FilmProcess.cross(k.film)!=FilmProcess.NORMAL;
+        g.setColor(change && hover==85?new Color(76,74,66):new Color(41,44,52));
+        g.fillRoundRect(18,417,332,42,6,6);
+        String hint=k.locked()?"已锁定":change?"点击切换":"固定";
+        text(g,k.film.name+" · "+k.process().label+"  "+hint,26,443,13,change?GOLD:WHITE);
     }
     static void cartridge(Graphics2D target,int x,int y,Stock film,boolean spool){
         var g=(Graphics2D)target.create();
         try {
             g.translate(x+39,y+53);g.rotate(spool?-.075:-.115);g.translate(-39,-53);
             int left=spool?16:7,w=spool?44:55;
-            Color label=new Color(COLORS[film.ordinal()]),band=new Color(BANDS[film.ordinal()]);
+            Color label=new Color(COLORS[film.ordinal()%COLORS.length]),band=new Color(BANDS[film.ordinal()%BANDS.length]);
             g.setColor(new Color(0,0,0,140));g.fillOval(2,91,76,10);
             if(!spool){
                 g.setColor(new Color(116,69,41));g.fillRoundRect(51,24,30,62,6,6);

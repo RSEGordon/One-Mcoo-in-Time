@@ -42,14 +42,6 @@ final class BayerSensor {
         }
         return values;
     }
-    static int[] asShot(int kelvin,double tint){
-        double b=Math.pow(2,(kelvin-5600)/3200.),g=Math.pow(2,tint);
-        double[] neutral=new double[3];double max=0;
-        for(int c=0;c<3;c++)max=Math.max(max,neutral[c]=response(c,1/b,g,b));
-        int[] values=new int[6];
-        for(int c=0;c<3;c++){values[2*c]=(int)Math.round(1e6*neutral[c]/max);values[2*c+1]=1000000;}
-        return values;
-    }
     short[] capture(int w,int h,float[] light,long seed){
         if(w<2 || h<2 || 3L*w*h!=light.length)throw new IllegalArgumentException("Invalid Bayer dimensions");
         short[] mosaic=new short[w*h];var random=new SplittableRandom(seed);
