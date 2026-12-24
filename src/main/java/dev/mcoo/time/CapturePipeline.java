@@ -374,6 +374,13 @@ final class CapturePipeline implements AutoCloseable {
                     tiles().readPrint();save(width,height,null,w,h,null,lightAdded);return;
                 }
                 if(movieFrame && video.asynchronous()){video.enqueue(width,height);return;}
+                if(owner.kit.body==CameraKit.Body.FILM && !movieFrame){
+                    short[] layers=new short[width*height*4];
+                    glGetTexImage(GL_TEXTURE_2D,0,GL_RGBA,GL_HALF_FLOAT,layers);
+                    var latent=new LatentFrame(width,height,owner.sensorWidth(),owner.kit.remaining(),layers);
+                    PhotoWriter.submit(owner,run,format,width,height,null,w,h,hdr,lightAdded,latent);
+                    return;
+                }
                 int[] pixels = movieFrame?video.displayBuffer(width*height):new int[width*height];
                 glGetTexImage(GL_TEXTURE_2D, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
                 if (movieFrame) {
@@ -390,8 +397,8 @@ final class CapturePipeline implements AutoCloseable {
         var tiles=tiles();
         if(tiles!=null) {
             if(!tiles.submit())return;
-            PhotoWriter.submit(owner,run,format,tiles.width,tiles.height,tiles.print,tiles.width,tiles.height,tiles.raw,clair);
-        } else PhotoWriter.submit(owner,run,format,width,height,pixels,exrW,exrH,data,clair);
+            PhotoWriter.submit(owner,run,format,tiles.width,tiles.height,tiles.print,tiles.width,tiles.height,tiles.raw,clair,null);
+        } else PhotoWriter.submit(owner,run,format,width,height,pixels,exrW,exrH,data,clair,null);
     }
     void fail(Exception e) {
         if(run!=null) stopDrive(false);

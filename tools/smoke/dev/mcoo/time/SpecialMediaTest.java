@@ -5,6 +5,8 @@ import static org.lwjgl.glfw.GLFW.*;
 
 final class SpecialMediaTest {
     private static int ticks; private static Viewfinder v; private static int sample; private static boolean waiting;
+    private static int phase;
+    private static final String TEST="RollLab"+System.currentTimeMillis();
     private static final boolean CROSS=Boolean.getBoolean("mcoo.crossTest");
     private static final boolean AERO=Boolean.getBoolean("mcoo.aeroTest");
     private static final Stock[] SAMPLES=CROSS?new Stock[]{Stock.PORTRA,Stock.PORTRA,Stock.E100,Stock.E100}:AERO?new Stock[]{Stock.E100,Stock.AERO}:java.util.Arrays.stream(Stock.values()).filter(s -> s.medium!=Medium.PAPER).toArray(Stock[]::new);
@@ -22,11 +24,50 @@ final class SpecialMediaTest {
             shoot();
         } else if(v!=null && v.kit.body==CameraKit.Body.FILM &&
                   waiting && !Capture.busy() && v.kit.remaining()<36){
-            System.out.println("STABLE film sample "+SAMPLES[sample].name+" "+Capture.albumRoot());
+            if(phase==0)System.out.println("STABLE film sample "+SAMPLES[sample].name+" "+Capture.albumRoot());
             if(CROSS){
-                check(v.kit.locked() && !v.kit.toggleProcess(),"process locked");
-                v.kit.commitFilm(v.kit.film,Gate.FULL,Gate.FULL.length());
-                if(v.kit.process()!=FilmProcess.NORMAL)check(v.kit.toggleProcess(),"reset process");
+                try{
+                    if(phase==0){
+                        if(sample==0){
+                            if(v.kit.remaining()>0){v.shutterButton();return;}
+                        }else{
+                            check(v.kit.locked(),"roll loaded");
+                            PhotoWriter.rewind();
+                        }
+                        phase=1;return;
+                    }
+                    var root=Capture.albumRoot();
+                    if(phase==1){
+                        try(var files=java.nio.file.Files.list(root)){
+                            check(files.anyMatch(FilmRoll::selectable),"waiting after rewind");
+                        }
+                        v.playback();phase=ticks;return;
+                    }
+                    int age=ticks-phase;
+                    if(age==15)v.album.key(GLFW_KEY_ENTER);
+                    if(age==20)v.album.key(GLFW_KEY_ESCAPE);
+                    if(age==25)v.album.key(GLFW_KEY_ENTER);
+                    if(age==30 && sample%2==1)v.album.key(GLFW_KEY_RIGHT);
+                    if(age==34 && sample==1)net.minecraft.client.Screenshot.grab(mc.gameDirectory,"first-process.png",mc.gameRenderer.mainRenderTarget(),1,c->{});
+                    if(age==38)v.album.key(GLFW_KEY_ENTER);
+                    if(age==60 && v.album.processingRoll()){
+                        if(ticks>1600)throw new AssertionError("development timeout");
+                        phase++;return;
+                    }
+                    if(age==60){v.album.close();v.playback();}
+                    if(age==75)v.album.key(GLFW_KEY_ENTER);
+                    if(age==85 && sample==1)net.minecraft.client.Screenshot.grab(mc.gameDirectory,"reopened-roll.png",mc.gameRenderer.mainRenderTarget(),1,c->{});
+                    if(age<90)return;
+                    try(var files=java.nio.file.Files.list(root)){
+                        var folder=files.filter(FilmRoll::published).findFirst().orElseThrow();
+                        check(FilmDesk.crossed(folder)==(sample%2==1),"chosen process");
+                        try(var frames=java.nio.file.Files.list(folder)){
+                            check(frames.filter(f->f.toString().endsWith(".png")).count()==36,"all frames");
+                        }
+                        System.out.println("STABLE selected "+folder);
+                    }
+                    v.album.close();phase=0;
+                }catch(java.io.IOException e){throw new AssertionError(e);}
             }
             waiting=false;sample++;
             if(sample<SAMPLES.length)shoot();
@@ -50,18 +91,14 @@ final class SpecialMediaTest {
         } else if(sample>=SAMPLES.length && !waiting){
             if(FocusDepthTest.tracked(mc,v)){v.onClose();mc.stop();}
         }
-        if(ticks>800)throw new AssertionError("special test timeout");
+        if(ticks>1800)throw new AssertionError("special test timeout");
     }
     private static void shoot(){
         if(CROSS){
-            v.kit.memory.setProperty("memory.media.folder","ProcessLab"+sample);
+            v.kit.memory.setProperty("memory.media.folder",TEST+"-"+sample);
             v.kit.film=SAMPLES[sample];
             v.kit.gate=Gate.FULL;
             v.kit.commitFilm(v.kit.film,Gate.FULL,Gate.FULL.length());
-            v.equipment.show(2);
-            if((sample%2==1)!=(v.kit.process()!=FilmProcess.NORMAL))v.equipment.choose(v,85);
-            v.equipment.choose(v,20);
-            check((v.kit.process()!=FilmProcess.NORMAL)==(sample%2==1),"process selection");
             v.session.speed=java.util.Arrays.binarySearch(CameraSession.SPEEDS,sample<2?400:100);
         }
         if(AERO)v.session.speed=java.util.Arrays.binarySearch(CameraSession.SPEEDS,sample==0?250:1000);

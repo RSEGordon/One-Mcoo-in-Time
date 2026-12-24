@@ -5,6 +5,74 @@ import net.minecraft.world.phys.Vec3;
 
 final class LaserTest {
     private static int time;
+    private static final boolean FILM=Boolean.getBoolean("mcoo.filmLaser");
+    private static java.util.concurrent.CompletableFuture<Void> develop;
+    private static void shoot(double speed){
+        check(!Capture.busy(),"shutter ready "+speed);
+        view.session.speed=java.util.Arrays.binarySearch(CameraSession.SPEEDS,speed);
+        check(view.session.speed>=0 && view.shutter()==speed,"film shutter "+speed);
+        view.shutterButton();
+    }
+    private static void film(Minecraft mc){
+        if(time>=217 && time<=234){
+            double t=(time-216)/18.;
+            commands(mc,"tp @s 2000.5 250 206.5 "+(2.5*t)+" "+(-1.5*t));
+        }
+        switch(time){
+            case 90 -> {
+                check(view.kit.remaining()==36,"no exposure while viewing");
+                commands(mc,"setblock 2000 251 209 air","time set midnight",
+                        "fill 1996 248 215 2004 255 215 black_concrete");
+            }
+            case 110 -> {
+                check(view.laserDamage.trace(view)!=null,"laser at lens");
+                check(view.kit.remaining()==36,"no burn from finder");
+                shoot(1000);
+            }
+            case 145 -> shoot(125);
+            case 180 -> shoot(4);
+            case 215 -> shoot(1);
+            case 255 -> commands(mc,"kill @e[tag=omt_laser_test]","tp @s 2000.5 250 206.5 0 0",
+                    "fill 1996 248 215 2004 255 215 air","time set 9000");
+            case 270 -> shoot(125);
+            case 295 -> {
+                var eye=mc.gameRenderer.mainCamera().position();
+                commands(mc,"summon block_display 2000.4375 "+(eye.y-.0625)+" 212.5 {Tags:[omt_laser_test],block_state:{Name:'minecraft:quartz_block'},brightness:{block:15,sky:15},transformation:{scale:[0.125f,0.125f,0.0625f],translation:[0f,0f,0f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}");
+            }
+            case 320 -> shoot(.5);
+            case 390 -> {
+                commands(mc,"kill @e[tag=omt_laser_test]");
+                check(view.kit.remaining()==30,"six exposures");
+                PhotoWriter.rewind();
+            }
+            case 420 -> {
+                var root=Capture.albumRoot();
+                develop=java.util.concurrent.CompletableFuture.runAsync(()->{
+                    try(var folders=java.nio.file.Files.list(root)){
+                        var dir=folders.filter(FilmRoll::selectable).findFirst().orElseThrow();
+                        try(var frames=java.nio.file.Files.list(dir)){
+                            var source=frames.filter(f->f.getFileName().toString().startsWith("005_")).findFirst().orElseThrow();
+                            for(var process:FilmRoll.choices(dir))
+                                LatentFrame.develop(source,root.resolve(process.name()+".png"),Stock.PORTRA,Gate.FULL,process);
+                        }
+                        var roll=FilmRoll.develop(dir,FilmProcess.PUSH_ONE);
+                        System.out.println("STABLE laser developed "+roll);
+                        try(var shots=java.nio.file.Files.list(roll)){
+                            var photo=shots.filter(f->f.getFileName().toString().startsWith("006_") && f.toString().endsWith(".png")).findFirst().orElseThrow();
+                            check(java.nio.file.Files.exists(java.nio.file.Path.of(photo+".holes")),"perforated base");
+                            var cut=FilmDesk.export(java.nio.file.Path.of(photo.toString().replace(".png","")),true);
+                            var image=javax.imageio.ImageIO.read(cut.toFile());
+                            check((image.getRGB(image.getWidth()/2,image.getHeight()/2)>>>24)==0,"transparent cut");
+                        }
+                    }catch(Exception e){throw new AssertionError(e);}
+                });
+            }
+        }
+        if(develop!=null && develop.isDone()){
+            develop.join();view.onClose();mc.stop();develop=null;
+        }
+        if(time>900)throw new AssertionError("film timeout");
+    }
     private static Viewfinder view;
     private static void commands(Minecraft mc,String... lines){
         var server=mc.getSingleplayerServer();
@@ -18,7 +86,9 @@ final class LaserTest {
         System.out.println("STABLE laser "+message);
     }
     static void tick(Minecraft mc){
-        switch(++time){
+        time++;
+        if(FILM && time>60){film(mc);return;}
+        switch(time){
             case 10 -> {
                 var axis=new Vec3(0,0,-1);
                 check(LaserDamage.inside(new Vec3(0,0,-4),axis,5)
@@ -32,14 +102,32 @@ final class LaserTest {
                 commands(mc,"setblock 2000 251 209 stone",
                     "summon block_display 2000.4375 "+(eye.y-.0625)+" 212.5 {Tags:[omt_laser_test],block_state:{Name:'minecraft:quartz_block'},brightness:{block:15,sky:15},transformation:{scale:[0.125f,0.125f,0.0625f],translation:[0f,0f,0f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}");
                 mc.setScreenAndShow(view=new Viewfinder());
-                view.changeBody(CameraKit.Body.DIGITAL);
-                LaserDamage.repair(view);
+                if(FILM){
+                    view.changeBody(CameraKit.Body.FILM);
+                    view.kit.memory.setProperty("memory.media.folder","LaserFilm"+System.currentTimeMillis());
+                    view.kit.manualWind=false;view.kit.film=Stock.PORTRA;view.kit.gate=Gate.FULL;
+                    view.kit.recoverFilm(Stock.PORTRA,Gate.FULL,0);
+                    view.kit.lens=LensSpec.TAK50;view.fitLens();view.session.af.manualDistance(6);
+                    view.session.ae.mode=Exposure.Mode.M;view.session.stop=8;view.session.timing.nd=0;
+                }else{
+                    view.changeBody(CameraKit.Body.DIGITAL);
+                    LaserDamage.repair(view);
+                }
+            }
+            case 85 -> {
+                for(int i=0;i<12;i++)view.laserDamage.dwell(view,123,.2f+i*.01f,.5f,1.78f);
+                check(LaserDamage.count(view.kit)==0,"sweep ignored");
             }
             case 100 -> {
                 check(LaserDamage.defect(view.kit)==0,"wall blocks");
                 commands(mc,"setblock 2000 251 209 air");
             }
+            case 115 -> {
+                check(LaserDamage.count(view.kit)==1,"one stationary cluster");
+                commands(mc,"tp @s 2000.5 250 206.5 3 -2");
+            }
             case 135 -> {
+                check(LaserDamage.count(view.kit)==2,"second projected position");
                 check(LaserDamage.defect(view.kit)!=0,"digital hit");
                 commands(mc,"setblock 2000 251 209 stone");
             }
@@ -48,6 +136,15 @@ final class LaserTest {
                 view.kit.photo=Capture.Format.PNG;
                 view.shutterButton();
                 System.out.println("STABLE laser photo "+Capture.albumRoot());
+            }
+            case 170 -> {
+                check(!Capture.busy(),"random capture completed");
+                // Force a row and a column for reproducible coverage, regardless of the random draw.
+                String key="memory.laser.DIGITAL";
+                check(view.kit.memory.containsKey(key+".seed") && view.kit.memory.containsKey(key+".1.seed"),"per-hit seeds");
+                view.kit.memory.setProperty(key+".seed","1540097");
+                view.kit.memory.setProperty(key+".1.seed","7702820");
+                view.shutterButton();
             }
             case 190 -> {
                 check(!Capture.busy(),"capture completed");
@@ -68,6 +165,7 @@ final class LaserTest {
                 view.changeBody(CameraKit.Body.DIGITAL);
                 check(LaserDamage.defect(view.kit)!=0,"digital retained");
                 LaserDamage.repair(view);
+                check(LaserDamage.count(view.kit)==0 && !view.kit.memory.containsKey("memory.laser.DIGITAL.1.seed"),"all clusters cleared");
                 commands(mc,"kill @e[tag=omt_laser_test]");
                 view.onClose();
             }

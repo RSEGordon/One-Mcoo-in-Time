@@ -154,18 +154,7 @@ vec3 spill(vec3 base,vec2 p,vec2 size,vec2 dir,float strength) {
     base=mix(base,background,max(edge,smoothstep(.04,.44,hidden)));
     return mix(base,tint,alpha);
 }
-uniform vec2 laserDefect;
-vec3 damagedSites(vec3 color,vec2 screen){
-    if(laserDefect.x<=0.)return color;
-    vec2 size=vec2(textureSize(scene,0))/tile.xy;
-    vec2 delta=floor(fullUV(screen)*size)-floor(laserDefect*size);
-    float pitch=max(1.,size.x/3840.);
-    ivec2 site=ivec2(round(delta/pitch));
-    if(all(equal(site,ivec2(0))))return vec3(1.,.005,.68);
-    if(all(equal(site,ivec2(1,-1))))return vec3(.005);
-    if(all(equal(site,ivec2(0,2))))return vec3(.04,.84,.15);
-    return color;
-}
+#include "sensor/laser.glsl"
 vec3 throughLens(vec2 uv) {
     vec2 size = vec2(textureSize(scene, 0));
     float target=aperture>0.0 ? planeAt(uv) : 1e6;
@@ -271,10 +260,18 @@ vec3 throughLens(vec2 uv) {
     return damagedSites(color,uv);
 }
 void main() {
+    if(latentInput){
+        vec4 layers=texelFetch(scene,ivec2(gl_FragCoord.xy),0);
+        vec4 scan=scanLatent(layers);
+        result=vec4(pow(clamp(scan.rgb,0.,1.),vec3(1./2.2)),scan.a);
+        return;
+    }
+    float irradiance=0.;
     if(sweep){result=vec4(integrateMotion(uv),1.);return;}
     vec3 color;
     if(resolveStack) {
         vec4 sum=texelFetch(scene,ivec2(gl_FragCoord.xy),0);
+        if(latentOutput)irradiance=sum.a;
         color=sum.rgb*elapsedGain/(fusion==0?1.:max(sum.a,1e-10));
         if(usePulse)color+=textureLod(pulse,uv,0.).rgb/(stock!=0?max(.01,reciprocity):1.);
         if(integrateCharge && isoGain>0.)color=sensorSample(color);
@@ -293,6 +290,7 @@ void main() {
             if(abs(z+current.z)>max(.12,.08*z)){result=fusion==1?vec4(0.):vec4(anchor.rgb,1.);return;}
         }
         color=throughLens(samplePoint);
+        if(latentOutput)irradiance=filmIrradiance();
         if(alignment==1){result=vec4(color/frameGain,motionDepth(uv));return;}
         if(alignment==2){
             vec3 delta=abs(color/frameGain-anchor.rgb);
@@ -321,7 +319,8 @@ void main() {
         result=vec4(1.,.0,.68,1.);return;
     }
     color *= exp2(vec3(warmth, -wbTint, -warmth));
-    if (rawOutput) { result = vec4(max(color,vec3(0)),1); return; }
+    if (rawOutput) { result = vec4(max(color,vec3(0)),latentOutput?irradiance:1.); return; }
+    if(latentOutput){result=latentLayers(color,irradiance*filmSeconds);return;}
     if(stock!=0) {
         result=vec4(pow(clamp(exposeFilm(color),0.,1.),vec3(1./2.2)),1.);return;
     }

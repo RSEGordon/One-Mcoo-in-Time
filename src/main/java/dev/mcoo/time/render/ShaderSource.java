@@ -27,10 +27,12 @@ public enum ShaderSource {
     private final String text;
     ShaderSource(String path){
         text=read(path).replace("#include \"common/optical.glsl\"\n",Header.OPTICS)
-                .replace("#include \"sensor/film.glsl\"\n",Header.FILM);
+                .replace("#include \"sensor/film.glsl\"\n",Header.FILM)
+                .replace("#include \"sensor/laser.glsl\"\n",Header.LASER);
     }
     private static final class Header {
         static final String FILM=read("sensor/film.glsl");
+        static final String LASER=read("sensor/laser.glsl");
         static final String OPTICS=read("common/optical.glsl");
     }
     public String text(){return text;}

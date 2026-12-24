@@ -27,9 +27,12 @@ record Shot(LocalDateTime time,float mm,float aperture,double seconds,int iso,in
             if(!ImageIO.write(image,ext,stream))throw new IOException("TIFF encoder missing");
             return;
         }
+        encode(image,ext,stream,Dng.metadata(this));
+    }
+    static void encode(BufferedImage image,String ext,OutputStream stream,byte[] meta)throws IOException{
         ByteArrayOutputStream encoded=new ByteArrayOutputStream();
         if(!ImageIO.write(image,ext,encoded))throw new IOException("Encoder unavailable: "+ext);
-        byte[] data=encoded.toByteArray(),meta=Dng.metadata(this);
+        byte[] data=encoded.toByteArray();
         var out=new DataOutputStream(stream);
         if(ext.equals("jpg")) {
             out.write(data,0,2);out.writeShort(0xffe1);out.writeShort(meta.length+8);

@@ -154,18 +154,9 @@ final class CameraKit {
         meters[body.ordinal()]=meter;
     }
     private final boolean[][] crossProcess=new boolean[2][Stock.values().length];
-    FilmProcess process(){
-        return process(film,gate);
-    }
+    // Only unfinished rolls from earlier versions have a preselected process.
     synchronized FilmProcess process(Stock stock,Gate format){
         return crossProcess[format.roll120()?1:0][stock.ordinal()]?FilmProcess.cross(stock):FilmProcess.NORMAL;
-    }
-    synchronized boolean toggleProcess(){
-        if(body!=Body.FILM || !canChange() || FilmProcess.cross(film)==FilmProcess.NORMAL)return false;
-        boolean[] row=crossProcess[gate.roll120()?1:0];
-        row[film.ordinal()]=!row[film.ordinal()];
-        save();
-        return true;
     }
     Stock film = Stock.NEG, instant = Stock.COLOR;
     int meter = 3;

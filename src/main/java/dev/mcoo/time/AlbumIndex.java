@@ -10,12 +10,16 @@ record AlbumIndex(List<Path> shots,List<Path> legacy,Set<Path> raws,List<Path> r
     static AlbumIndex scan(Path folder,CameraKit.Body camera,Library catalog,BooleanSupplier cancelled) throws java.io.IOException {
         Files.createDirectories(folder);
         Map<Path,Long> shots=new HashMap<>();
+        Set<Path> waiting=new LinkedHashSet<>();
         Set<Path> rawFiles=new HashSet<>();
         for(Path source:MediaFolders.sources(camera)){
             if(!Files.isDirectory(source,LinkOption.NOFOLLOW_LINKS))continue;
             catalog.load(source);
             try(var paths=Files.walk(source,2)) {
-                paths.filter(p->Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)).forEach(p->{
+                paths.forEach(p->{
+                    if(camera==CameraKit.Body.FILM && Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS) && FilmRoll.selectable(p))
+                        waiting.add(p);
+                    if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))return;
                     String n=p.getFileName().toString();
                     if(!p.getParent().getFileName().toString().equals("Log") && n.matches(".+\\.(png|jpg|tif|dng|exr)")){
                         var base=p.resolveSibling(n.substring(0,n.length()-4));
@@ -36,7 +40,8 @@ record AlbumIndex(List<Path> shots,List<Path> legacy,Set<Path> raws,List<Path> r
             if(source==expected)list.add(path);
             else if(source==Library.Source.LEGACY && camera==CameraKit.Body.DIGITAL)unknown.add(path);
         }
-        var rolls=list.stream().map(Path::getParent).filter(FilmRoll::published).distinct().toList();
+        list.stream().map(Path::getParent).filter(FilmRoll::published).forEach(waiting::add);
+        var rolls=waiting.stream().sorted(Comparator.comparing((Path p)->p.getFileName().toString().substring(5)).reversed()).toList();
         return new AlbumIndex(List.copyOf(list),List.copyOf(unknown),Set.copyOf(rawFiles),rolls);
     }
 }

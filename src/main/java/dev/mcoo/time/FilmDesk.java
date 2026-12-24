@@ -24,6 +24,11 @@ final class FilmDesk {
     boolean animating(){return System.nanoTime()-started<190_000_000L;}
     static boolean spool(Path folder){return folder.getFileName().toString().contains("_120_");}
     static boolean crossed(Path folder){return folder.getFileName().toString().contains("_CROSS_");}
+    static String processLabel(Path folder,Stock stock){
+        if(crossed(folder) && stock!=null)return " · "+FilmProcess.cross(stock).label;
+        for(var p:FilmProcess.values())if(p.code>=3 && folder.getFileName().toString().contains(p.tag()+"_"))return " · "+p.label;
+        return "";
+    }
     static boolean negative(Path folder){
         var s=FilmRoll.stock(folder);
         return s!=null && ((s.medium==Medium.NEGATIVE || s.medium==Medium.SILVER)!=crossed(folder));
@@ -60,6 +65,16 @@ final class FilmDesk {
             g.setColor(AMBER);g.setFont(new Font("Monospaced",Font.BOLD,Math.max(9,edge/(spool?2:4))));
             g.drawString((stock==null?"FILM":stock.name)+"    ►  "+base.getFileName().toString().substring(0,3),side,h+edge+edge*2/5);
         }finally{g.dispose();}
+        Path holes=Path.of(source+".holes");
+        if(Files.isRegularFile(holes)){
+            var mask=ImageIO.read(holes.toFile());
+            if(mask==null || mask.getWidth()!=w || mask.getHeight()!=h)throw new IOException("Invalid film mask");
+            var raster=mask.getRaster();
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+                int loss=raster.getSample(x,y,0);
+                if(loss!=0)strip.setRGB(side+x,edge+y,(255-loss)<<24 | (strip.getRGB(side+x,edge+y)&0xffffff));
+            }
+        }
         try(var out=Files.newOutputStream(result,StandardOpenOption.CREATE_NEW)){ImageIO.write(strip,"png",out);}
         return result;
     }
@@ -95,12 +110,30 @@ final class FilmDesk {
             if(i==roll){g.setColor(AMBER);g.drawRoundRect(r.x,r.y,r.width,r.height,14,14);}
             if(stock!=null)FilmShelf.cartridge(g,r.x+8,r.y+14,stock,spool(folder));
             String name=folder.getFileName().toString();
-            label(g,(spool(folder)?"120":"135")+(crossed(folder) && stock!=null?" · "+FilmProcess.cross(stock).label:""),r.x+95,r.y+29,15,AMBER);
+            label(g,(spool(folder)?"120":"135")+processLabel(folder,stock),r.x+95,r.y+29,15,AMBER);
             label(g,stock==null?"FILM":stock.name,r.x+95,r.y+56,12,Color.WHITE);
             if(name.length()>=20)label(g,name.substring(5,20).replace('_',' '),r.x+95,r.y+84,12,DIM);
-            label(g,"展开胶片   ›",r.x+95,r.y+112,14,AMBER);
+            label(g,FilmRoll.waiting(folder)?"待冲洗   ›":"展开胶片   ›",r.x+95,r.y+112,14,AMBER);
         }
         label(g,"滚轮 / ← → 选卷     左键 / 空格 / Enter 展开     Esc 返回",30,h-25,15,DIM);
+    }
+    static Rectangle option(int i,int w,int h){
+        return new Rectangle(w/2-197+i%2*202,h/2-52+i/2*44,192,36);
+    }
+    static void chooser(Graphics2D g,Stock stock,List<FilmProcess> options,FilmProcess selected,String status,int w,int h){
+        g.setColor(new Color(0,0,0,185));g.fillRect(0,0,w,h);
+        int x=w/2-220,y=h/2-146;
+        g.setColor(INK);g.fillRoundRect(x,y,440,292,14,14);
+        label(g,"整卷冲洗    /    "+stock.name,x+23,y+33,18,AMBER);
+        label(g,"确认后不能改冲。迫冲提高反差和颗粒，拉冲更柔和。",x+23,y+66,14,Color.WHITE);
+        for(int i=0;i<options.size();i++){
+            var r=option(i,w,h);
+            boolean active=selected==options.get(i);
+            g.setColor(active?AMBER:new Color(46,49,53));
+            g.fillRoundRect(r.x,r.y,r.width,r.height,8,8);
+            label(g,options.get(i).label,r.x+26,r.y+24,16,active?INK:Color.WHITE);
+        }
+        label(g,status.isEmpty()?"← → 选择    Enter 或点击确认    Esc 暂不冲洗":status,x+23,y+263,14,DIM);
     }
     static Rectangle button(int i,int w,int h){return new Rectangle(w/2-345+i*138,h-65,130,38);}
     int frameAt(int x,int w){return Math.round(position()+(x-w/2f)/PITCH);}

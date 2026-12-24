@@ -18,6 +18,7 @@ final class Album {
     private volatile int revision;
     private volatile List<Path> photos=List.of();
     private volatile boolean saving;
+    boolean processingRoll(){return choice!=null && saving;}
     private int index,ev,kelvin,zoom=1;
     private volatile int asShot=5600;
     private double panX,panY;
@@ -58,6 +59,8 @@ final class Album {
     private List<Path> rolls=List.of();
     private int roll=-1;
     private boolean filmOnly;
+    private FilmProcess choice;
+    private List<FilmProcess> options=List.of();
     private final FilmDesk desk=new FilmDesk();
     private boolean shelf,strip,positive;
     private BufferedImage[] stripCells;
@@ -83,13 +86,13 @@ final class Album {
         if(mount!=null && !share.printing)return mount.state();
         return share.state(current);
     }
-    void close() {shared.close();share.reset();closeMount();open=strip=shelf=false;revision++;stripTicket++;page=null;photos=all=legacy=List.of();cells=stripCells=null;library=null;}
+    void close() {choice=null;shared.close();share.reset();closeMount();open=strip=shelf=false;revision++;stripTicket++;page=null;photos=all=legacy=List.of();cells=stripCells=null;library=null;}
     private Recipe custom;
     private int style;
     private Recipe recipe(){return style==Recipe.PRESETS.length?custom:Recipe.PRESETS[style];}
     void show(Path folder,Recipe current,CameraKit.Body camera) {
         stripTicket++;shared.close();share.reset();photos=all=legacy=List.of();cells=null;raws=Set.of();
-        body=camera;category=0;closeMount();loading=true;filmOnly=camera==CameraKit.Body.FILM;roll=-1;rolls=List.of();
+        choice=null;body=camera;category=0;closeMount();loading=true;filmOnly=camera==CameraKit.Body.FILM;roll=-1;rolls=List.of();
         compact=CameraKit.INSTANCE.ui.flag("compact");
         shelf=filmOnly;strip=positive=false;loadedRoll=-1;stripCells=null;
         custom=current;
@@ -114,7 +117,7 @@ final class Album {
     private void reset() {ev=style=kelvin=0;asShot=5600;zoom=1;center();develop=false;draft=null;}
     boolean showingShared(){return open && shared.active;}
     void sharedChanged(){if(showingShared())shared.changed();}
-    void openShared(){if(open && !saving){release();shared.open();}}
+    void openShared(){if(open && choice==null && !saving){release();shared.open();}}
     void sharedDownloaded(Path path){if(showingShared())shared.downloaded(path,reader);}
     static Path find(Path base,String... extensions) {
         for(String ext:extensions) {
@@ -149,7 +152,47 @@ final class Album {
             if(ticket==revision)page=next;
         });
     }
+    private void commitRoll(){
+        Path pending=rolls.get(roll);
+        FilmProcess selected=choice;
+        saving=true;
+        page=new Page(null,"","正在冲洗整卷…");
+        int ticket=++revision;
+        reader.execute(()->{
+            try{
+                Path result=FilmRoll.develop(pending,selected,(n,total)->{
+                    if(ticket==revision)page=new Page(null,"",selected.label+"    "+n+" / "+total);
+                });
+                var frames=new ArrayList<Path>();
+                try(var paths=Files.list(result)){
+                    paths.filter(p->p.toString().endsWith(".png")).forEach(p->{
+                        String name=p.getFileName().toString();
+                        frames.add(result.resolve(name.substring(0,name.length()-4)));
+                    });
+                }
+                net.minecraft.client.Minecraft.getInstance().execute(()->{
+                    saving=false;
+                    if(ticket!=revision)return;
+                    var updated=new ArrayList<>(rolls);updated.set(roll,result);rolls=List.copyOf(updated);
+                    var shots=new ArrayList<>(all);shots.addAll(frames);all=List.copyOf(shots);
+                    choice=null;openStrip(true);
+                });
+            }catch(Exception e){
+                org.slf4j.LoggerFactory.getLogger("OneMcooInTime").error("Film development failed",e);
+                net.minecraft.client.Minecraft.getInstance().execute(()->{
+                    saving=false;
+                    if(ticket==revision)page=new Page(null,"","冲洗失败，请检查存储空间或重新打开暗盒");
+                });
+            }
+        });
+    }
     private void openStrip(boolean first){
+        if(FilmRoll.waiting(rolls.get(roll))){
+            revision++;stripTicket++;strip=false;shelf=true;choice=FilmProcess.NORMAL;
+            options=FilmRoll.choices(rolls.get(roll));
+            photos=List.of();stripCells=null;loadedRoll=-1;page=new Page(null,"","");
+            return;
+        }
         shelf=grid=favorites=false;strip=true;
         if(first){index=0;positive=false;loadedRoll=-1;}
         filter();desk.move(index,first);
@@ -269,6 +312,13 @@ final class Album {
         if(back){key(GLFW_KEY_ESCAPE);return;}
         if(draft!=null){key(GLFW_KEY_ENTER);return;}
         int px=(int)(x*w),py=(int)(y*h);
+        if(choice!=null){
+            if(!saving)for(int i=0;i<options.size();i++)if(FilmDesk.option(i,w,h).contains(px,py)){
+                choice=options.get(i);
+                commitRoll();return;
+            }
+            return;
+        }
         if(py<54 && !saving && (shared.active || (!strip && mount==null && !share.confirming && !share.printing && !confirm))){
             var selected=AlbumTabs.hit(px,py,w);
             if(selected!=null){switchSection(selected);return;}
@@ -344,6 +394,17 @@ final class Album {
     }
     void key(int k) {
         if(k==GLFW_KEY_SPACE && !typing())k=GLFW_KEY_ENTER;
+        if(choice!=null){
+            if(saving)return;
+            switch(k){
+                case GLFW_KEY_ESCAPE,GLFW_KEY_BACKSPACE -> choice=null;
+                case GLFW_KEY_LEFT,GLFW_KEY_RIGHT,GLFW_KEY_UP,GLFW_KEY_DOWN ->
+                    choice=options.get(Math.floorMod(options.indexOf(choice)+(k==GLFW_KEY_LEFT || k==GLFW_KEY_UP?-1:1),options.size()));
+                case GLFW_KEY_ENTER -> {commitRoll();return;}
+            }
+            page=new Page(null,"","");
+            return;
+        }
         if(shared.active){shared.key(k);return;}
         if(loading){if(k==GLFW_KEY_ESCAPE || k==GLFW_KEY_BACKSPACE)close();return;}
         if(share.confirming){
@@ -554,7 +615,11 @@ final class Album {
         if(p==null)return;
         if(share.printing){share.paintMap(g,w,h,mount!=null,p.image==null?p.status:"");return;}
         if(mount!=null){mount.paint(g,w,h);return;}
-        if(shelf){FilmDesk.shelf(g,rolls,roll,w,h);AlbumTabs.paint(g,w,section());return;}
+        if(shelf){
+            FilmDesk.shelf(g,rolls,roll,w,h);AlbumTabs.paint(g,w,section());
+            if(choice!=null)FilmDesk.chooser(g,FilmRoll.stock(rolls.get(roll)),options,choice,p.status,w,h);
+            return;
+        }
         if(strip && !list.isEmpty()){desk.paint(g,w,h,list,stripCells,p.image,positive,saving?"正在导出…":p.status);return;}
         if(grid && cells!=null) {
             var batch=cells;int cw=w/columns(),ch=(h-152)/rows();

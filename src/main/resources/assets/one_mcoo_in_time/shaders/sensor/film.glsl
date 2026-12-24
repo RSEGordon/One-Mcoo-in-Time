@@ -163,16 +163,22 @@ vec3 develop(vec3 exposure){
         slope=emulsion.x*vec3(.84,.73,.93);
         span=mix(vec3(.52*densityRange.x),vec3(1.45*densityRange.y),step(vec3(0.),logH));
     }
+    // Empirical push/pull: development builds less density in the toe.
+    // Do not recreate shadow information by applying a uniform exposure gain.
+    float stops=filmProcess==3?1.:(filmProcess==4?2.:(filmProcess==5?-1.:0.));
+    if(stops!=0.){
+        vec3 available=smoothstep(vec3(-2.1),vec3(-.25),logH);
+        logH+=available*(.225*stops);
+        slope*=1.+.105*stops;
+    }
     vec3 d=span*tanh(slope*logH/span);
     vec3 adjacent=vec3(d.g,.5*(d.r+d.b),d.g);
     d=clamp(d+densityRange.z*(d-adjacent),-densityRange.x,densityRange.y);
     vec3 fraction=(d+densityRange.x)/(densityRange.x+densityRange.y);
-    return d+densityGrain()*sqrt(max(vec3(0.),fraction*(1.-fraction)));
+    return d+densityGrain()*(1.+.21*stops)*sqrt(max(vec3(0.),fraction*(1.-fraction)));
 }
 
-vec3 exposeFilm(vec3 light){
-    vec3 exposure=layerExposure(max(light,vec3(0.))*reciprocity);
-    if(stock==PAPER)return instantPrint(exposure,silverImage);
+vec3 scanLayers(vec3 exposure){
     vec3 density=develop(exposure);
     // Base and fog cancel against the scanner reference. Reversal density
     // falls with exposure. Negative transmission is inverted before printing.
@@ -181,4 +187,64 @@ vec3 exposeFilm(vec3 light){
     vec3 transmission=exp2(-3.321928*density);
     vec3 printExposure=(.18/.82)*pow(transmission,vec3(-1.65));
     return printExposure/(1.+printExposure);
+}
+
+vec3 exposeFilm(vec3 light){
+    vec3 exposure=layerExposure(max(light,vec3(0.))*reciprocity);
+    if(stock==PAPER)return instantPrint(exposure,silverImage);
+    return scanLayers(exposure);
+}
+
+// Game-relative incident power, not a calibrated radiometric threshold.
+uniform bool latentInput,latentOutput;
+uniform float beamPower,filmSeconds;
+uniform vec4 beamPath;
+float filmIrradiance(){
+    if(beamPower<=0.)return 0.;
+    vec2 size=vec2(textureSize(scene,0))/tile.xy;
+    vec2 scale=sensorWidth*size/size.x;
+    vec2 a=(fullUV(uv)-beamPath.xy)*scale;
+    vec2 segment=(beamPath.zw-beamPath.xy)*scale;
+    float len=length(segment);
+    float t=clamp(dot(a,segment)/max(1e-10,len*len),0.,1.);
+    vec2 delta=a-segment*t;
+    float r2=dot(delta,delta);
+    // A moving spot spends only a fraction of each sample interval at one site.
+    float spot=exp(-r2/.0064)*min(1.,.142/max(len,.0001));
+    float spread=exp(-r2/.064)*min(1.,.448/max(len,.0001));
+    return beamPower*(.78*spot+.22*spread);
+}
+vec4 latentLayers(vec3 light,float dose){
+    vec3 exposed=layerExposure(max(light,vec3(0.))*reciprocity);
+    // LC's quartz beam is white. Photographic exposure and physical damage
+    // respond separately; the thermal mask does not scale with film ISO.
+    exposed+=layerExposure(vec3(180.*dose));
+    return vec4(min(exposed,vec3(65000.)),min(dose,65000.));
+}
+// The alpha channel is remaining film coverage, independent of the scan's polarity.
+float doseAt(ivec2 p){
+    return texelFetch(scene,clamp(p,ivec2(0),textureSize(scene,0)-1),0).a;
+}
+vec4 scanLatent(vec4 layers){
+    if(layers.a<.003)return vec4(scanLayers(layers.rgb),1.);
+    ivec2 p=ivec2(gl_FragCoord.xy);
+    float pxPerMm=float(textureSize(scene,0).x)/max(sensorWidth,1.);
+    vec3 rough=grainField(gl_FragCoord.xy/max(1.,.068*pxPerMm),uint(frameNo)+471u);
+    float heat=layers.a*clamp(1.+.67*rough.r+.26*rough.g,.43,1.66);
+    float curl=smoothstep(.004,.022,heat)*(1.-smoothstep(.045,.14,heat));
+    vec2 gradient=vec2(doseAt(p+ivec2(1,0))-doseAt(p-ivec2(1,0)),
+                       doseAt(p+ivec2(0,1))-doseAt(p-ivec2(0,1)));
+    vec2 offset=gradient/max(length(gradient),.00001)*(.085+.055*rough.b)*pxPerMm*curl;
+    ivec2 q=clamp(p-ivec2(round(offset)),ivec2(0),textureSize(scene,0)-1);
+    vec3 c=scanLayers(texelFetch(scene,q,0).rgb);
+    bool positive=filmProcess==NEG_TO_POS || (stock==REVERSAL && filmProcess!=POS_TO_NEG);
+    vec3 clearBase=positive?vec3(.985):vec3(.001);
+    float blister=smoothstep(.012,.04,heat);
+    float charred=smoothstep(.033,.085,heat);
+    float hole=smoothstep(.092,.135,heat);
+    vec3 rim=silverImage?vec3(.31):vec3(.78,.24,.048);
+    c=mix(c,rim*(1.+rough.b*.52),blister);
+    // Opaque scorched material blocks transmitted light, the open centre passes it.
+    c=mix(c,positive?vec3(.009):vec3(.9),charred);
+    return vec4(mix(c,clearBase,hole),1.-hole);
 }

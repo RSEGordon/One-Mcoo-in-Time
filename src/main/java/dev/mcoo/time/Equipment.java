@@ -81,7 +81,6 @@ final class Equipment {
         if(tab==0 && x>=390 && x<720 && y>=315 && y<357 && LaserDamage.defect(kit)!=0)return 86;
         if(tab==4 && kit.digital() && x>=18 && x<374 && y>=347 && y<433)return y<390?23:24;
         if(tab==1 && x>=18 && x<374 && y>=288 && y<456){int n=2*((y-288)/28)+(x-18)/178;return n<groups().length?40+groups()[n]:-1;}
-        if(tab==2 && x>=18 && x<350 && y>=417 && y<459)return 85;
         if(tab==2){int item=FilmShelf.hit(x,y,media.length);if(item!=-1)return item;}
         if(tab==2 && kit.locked() && x>=361 && x<515 && y>=417 && y<459)return 84;
         if(tab==1 && x>=18 && x<374 && y>=104 && y<270)return 70;
@@ -144,11 +143,6 @@ final class Equipment {
         }
     }
     void choose(Viewfinder v,int hit) {
-        if(hit==85 && tab==2){
-            if(!kit.toggleProcess())v.notify(kit.locked() || Capture.busy()?"曝光后整卷锁定冲洗方式":"此胶卷仅支持正常冲洗");
-            v.overlay.invalidate();
-            return;
-        }
         if(hit==84 && tab==2 && kit.locked()){open=false;v.settings.rewind(v);return;}
         if((tab==2 || tab==5) && hit>=0 && hit<count() && media[hit]!=kit.stock() && !kit.canChange()){
             v.notify(kit.blockedChange());return;

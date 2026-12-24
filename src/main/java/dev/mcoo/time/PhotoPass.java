@@ -146,6 +146,19 @@ final class PhotoPass {
 
     private boolean filmExposure,opticalFinder;
     int exposedFilm;
+    private LaserDamage.Hit priorLaser;
+    private void filmLaser(Viewfinder view,boolean stack){
+        var hit=view.laserDamage.trace(view);
+        var job=capture.drive();
+        var start=stack && job.samples>1 && priorLaser!=null && hit!=null && priorLaser.id()==hit.id()?priorLaser:hit;
+        priorLaser=hit;
+        float seconds=stack && job.duration!=0?(job.previous-job.opened)*1e-9f:(float)(1/Math.max(1e-6,view.shutter()));
+        float transmission=(float)Math.pow(2.8/Math.max(.7,view.aperture()),2);
+        if(view.session.timing.nd!=TimedDrive.AUTO_ND)transmission*=(float)Math.pow(2,-view.session.timing.fixedNd());
+        glUniform1f(uniform("filmSeconds"),seconds);
+        glUniform1f(uniform("beamPower"),hit==null?0:hit.power()*transmission);
+        if(hit!=null)glUniform4f(uniform("beamPath"),start.u(),start.v(),hit.u(),hit.v());
+    }
     void render(Viewfinder v, FrameInput targets) {
         if(v.kit.body!=CameraKit.Body.FILM){render(v,targets,null,false);return;}
         exposedFilm=0;
@@ -353,8 +366,7 @@ final class PhotoPass {
             bindLut(raw&&!stacking&&!capture.asyncLog()?null:o.lut);
             opticalUniforms(program,v,depth,projection,linearInput);
             glUniform1i(uniform("resolveStack"),0);
-            int defect=LaserDamage.defect(v.kit);
-            glUniform2f(uniform("laserDefect"),(defect>>>16)/65535f,(defect&65535)/65535f);
+            v.laserDamage.bind(v.kit,uniform("laserCount"),uniform("laserDefects[0]"));
             glUniform1i(uniform("pulse"),11);
             glUniform1i(uniform("usePulse"),pulse?1:0);
             glUniform1i(uniform("pulseStack"),stacking?1:0);
@@ -400,7 +412,9 @@ final class PhotoPass {
             if(!raw)rawGuide=clipping;
             glUniform1i(uniform("look"), v.session.look);
             var stock=opticalFinder?null:v.kit.stock();
-            FilmResponse.bind(program,stock,stock==null || v.shutter()==0?1:1/v.shutter(),stock==null?0:v.kit.remaining(),1,1,stock!=null && v.kit.body==CameraKit.Body.FILM?v.kit.process():FilmProcess.NORMAL);
+            FilmResponse.bind(program,stock,stock==null || v.shutter()==0?1:1/v.shutter(),stock==null?0:v.kit.remaining(),1,1,FilmProcess.NORMAL);
+            glUniform1i(uniform("latentOutput"),filmExposure?1:0);
+            if(filmExposure && !stacking)filmLaser(v,false);
             glUniform1i(uniform("nirMaskAvailable"),stock!=null && capture.nirProxy()?1:0);
             glUniform1i(uniform("foliageMaterial"),15);
             // colortex6 is only a foliage contract for the compatible pack that
@@ -443,7 +457,9 @@ final class PhotoPass {
     private void integrate(Viewfinder view,int display,boolean raw,boolean log,boolean hasDepth) {
         var job=capture.drive();
         boolean fusion=job.stack==TimedDrive.Stack.HDR || job.stack==TimedDrive.Stack.DEPTH;
+        long last=job.previous;
         float weight=job.sampleWeight(System.nanoTime());
+        if(filmExposure)filmLaser(view,true);
         if(accumulation==0) {
             glActiveTexture(GL_TEXTURE0);
             int scene=glGetInteger(GL_TEXTURE_BINDING_2D);
@@ -500,9 +516,14 @@ final class PhotoPass {
             if(job.samples>1) {
                 glEnablei(GL_BLEND,0);
                 glBlendEquation(job.trails?GL_MAX:GL_FUNC_ADD);
-                glBlendColor(0,0,0,weight);
+                if(filmExposure && job.duration!=0){
+                    float dt=(float)(job.previous-last)/Math.max(1,job.previous-job.opened);
+                    glBlendColor(weight,weight,weight,dt);
+                    glBlendEquationSeparate(job.trails?GL_MAX:GL_FUNC_ADD,GL_FUNC_ADD);
+                    glBlendFuncSeparate(GL_CONSTANT_COLOR,GL_ONE_MINUS_CONSTANT_COLOR,GL_CONSTANT_ALPHA,GL_ONE_MINUS_CONSTANT_ALPHA);
+                }else glBlendColor(0,0,0,weight);
                 if(fusion)glBlendFunc(GL_ONE,GL_ONE);
-                else glBlendFunc(GL_CONSTANT_ALPHA,GL_ONE_MINUS_CONSTANT_ALPHA);
+                else if(!filmExposure || job.duration==0)glBlendFunc(GL_CONSTANT_ALPHA,GL_ONE_MINUS_CONSTANT_ALPHA);
             }
             glDrawArrays(GL_TRIANGLES,0,3);
         } finally {

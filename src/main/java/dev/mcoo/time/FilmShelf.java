@@ -62,11 +62,7 @@ final class FilmShelf {
             g.setColor(k.left(film)==0?Color.RED:GOLD);g.fillRect(x+100,y+110,Math.round(110*k.fraction(film)),3);
             if(chosen)text(g,"✓",x+201,y+103,16,GOLD);
         }
-        boolean change=!k.locked() && FilmProcess.cross(k.film)!=FilmProcess.NORMAL;
-        g.setColor(change && hover==85?new Color(76,74,66):new Color(41,44,52));
-        g.fillRoundRect(18,417,332,42,6,6);
-        String hint=k.locked()?"已锁定":change?"点击切换":"固定";
-        text(g,k.film.name+" · "+k.process().label+"  "+hint,26,443,13,change?GOLD:WHITE);
+        text(g,"收卷后在回放的胶卷暗盒中选择冲洗方式",26,443,14,WHITE);
     }
     static void cartridge(Graphics2D target,int x,int y,Stock film,boolean spool){
         var g=(Graphics2D)target.create();

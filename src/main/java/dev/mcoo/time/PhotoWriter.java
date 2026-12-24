@@ -35,7 +35,7 @@ final class PhotoWriter {
         try {FilmRoll.recover(MediaFolders.media(CameraKit.Body.FILM),CameraKit.INSTANCE);recovered=true;}
         catch(java.io.IOException|IllegalArgumentException e){LOG.error("Film recovery failed",e);status="胶卷恢复失败，请检查存储空间";}
     }
-    static void submit(Viewfinder view,TimedDrive.Run job,Format output,int width, int height, int[] pixels, int exrW, int exrH, float[] data, boolean clair) {
+    static void submit(Viewfinder view,TimedDrive.Run job,Format output,int width, int height, int[] pixels, int exrW, int exrH, float[] data, boolean clair,LatentFrame latent) {
         var root=MediaFolders.media(view.kit.body);
         boolean series=job!=null && job.folder!=null;
         var kit=view.kit;
@@ -56,6 +56,9 @@ final class PhotoWriter {
         writer.execute(() -> {
             try {
                 Files.createDirectories(dir);
+                if(latent!=null){
+                    status=FilmRoll.write(root,kit,stock,gate,name,metadata,latent);return;
+                }
                 if (pixels!=null) {
                     var frame=StillFrame.of(width,height,ratio,scale);
                     int cw=frame.width(),ch=frame.height();
@@ -63,9 +66,6 @@ final class PhotoWriter {
                     image.setRGB(0,0,cw,ch,frame.resolve(pixels),cw*(ch-1),-cw);
                     String ext=output==Format.JPEG?"jpg":output==Format.TIFF?"tif":"png";
                     var print=print(image,stock,gate,imprint);
-                    if(stock!=null && stock.medium!=Medium.PAPER){
-                        status=FilmRoll.write(root,kit,stock,gate,name,metadata,print);return;
-                    }
                     try (var out = Files.newOutputStream(dir.resolve(name + "."+ext), StandardOpenOption.CREATE_NEW)) {
                         metadata.print(print,ext,out);
                     }
