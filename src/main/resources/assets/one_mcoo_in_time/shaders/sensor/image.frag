@@ -154,6 +154,18 @@ vec3 spill(vec3 base,vec2 p,vec2 size,vec2 dir,float strength) {
     base=mix(base,background,max(edge,smoothstep(.04,.44,hidden)));
     return mix(base,tint,alpha);
 }
+uniform vec2 laserDefect;
+vec3 damagedSites(vec3 color,vec2 screen){
+    if(laserDefect.x<=0.)return color;
+    vec2 size=vec2(textureSize(scene,0))/tile.xy;
+    vec2 delta=floor(fullUV(screen)*size)-floor(laserDefect*size);
+    float pitch=max(1.,size.x/3840.);
+    ivec2 site=ivec2(round(delta/pitch));
+    if(all(equal(site,ivec2(0))))return vec3(1.,.005,.68);
+    if(all(equal(site,ivec2(1,-1))))return vec3(.005);
+    if(all(equal(site,ivec2(0,2))))return vec3(.04,.84,.15);
+    return color;
+}
 vec3 throughLens(vec2 uv) {
     vec2 size = vec2(textureSize(scene, 0));
     float target=aperture>0.0 ? planeAt(uv) : 1e6;
@@ -256,7 +268,7 @@ vec3 throughLens(vec2 uv) {
     if(stock!=0) color=filmScatter(color,p0,size);
     if(usePulse && !pulseStack)color+=textureLod(pulse,uv,0.).rgb/(stock!=0?max(.01,reciprocity):1.);
     if(isoGain>0. && !integrateCharge) color=sensorSample(color);
-    return color;
+    return damagedSites(color,uv);
 }
 void main() {
     if(sweep){result=vec4(integrateMotion(uv),1.);return;}

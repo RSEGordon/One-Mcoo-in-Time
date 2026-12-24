@@ -353,6 +353,8 @@ final class PhotoPass {
             bindLut(raw&&!stacking&&!capture.asyncLog()?null:o.lut);
             opticalUniforms(program,v,depth,projection,linearInput);
             glUniform1i(uniform("resolveStack"),0);
+            int defect=LaserDamage.defect(v.kit);
+            glUniform2f(uniform("laserDefect"),(defect>>>16)/65535f,(defect&65535)/65535f);
             glUniform1i(uniform("pulse"),11);
             glUniform1i(uniform("usePulse"),pulse?1:0);
             glUniform1i(uniform("pulseStack"),stacking?1:0);

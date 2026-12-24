@@ -78,6 +78,7 @@ final class Equipment {
         if(kit.body==Body.DIGITAL && x>=508 && x<720 && y>=52 && y<91) return 22;
         if(x>=16 && x<16+tabs().length*TAB_WIDTH && y>=52 && y<91) return 10+tabs()[(x-16)/TAB_WIDTH];
         if(tab==FLASH)return FlashShelf.hit(kit.body,x,y);
+        if(tab==0 && x>=390 && x<720 && y>=315 && y<357 && LaserDamage.defect(kit)!=0)return 86;
         if(tab==4 && kit.digital() && x>=18 && x<374 && y>=347 && y<433)return y<390?23:24;
         if(tab==1 && x>=18 && x<374 && y>=288 && y<456){int n=2*((y-288)/28)+(x-18)/178;return n<groups().length?40+groups()[n]:-1;}
         if(tab==2 && x>=18 && x<350 && y>=417 && y<459)return 85;
@@ -152,6 +153,7 @@ final class Equipment {
         if((tab==2 || tab==5) && hit>=0 && hit<count() && media[hit]!=kit.stock() && !kit.canChange()){
             v.notify(kit.blockedChange());return;
         }
+        if(tab==0 && hit==86 && LaserDamage.defect(kit)!=0){LaserDamage.repair(v);v.overlay.invalidate();return;}
         if(hit==20) { open=false; kit.save(); }
         if(hit==23 && tab==4 && kit.digital())kit.videoSize((kit.videoSize()+1)%VIDEO_EDGES.length);
         if(hit==24 && tab==4 && kit.digital())v.videoAspect((kit.videoAspect()+1)%VideoFrame.NAMES.length);
@@ -292,6 +294,10 @@ final class Equipment {
             else if(active) label(g,"✓",687,y+29,18,INK);
         }
         if(tab==5 && kit.remaining()==0) label(g,"R   换相纸",395,444,17,GOLD);
+        if(tab==0 && LaserDamage.defect(kit)!=0){
+            g.setColor(hover==86?GOLD:new Color(67,75,84));g.fillRoundRect(390,315,330,42,6,6);
+            label(g,"像素映射    修复当前机身坏点",404,342,17,hover==86?INK:WHITE);
+        }
         if(tab==1)label(g,list.length>PER_PAGE?"‹    "+(1+first/PER_PAGE)+" / "+((list.length+PER_PAGE-1)/PER_PAGE)+"    ›":"PgUp / PgDn 换组",394,444,14,DIM);
         if(tab==1 && group==8){
             label(g,kit.lens==LensSpec.TILT50?"铭匠 Tilt：Shift + 方向键倾斜，Ctrl + 左右旋转":"移轴：方向键平移，Shift + 方向键倾斜",400,350,14,WHITE);

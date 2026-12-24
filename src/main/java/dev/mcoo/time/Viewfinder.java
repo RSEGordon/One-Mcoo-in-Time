@@ -36,6 +36,7 @@ public final class Viewfinder extends Screen {
         overlay.invalidate();
     }
     final InputProbe probe=new InputProbe(this);
+    final LaserDamage laserDamage=new LaserDamage();
     private String lastProfile="";
     private int offset;
     int calibration(){
@@ -180,6 +181,7 @@ public final class Viewfinder extends Screen {
     void notify(String text) { notice = text; noticeUntil = System.nanoTime() + 1_600_000_000L;overlay.invalidate(); }
     @Override public void tick() {
         mechanism.tick();
+        laserDamage.tick(this);
         if(!touching && session.af.consumeConfirmation() && kit.body==CameraKit.Body.DIGITAL && session.dial==CameraMenu.Dial.PHOTO
                 && capture.recordingLabel()==null && capture.drive()==null && !album.open && !equipment.open
                 && !settings.open && !menu && !help && !folders.open && !colorPanel.open && !filters.open && !flash.open)

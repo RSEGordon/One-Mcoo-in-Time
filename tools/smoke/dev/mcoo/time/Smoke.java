@@ -60,6 +60,7 @@ public final class Smoke {
         if(Boolean.getBoolean("mcoo.flashbackTest")){FlashbackTest.tick(mc);return;}
         if(mc.getSingleplayerServer()==null || !mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("stableLab"))throw new AssertionError("sandbox only");
         if(Boolean.getBoolean("mcoo.autoInput")){AutoInputTest.tick(mc);return;}
+        if(Boolean.getBoolean("mcoo.laserTest")){LaserTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.tabsTest")){AlbumTabsTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.grainTest")){GrainTest.run();mc.stop();return;}
         if(Boolean.getBoolean("mcoo.specialTest") || Boolean.getBoolean("mcoo.aeroTest")){SpecialMediaTest.tick(mc);return;}
