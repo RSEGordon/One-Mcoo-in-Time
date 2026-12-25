@@ -15,6 +15,8 @@ final class AutoInputTest {
         v.settings.show(v);
         v.settings.click(55,77+48+12,false);
         v.settings.click(192,77+48*2+12,false);
+        v.settings.click(440,77+48*row+45,false);
+        check(v.settings.open && !v.probe.running(),"row gap activated action");
         v.settings.click(440,77+48*row+12,false);
         check(!v.settings.open,"menu action");
     }
@@ -47,9 +49,24 @@ final class AutoInputTest {
                 click(5);
                 check(p.automatic()==null && mode==p.reference() && level==p.level(),"rollback");
                 System.out.println("STABLE restored "+mode+" "+level);
+                v.session.optics.correctWarp=false;
+                v.session.af.manualDistance(3f);
+                click(5);check(v.probe.running(),"report started");
             }
         }
-        if(ticks==87){
+        if(ticks>=87){
+            if(v.probe.lastReport==null && ticks<180)return;
+            check(v.probe.lastReport!=null && java.nio.file.Files.exists(v.probe.lastReport.resolve("index.html")),"report missing");
+            check(p.automatic()==null && mode==p.reference() && level==p.level(),"report changed calibration");
+            for(String file:new String[]{"sensor.html","lens.html","sensor-sweep.csv","sensor-summary.csv","optics-mtf.csv"})
+                check(java.nio.file.Files.isRegularFile(v.probe.lastReport.resolve(file)),file);
+            for(String file:new String[]{"scene.csv","lens.csv"}){
+                try(var rows=java.nio.file.Files.lines(v.probe.lastReport.resolve(file))){
+                    check(rows.count()==102,file);
+                }catch(java.io.IOException e){throw new AssertionError(e);}
+            }
+            check(v.session.white==white && kelvin==v.kelvin() && tint==v.session.ae.tint,"report changed WB");
+            System.out.println("STABLE chart report "+v.probe.lastReport);
             v.onClose();System.out.println("STABLE done");mc.stop();
         }
     }

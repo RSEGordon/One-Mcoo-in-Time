@@ -16,7 +16,9 @@ final class BayerTest {
         }
     }
     static void tick(Minecraft mc){
-        try{switch(++time){
+        try{
+            if(time>=241 && Capture.busy())return;
+            switch(++time){
             case 8 -> {
                 var server=mc.getSingleplayerServer();server.execute(()->{
                     var src=server.getPlayerList().getPlayers().getFirst().createCommandSourceStack();
@@ -79,7 +81,22 @@ final class BayerTest {
                 var scaled=Negative.read(last(".dng"),0,0,4096,Recipe.PRESETS[0]);
                 check(scaled.image().getWidth()==1920 && scaled.asShot()==5600,"2x resolve");
                 System.out.println("STABLE Bayer scaled "+scaled.caption());
-                System.out.println("STABLE done");mc.stop();
+                v.kit.photo=Capture.Format.PNG;
+                v.session.timing.size=3;
+                v.shutterButton();
+            }
+            case 246,250 -> {
+                try(var stream=javax.imageio.ImageIO.createImageInputStream(last(".png").toFile())){
+                    var reader=javax.imageio.ImageIO.getImageReaders(stream).next();
+                    try{
+                        reader.setInput(stream);
+                        int edge=time==246?3840:7680;
+                        check(reader.getWidth(0)==edge && reader.getHeight(0)==edge*9/16,"high resolution "+edge);
+                        System.out.println("STABLE photo "+edge+" x "+reader.getHeight(0));
+                    }finally{reader.dispose();}
+                }
+                if(time==246){v.session.timing.size=5;v.shutterButton();}
+                else {System.out.println("STABLE done");mc.stop();}
             }
         }}catch(Exception e){throw new AssertionError(e);}
     }

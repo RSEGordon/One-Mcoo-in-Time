@@ -85,6 +85,7 @@ final class FilmRoll {
         String name=PREFIX+first.substring(8,first.lastIndexOf('_'))+process+(gate.roll120()?"_120_":"_135_")+stock.name.replace(' ','_');
         Files.createDirectories(root);
         if(deferred){
+            FilmChemistry.repeat=null;
             Files.move(dir,root.resolve("WAIT_"+name.substring(PREFIX.length())));
             return "已收卷 · Backspace 打开暗盒选择冲洗方式";
         }
@@ -92,19 +93,50 @@ final class FilmRoll {
         Files.move(dir,root.resolve(name));
         return "整卷完成 · "+files.size()+" 张 · Backspace 查看";
     }
+    static void back(Viewfinder view,boolean repeat){
+        var k=view.kit;
+        Path dir=pending(Capture.albumRoot(),k.film,k.gate);
+        try{
+            var files=frames(dir);
+            if(Capture.busy() || files.isEmpty() || !layers(dir) || Files.exists(dir.resolve(SEALED)))
+                throw new IOException("No open layer roll");
+            if(repeat){
+                FilmChemistry.repeat=files.getLast();
+                k.wind();
+                view.notify("下一次快门叠加到上一格");
+            }else{
+                Files.writeString(dir.resolve("opened"),Integer.toString(files.size()));
+                view.notify("后盖已打开并关闭 · 当前卷漏光");
+            }
+        }catch(IOException e){view.notify("需要已曝光且未封卷的新格式胶卷");}
+    }
     static String write(Path root,CameraKit kit,Stock stock,Gate gate,String time,Shot shot,LatentFrame latent)throws IOException {
         if(!kit.canExpose(stock,gate))throw new IOException("Loaded roll mismatch");
         Path dir=pending(root,stock,gate);Files.createDirectories(dir);
         if(Files.exists(dir.resolve(SEALED)))throw new IOException("Roll was rewound");
         var files=frames(dir);
         if(!files.isEmpty() && lastGate(files)!=gate)throw new IOException("Film gate mismatch");
+        if(!files.isEmpty() && files.getLast().equals(FilmChemistry.repeat)){
+            Path previous=files.getLast();
+            var saved=LatentFrame.read(previous);
+            var old=saved.latent();
+            if(old.width()!=latent.width() || old.height()!=latent.height() || old.sensorWidth()!=latent.sensorWidth())
+                throw new IOException("Exposure size changed");
+            old.add(latent);
+            Path tmp=dir.resolve("writing.tmp");
+            old.store(tmp,saved.meta());
+            Files.move(tmp,previous,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+            FilmChemistry.repeat=null;
+            kit.commitFilm(stock,gate,length(files));
+            return "多重曝光完成 · 未增加画格";
+        }
         int used=Math.max(length(files),kit.length(stock,gate));
         int next=used+gate.pitch();
         if(next>gate.length() || full(files,gate))throw new IOException("Roll is full");
         String frame=String.format(Locale.ROOT,"%03d_%03d_%s_%s.frame",files.size()+1,next,time,gate.name());
         Path temporary=dir.resolve("writing.tmp");
         Path marker=dir.resolve(DEFERRED);
-        if(files.isEmpty())Files.writeString(marker,"layers-v1");
+        if(files.isEmpty()){FilmChemistry.start(dir);Files.writeString(marker,"layers-v1");}
         if(layers(dir))latent.store(temporary,shot);
         else {
             // A previously exposed roll must retain its old processing choices.
@@ -114,6 +146,10 @@ final class FilmRoll {
                 Files.move(temporary,alternate(dir.resolve(frame)),StandardCopyOption.REPLACE_EXISTING);
             }
             latent.print(temporary,stock,gate,deferred?FilmProcess.NORMAL:kit.process(stock,gate),Dng.metadata(shot));
+        }
+        if(!layers(dir)){
+            Files.deleteIfExists(FilmLab.master(temporary));
+            Files.deleteIfExists(Path.of(temporary+".holes"));
         }
         Files.move(temporary,dir.resolve(frame));
         boolean done=next+gate.pitch()>gate.length();
@@ -125,6 +161,33 @@ final class FilmRoll {
     private static boolean layers(Path dir)throws IOException{
         Path marker=dir.resolve(DEFERRED);
         return Files.exists(marker) && Files.size(marker)>0;
+    }
+    record Bath(FilmProcess process,int temperature,long time){
+        static Bath saved(Path dir){
+            Path note=dir.resolve(".lab/bath");
+            if(!Files.isRegularFile(note,LinkOption.NOFOLLOW_LINKS))return null;
+            try{
+                if(Files.size(note)>100)return null;
+                String[] fields=Files.readString(note).split(" ");
+                if(fields.length!=3)return null;
+                return new Bath(FilmProcess.valueOf(fields[0]),Integer.parseInt(fields[1]),Long.parseLong(fields[2]));
+            }catch(IOException | IllegalArgumentException invalid){return null;}
+        }
+        static Bath begin(Path dir,FilmProcess process,int temperature)throws IOException{
+            Path stage=dir.resolve(".lab");
+            if(!Files.exists(stage))Files.createDirectory(stage);
+            if(!Files.isDirectory(stage,LinkOption.NOFOLLOW_LINKS))throw new IOException("Invalid stage");
+            Path note=stage.resolve("bath");
+            if(!Files.exists(note)){
+                Path tmp=Files.createTempFile(stage,"recipe-",".tmp");
+                Files.writeString(tmp,process.name()+" "+temperature+" "+System.currentTimeMillis());
+                Files.move(tmp,note,StandardCopyOption.ATOMIC_MOVE);
+            }
+            var bath=saved(dir);
+            if(bath==null || bath.process!=process || bath.temperature!=temperature)
+                throw new IOException("Cannot change a committed process");
+            return bath;
+        }
     }
     static List<FilmProcess> choices(Path dir){
         return FilmProcess.options(stock(dir),dir.resolve(DEFERRED).toFile().length()>0);
@@ -147,42 +210,54 @@ final class FilmRoll {
     static Path develop(Path dir,FilmProcess process)throws IOException{
         return develop(dir,process,(n,total)->{});
     }
-    static synchronized Path develop(Path dir,FilmProcess process,java.util.function.BiConsumer<Integer,Integer> progress)throws IOException {
+    static Path develop(Path dir,FilmProcess process,java.util.function.BiConsumer<Integer,Integer> progress)throws IOException {
+        return develop(dir,process,0,progress);
+    }
+    static Path develop(Path dir,FilmProcess process,int temperature,java.util.function.BiConsumer<Integer,Integer> progress)throws IOException {
+        return develop(dir,process,temperature,progress,net.minecraft.client.Minecraft.getInstance());
+    }
+    static synchronized Path develop(Path dir,FilmProcess process,int temperature,
+            java.util.function.BiConsumer<Integer,Integer> progress,java.util.concurrent.Executor render)throws IOException {
         if(!selectable(dir) || !choices(dir).contains(process))
             throw new IOException("Invalid roll or process");
         var files=frames(dir);
         if(files.isEmpty())throw new IOException("Empty roll");
         boolean latent=layers(dir);
         Path target=destination(dir,process);
-        Path stage=Files.createTempDirectory(dir,".select-");
-        try{
-            int index=0;
-            for(Path frame:files){
-                progress.accept(++index,files.size());
-                Path source=!latent && process.crossed() && !blank(frame)?alternate(frame):frame;
-                if(!Files.isRegularFile(source,LinkOption.NOFOLLOW_LINKS) || Files.size(source)==0)
-                    throw new IOException("Missing exposure: "+source);
-                Path out=stage.resolve(frame.getFileName().toString().replace(".frame",".png"));
-                if(latent && !blank(frame)){
-                    LatentFrame.develop(source,out,stock(dir),lastGate(List.of(frame)),process);
-                    continue;
-                }
-                try{Files.createLink(out,source);}
-                catch(IOException | UnsupportedOperationException e){Files.copy(source,out);}
+        Path stage=dir.resolve(".lab");
+        long time=Bath.begin(dir,process,temperature).time();
+        if(latent)FilmBase.freeze(dir,stock(dir),process,temperature);
+        int index=0;
+        for(Path frame:files){
+            progress.accept(++index,files.size());
+            Path source=!latent && process.crossed() && !blank(frame)?alternate(frame):frame;
+            if(!Files.isRegularFile(source,LinkOption.NOFOLLOW_LINKS) || Files.size(source)==0)
+                throw new IOException("Missing exposure: "+source);
+            Path out=stage.resolve(frame.getFileName().toString().replace(".frame",".png"));
+            if(latent && !blank(frame)){
+                Path receipt=Path.of(out+".done");
+                if(FilmCheckpoint.valid(receipt,source,out))continue;
+                Files.deleteIfExists(receipt);
+                Files.deleteIfExists(out);
+                Files.deleteIfExists(out.resolveSibling(out.getFileName().toString().replace(".png",".omtneg")));
+                Files.deleteIfExists(Path.of(out+".holes"));
+                LatentFrame.develop(source,out,stock(dir),lastGate(List.of(frame)),process,
+                        FilmChemistry.load(source,temperature,time),render);
+                FilmCheckpoint.commit(receipt,source,out);
+                continue;
             }
-            Files.move(stage,target);
-        }catch(IOException | RuntimeException e){
-            try(var staged=Files.list(stage)){
-                for(Path p:staged.toList())Files.deleteIfExists(p);
-            }
-            Files.deleteIfExists(stage);
-            throw e;
+            Files.deleteIfExists(out);
+            try{Files.createLink(out,source);}
+            catch(IOException | UnsupportedOperationException e){Files.copy(source,out);}
         }
+        publish(stage,target);
         try{
             for(Path frame:files){
                 Files.deleteIfExists(alternate(frame));
                 Files.deleteIfExists(frame);
             }
+            Files.deleteIfExists(dir.resolve("opened"));
+            Files.deleteIfExists(dir.resolve("condition"));
             Files.deleteIfExists(dir.resolve(DEFERRED));
             Files.deleteIfExists(dir.resolve(SEALED));
             Files.deleteIfExists(dir);
@@ -190,6 +265,21 @@ final class FilmRoll {
             org.slf4j.LoggerFactory.getLogger("OneMcooInTime").warn("Unused film candidates retained in {}",dir,e);
         }
         return target;
+    }
+    private static void publish(Path stage,Path target)throws IOException{
+        // A freshly closed preview can still be open in a Windows file indexer.
+        // Retry only the directory rename. Never replace an existing roll.
+        for(int attempt=0;;attempt++){
+            try{Files.move(stage,target);return;}
+            catch(AccessDeniedException busy){
+                if(attempt>=6 || Files.exists(target,LinkOption.NOFOLLOW_LINKS))throw busy;
+                try{Thread.sleep(25L<<attempt);}
+                catch(InterruptedException interrupted){
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Roll publication interrupted",interrupted);
+                }
+            }
+        }
     }
     static boolean hasFrames(Path root,Stock stock,Gate gate){return Files.isDirectory(pending(root,stock,gate));}
 }

@@ -10,6 +10,9 @@ import java.util.Set;
 public final class OptionalMixins implements IMixinConfigPlugin {
     public boolean shouldApplyMixin(String target,String mixin){
         var loader=FabricLoader.getInstance();
+        if(mixin.endsWith(".ReplayFontMixin"))return loader.getModContainer("flashback")
+                .map(m->m.getMetadata().getVersion().getFriendlyString().split("[+]")[0].equals("0.43.6")).orElse(false);
+        if(mixin.endsWith(".ReplayVoxyStorageMixin"))return loader.isModLoaded("flashback") && loader.isModLoaded("voxy");
         if(mixin.endsWith(".StandalonePhotoTrackMixin"))return loader.isModLoaded("flashback") && !loader.isModLoaded("vector3");
         if(mixin.endsWith(".Vector3LensMenuMixin"))return loader.isModLoaded("flashback") && loader.isModLoaded("vector3");
         if(mixin.endsWith(".FlashbackLensMenuMixin"))return loader.isModLoaded("flashback") && !loader.isModLoaded("vector3");

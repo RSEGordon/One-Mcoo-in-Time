@@ -64,4 +64,28 @@ enum Stock {
     boolean aerochrome(){return this==AERO;}
     boolean redscale(){return this==REDSCALE;}
     boolean redHalation(){return this==NIGHT || this==CINED;}
+    // Effective density under a neutral light box. Illustrative RGB estimates,
+    // not Status M readings. Reversing stock for redscale does not add a red mask.
+    record Base(double red,double green,double blue){
+        double transmission(int c){return Math.pow(10,-(c==0?red:c==1?green:blue));}
+        int code(int c){return (int)Math.round(255*Math.pow(transmission(c),1/2.2));}
+        Color color(){return new Color(code(0),code(1),code(2));}
+    }
+    Base negativeBase(){
+        return switch(this){
+            case PORTRA -> new Base(.22,.62,.92);
+            case GOLD -> new Base(.23,.65,1.02);
+            case EKTAR -> new Base(.20,.59,.89);
+            case SUPERIA -> new Base(.25,.58,.86);
+            case NIGHT -> new Base(.27,.63,.91);
+            case CINED -> new Base(.21,.56,.87);
+            case REDSCALE,NEG,DAY -> new Base(.24,.61,.94);
+            case TRIX -> new Base(.24,.23,.22);
+            case HP5,SFX -> new Base(.20,.19,.19);
+            case FP4,ACROS -> new Base(.14,.14,.14);
+            case DELTA -> new Base(.29,.28,.28);
+            case MONO -> new Base(.18,.18,.18);
+            default -> new Base(.13,.13,.13);
+        };
+    }
 }

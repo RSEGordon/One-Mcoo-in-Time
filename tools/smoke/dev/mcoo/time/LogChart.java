@@ -41,7 +41,8 @@ public final class LogChart {
                         int sensor=job.sensor(w,h);
                         glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,sensor);
                         glTexSubImage2D(GL_TEXTURE_2D,0,0,0,w,h,GL_RGBA,GL_FLOAT,n<2?rgb:chart);
-                        job.pack();ReplayLog.commit();
+                        var camera=McooCameraState.defaults();
+                        job.pack(camera,camera.exposure().solve(camera,24,0));ReplayLog.commit();
                     }
                     ok=true;
                 }finally{ReplayLog.finish(ok,4,null);}
@@ -63,17 +64,24 @@ public final class LogChart {
             javax.sound.sampled.AudioSystem.write(stream,javax.sound.sampled.AudioFileFormat.Type.WAVE,audio.toFile());
         }
         LogRecorder.lastSaved=null;
+        var oldCsv=dir.resolve("audio_"+CameraCurve.SONY.id+".mov.camera.csv");
+        Files.writeString(oldCsv,"previous take",java.nio.file.StandardOpenOption.CREATE_NEW);
         try(var movie=new ReplayMovie(dir.resolve("audio"),CameraCurve.SONY,frame,24)){
             for(int i=0;i<4;i++){
                 float[] linear=new float[3*w*h];
                 for(int p=0;p<w*h;p++)System.arraycopy(i<2?rgb:chart,p*4,linear,p*3,3);
                 if(i==0)LogTiff.write(dir.resolve("renamed.tif"),w,h,linear,CameraCurve.SONY,0,0,"synthetic");
                 LogVideo.pack(CameraCurve.SONY,linear,w,h,frame,cpu);
-                movie.write(cpu);
+                var camera=McooCameraState.defaults();
+                movie.write(cpu,camera,camera.exposure().solve(camera,24,0));
                 recorder.submit(recorder.reserve(w,h,frame),linear,null,null,true);
             }
             recorder.stop(System.nanoTime());
-            movie.finish(4,audio);
+            Path saved=movie.finish(4,audio);
+            if(!saved.getFileName().toString().endsWith("_2.mov") || !Files.readString(oldCsv).equals("previous take")
+                    || Files.readAllLines(ReplayMetadata.sidecar(saved)).size()!=5)
+                throw new AssertionError("Log metadata collision");
+            System.out.println("STABLE preserved previous camera CSV and paired new take");
         }
         for(int i=0;i<300 && LogRecorder.finishing;i++)Thread.sleep(50);
         if(LogRecorder.lastSaved==null)throw new AssertionError(Capture.status);

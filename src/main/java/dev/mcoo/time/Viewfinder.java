@@ -77,15 +77,19 @@ public final class Viewfinder extends Screen {
     boolean focusBand;
     boolean film(){return kit.body==CameraKit.Body.FILM;}
     void autoMeter(boolean enabled){
+        if(!film() || kit.filmAutoMeter==enabled)return;
+        // Preserve the locked exposure when handing the shutter over to the user.
         kit.filmAutoMeter=enabled;
-        session.ae.locked=false;
         mode(enabled?Exposure.Mode.A:Exposure.Mode.M);
+        session.ae.locked=false;
         histogram.sampled=0;
         if(!enabled)histogram.correction=0;
         kit.save();overlay.invalidate();
     }
     void showMeter(){
-        if(!film() || Capture.busy() || countdown!=0)return;
+        if(!film())return;
+        if(Capture.busy() || countdown!=0){notify("拍摄结束后可取出测光表");return;}
+        menu=false;
         mount.rolling=0;touching=middle=false;mount.playing=0;
         handMeter.show(this);overlay.invalidate();
     }
@@ -121,13 +125,26 @@ public final class Viewfinder extends Screen {
         else if(kit.body==CameraKit.Body.FILM && kit.filmManual)session.ae.mode=Exposure.Mode.M;
         fitLens();
     }
-    boolean waist(){return kit.body==CameraKit.Body.FILM && kit.waist && !kit.rangefinder;}
-    boolean rf(){return film() && kit.rangefinder && !menu && !help && !settings.open && !equipment.open;}
-    void finder(int i){
-        kit.waist=i==1;kit.rangefinder=i==2;
-        if(kit.rangefinder)screen(2);else if(kit.screen==2)screen(1);
-        session.af.center();overlay.invalidate();
+    CineControls cine=new CineControls();
+    boolean stopDown,mirrorLock;
+    private boolean loupe;
+    boolean slr(){return film() && !waist() && !kit.rangefinder();}
+    boolean hasLoupe(){return film() && (kit.waist() || kit.rangefinder());}
+    int finderPower(){
+        if(!loupe || !hasLoupe() || menu || help || settings.open || equipment.open || display==3)return 1;
+        return waist()?4:2;
     }
+    void toggleLoupe(){
+        if(!hasLoupe())return;
+        loupe=!loupe;
+        overlay.invalidate();
+    }
+    void cycleScreen(int step){
+        screen(Math.floorMod(kit.screen+step,CameraKit.SCREENS.length));
+        notify(CameraKit.SCREENS[kit.screen]+" · "+kit.finderLabel());
+    }
+    boolean waist(){return film() && kit.waist();}
+    boolean rf(){return film() && kit.rangefinder() && !menu && !help && !settings.open && !equipment.open;}
     void filmGate(int index){
         if(!kit.canChange()){notify(kit.blockedChange());return;}
         kit.changeGate(Gate.values()[index]);session.ae.locked=false;histogram.sampled=0;fitLens();
@@ -135,9 +152,8 @@ public final class Viewfinder extends Screen {
     }
     int focusScreen(){return kit.body==CameraKit.Body.FILM && session.af.manual()?kit.screen:0;}
     void screen(int i){
+        stopDown=loupe=false;
         kit.screen=i;
-        kit.rangefinder=i==2;
-        if(kit.rangefinder)kit.waist=false;
         session.af.center();
         overlay.invalidate();
     }
@@ -162,7 +178,7 @@ public final class Viewfinder extends Screen {
     }
     void changeBody(CameraKit.Body next) {
         if(next==kit.body) return;
-        handMeter.close();touching=focusBand=false;display=0;
+        handMeter.close();cine=new CineControls();stopDown=loupe=touching=focusBand=false;display=0;
         mount.reset();
         session.switchBody(next);
         flash.load(kit);
@@ -306,10 +322,11 @@ public final class Viewfinder extends Screen {
         overlay.invalidate();
     }
     public void focusFrame() {
+        probe.finishReport();
         if(album.open)return;
         if(film() && handMeter.open){
             if(handMeter.requested)handMeter.measure(this);
-        }else if (capture.tiles()==null && (film()?kit.filmAutoMeter:!kit.digital() || kit.meter!=3 || display==1 || awb() || measureWhite)) {
+        }else if (capture.tiles()==null && (film()?kit.filmAutoMeter:!kit.digital() || kit.meter!=3 || session.ae.monitor>=4 || display==1 || awb() || measureWhite)) {
             if(measureWhite)histogram.sampled=0;
             histogram.sample(this);
             if(measureWhite){
@@ -359,18 +376,25 @@ public final class Viewfinder extends Screen {
         if(!kit.lens.closesAt16())return STOPS;
         return kit.lens.squeeze>1?VENUS_STOPS:TO16;
     }
-    private float transmission(){return kit.body==CameraKit.Body.INSTANT?1:kit.lens.transmission;}
+    float transmission(){
+        if(kit.body==CameraKit.Body.INSTANT || kit.action())return kit.body==CameraKit.Body.INSTANT?1:kit.lens.transmission;
+        return kit.lens.transmission*LensCalibration.extension(mm(),session.af.plane);
+    }
     String iris(float f){return kit.body==CameraKit.Body.INSTANT?"F8":kit.lens.iris(f);}
     float horizontalSpan(){return LensGeometry.span(sensorWidth(),kit.lens,mm(),kit.action()?actionRig.span():1);}
     float diffraction() { return session.optics.diffraction(aperture(),maxAperture(),starLevel()); }
     Exposure.Reading reading() {
         var job=capture.drive();
         if(job!=null && job.reading!=null)return job.reading;
-        int first=java.util.Arrays.binarySearch(stops(),maxAperture());
-        float loss=transmission()==1?0:(float)(2*Math.log(transmission())/Math.log(2));
+        if(kit.body==CameraKit.Body.INSTANT)
+            return Exposure.instant(kit.instant.iso,histogram.correction+session.thirds/3f);
         float[] dial=stops();
+        int first=java.util.Arrays.binarySearch(dial,maxAperture());
+        float factor=transmission();
+        float loss=factor==1?0:(float)(2*GrayCard.stops(factor));
         return session.ae.solve(dial,SPEEDS,first,Math.clamp(session.stop,first,dial.length-1),Math.max(minSpeed(),session.speed),Math.round(mm()),
-                kit.digital()?Exposure.ISOS[session.sensitivity]:kit.stock().iso,meter()+session.thirds/3f+loss+session.timing.fixedNd());
+                kit.digital()?Exposure.ISOS[session.sensitivity]:kit.stock().iso,meter()+session.thirds/3f+loss+session.timing.fixedNd(),
+                film()?1:ONE_SECOND);
     }
     float aperture() {return stops()[reading().stop()];}
     int iso() {return reading().iso();}
@@ -410,8 +434,13 @@ public final class Viewfinder extends Screen {
     }
     void meterMode(int mode){kit.meter=mode;session.ae.locked=false;histogram.sampled=0;overlay.invalidate();}
     private double referenceSpeed() {double t=aperture()*transmission();return 4000.0*iso()/(100*t*t);}
-    double shutter() {return SPEEDS[reading().speed()];}
+    boolean angleActive(){return cine.angle>0 && videoFraming() && session.ae.mode==Exposure.Mode.M;}
+    double shutter() {
+        if(angleActive())return CineControls.speed(kit.fps,CineControls.ANGLES[cine.angle]);
+        return SPEEDS[reading().speed()];
+    }
     void mode(Exposure.Mode next) {
+        if(kit.body==CameraKit.Body.INSTANT)return;
         if(film() && !kit.filmAutoMeter && next!=Exposure.Mode.M){notify("自动测光已关闭 · J 取出测光表");return;}
         if(session.ae.mode==next)return;
         var old=reading();
@@ -421,6 +450,8 @@ public final class Viewfinder extends Screen {
         overlay.invalidate();
     }
     CameraMenu.Item shutterItem() {
+        if(angleActive())return CameraMenu.choice("快门角",cine.angle,0,CineControls.ANGLES.length-1,
+                i->i==0?"使用快门速度":CineControls.ANGLES[i]+"° · "+shutterText(CineControls.speed(kit.fps,CineControls.ANGLES[i])),i->cine.angle=i);
         return CameraMenu.choice("快门",reading().speed(),minSpeed(),SPEEDS.length-1,
                 i->shutterText(SPEEDS[i]),i->{if(!session.ae.fixedTime())mode(Exposure.Mode.M);session.speed=i;});
     }
@@ -434,9 +465,12 @@ public final class Viewfinder extends Screen {
         return CameraMenu.choice("光圈",reading().stop(),first,dial.length-1,
                 i->iris(dial[i]),i->{if(!fixed){if(!session.ae.fixedIris())mode(Exposure.Mode.A);session.stop=i;}});
     }
-    private int minSpeed() { return !kit.digital() || session.timing.intervalPhotos || session.dial!=CameraMenu.Dial.PHOTO || session.ae.mode==Exposure.Mode.S ? 1 : 0; }
+    private int minSpeed() {
+        if(kit.body==CameraKit.Body.INSTANT || film() && !session.ae.fixedTime())return 1;
+        return session.timing.intervalPhotos || session.dial!=CameraMenu.Dial.PHOTO || session.ae.mode==Exposure.Mode.S?1:0;
+    }
     long durationNs() {
-        if((!session.ae.fixedTime() && kit.body!=CameraKit.Body.FILM) || shutter()>(session.dial==CameraMenu.Dial.PHOTO?60:4)) return 0;
+        if((!session.ae.fixedTime() && kit.digital()) || shutter()>(session.dial==CameraMenu.Dial.PHOTO?60:4)) return 0;
         return shutter()==0 ? -1 : Math.round(1e9/shutter());
     }
     float exposure() {
@@ -446,6 +480,7 @@ public final class Viewfinder extends Screen {
         // Bulb starts at one second; Run.elapsedGain supplies the measured time on resolve.
         double speed=shutter();
         float ev=(float)(Math.log(referenceSpeed()/(speed==0?1:speed))/Math.log(2));
+        if(kit.body==CameraKit.Body.INSTANT)return ev;
         if(session.timing.nd==TimedDrive.AUTO_ND)return Math.min(ev,meter()+session.thirds/3f);
         return ev-session.timing.fixedNd();
     }
@@ -461,14 +496,21 @@ public final class Viewfinder extends Screen {
 
     public Vec3 applyRig(Camera cam) {
         updateZoom();
+        cine.update(this);
         if(kit.action())return actionRig.apply(cam,this);
         boolean blocked=menu || settings.open || equipment.open || album.open || help || folders.open || colorPanel.open || signing!=null;
-        return mount.apply(cam,blocked,waist(),session.timing.stabilization);
+        var pos=mount.apply(cam,blocked,waist(),session.timing.stabilization);
+        if(videoFraming() && cine.readout>0){
+            var axis=cam.rotation().transform(new org.joml.Vector3f(0,0,-1));
+            cine.scan(Math.atan2(axis.x,-axis.z),System.nanoTime(),horizontalSpan(),kit.fps);
+        }
+        if(slr())cam.rotation().rotateX(mechanism.vibration());
+        return pos;
     }
     String value(Setting s) {
         return switch (s) {
             case MODE -> session.ae.mode.name();
-            case SHUTTER -> shutterText(shutter());
+            case SHUTTER -> angleActive()?CineControls.ANGLES[cine.angle]+"°":shutterText(shutter());
             case APERTURE -> iris(aperture());
             case ISO -> (session.ae.automatic()?"A ":"")+iso();
             case EV -> String.format(Locale.ROOT, "%+.1f", session.thirds / 3f);
@@ -528,6 +570,7 @@ public final class Viewfinder extends Screen {
                 mode(Exposure.Mode.values()[Math.floorMod(session.ae.mode.ordinal()+delta,n)]);
             }
             case SHUTTER -> {
+                if(angleActive()){cine.angle=Math.clamp(cine.angle-delta,1,CineControls.ANGLES.length-1);break;}
                 if (!session.ae.fixedTime()) mode(Exposure.Mode.M);
                 session.speed = Math.clamp(Math.max(minSpeed(),session.speed) + delta, minSpeed(), SPEEDS.length-1);
             }
@@ -597,14 +640,19 @@ public final class Viewfinder extends Screen {
     }
     void shutterButton() {
         if(kit.needsWind()){notify("按 V 过片上弦");return;}
+        if(kit.body==CameraKit.Body.INSTANT && flash.charging() && flash.fires(this)){notify("闪光灯充电中");return;}
         if(kit.body==CameraKit.Body.INSTANT && InstantPrint.waiting()){notify("相纸显影中…");return;}
         menu = false;
         if(capture.drive()!=null) {capture.stopDrive(true);return;}
         if(session.dial!=CameraMenu.Dial.PHOTO) {videoButton();return;}
         delayedMovie=false;
-        if (countdown != 0) countdown = 0;
+        if (countdown != 0){countdown=0;mechanism.cancelLift();}
         else if(session.timing.intervalPhotos) countdown=System.nanoTime()+session.timing.delay*1_000_000_000L;
         else if(shutter()==0 && !session.timing.bulbTimer) shoot();
+        else if(slr() && mirrorLock && session.drive==0 && mechanism.blocked(kit)==null){
+            countdown=System.nanoTime()+600_000_000L;
+            mechanism.lift(countdown);
+        }
         else if (session.drive == 0 || capture.recordingLabel() != null) shoot();
         else countdown = System.nanoTime() + (session.drive == 1 ? 2L : 10L)*1_000_000_000L;
     }

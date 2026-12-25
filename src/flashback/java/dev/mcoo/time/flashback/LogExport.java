@@ -21,6 +21,7 @@ public final class LogExport {
         if(selected>=0){
             ImGui.textWrapped("One Mcoo · ProRes 422 HQ 10-bit · 另存到导出目录，保留镜前滤镜，跳过胶片显影和摄影配方。");
             ImGui.textWrapped("需 FFmpeg、全程启用镜头轨道、透视投影及不透明背景。");
+            ImGui.textWrapped("Premiere Pro 转码低分辨率素材时，请核对输出 YCbCr 矩阵和音频位深。OMT 原片使用 BT.709 矩阵。");
             if(!ReplayLog.available())ImGui.textColored(1f,.6f,.2f,1f,"当前光影无可用线性输入，无法另存 Log");
         }
     }

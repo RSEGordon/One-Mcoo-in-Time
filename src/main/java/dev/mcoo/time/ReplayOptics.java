@@ -119,7 +119,7 @@ final class ReplayOptics implements AutoCloseable {
                     if(!filmLinear)bindLinear(source);
                     attach(sensor);
                     throughLens(s,input,filter,sensor,true,true,exposure.gainEv(),ReplayFilm.OFF);
-                    log.pack();
+                    log.pack(s,exposure);
                 }catch(RuntimeException error){log.fail(error);}
                 finally{attach(color.glId());}
             }

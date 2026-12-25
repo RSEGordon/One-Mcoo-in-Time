@@ -11,15 +11,14 @@ final class HandMeter {
     private int index,first;
     private float[] stops;
     void show(Viewfinder v){
-        open=true;requested=false;held=Float.NaN;
+        open=true;requested=true;held=Float.NaN;
         stops=v.stops();first=java.util.Arrays.binarySearch(stops,v.maxAperture());index=v.reading().stop();
     }
     void close(){open=requested=false;}
     void step(int d){index=Math.clamp(index+d,first,stops.length-1);}
     void measure(Viewfinder v){
-        var hist=v.histogram;float previous=hist.correction;
-        hist.sampled=0;hist.sample(v);held=hist.correction;
-        hist.correction=previous;requested=false;v.overlay.invalidate();
+        held=v.histogram.singleReading(v);
+        requested=false;v.overlay.invalidate();
     }
     void key(int k){
         switch(k){
@@ -48,7 +47,7 @@ final class HandMeter {
             g.setColor(new Color(180,192,158));g.fillRoundRect(-166,-145,332,210,12,12);
             text(g,"ISO "+v.iso()+"     "+v.kit.meterName()+"     "+v.value(Viewfinder.Setting.EV)+" EV",0,-113,15,ink);
             boolean read=Float.isFinite(held);
-            text(g,requested?"测量中":read?String.format(Locale.ROOT,"EV100  %.1f    HOLD",11.966-held):"对准场景，按下测光键",0,-75,19,ink);
+            text(g,requested?"测量中":read?String.format(Locale.ROOT,"模拟 EV100  %.1f    HOLD",11.966-held):"无有效读数 · 请重测",0,-75,19,ink);
             text(g,"光圈",-66,-29,13,ink);text(g,"建议快门",64,-29,13,ink);
             text(g,"‹",-137,14,26,ink);text(g,"›",137,14,26,ink);
             text(g,v.iris(stops[index]),-65,14,26,ink);

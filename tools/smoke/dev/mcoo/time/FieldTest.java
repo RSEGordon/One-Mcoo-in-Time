@@ -10,13 +10,14 @@ final class FieldTest {
     private static final List<Case> cases=new ArrayList<>();
     private static Viewfinder v;
     private static int tick,index,seed;
+    private static final boolean FAR=Boolean.getBoolean("mcoo.teleField");
     private static void wall(Minecraft mc){
         var server=mc.getSingleplayerServer();
         server.execute(()->{
             var player=server.getPlayerList().getPlayers().getFirst().createCommandSourceStack().withSuppressedOutput();
             java.util.function.Consumer<String> cmd=s->server.getCommands().performPrefixedCommand(player,s);
             cmd.accept("gamemode spectator @s");cmd.accept("time set noon");cmd.accept("weather clear");
-            cmd.accept("tp @s 1800.5 290 300.0 0.0 0.0");
+            cmd.accept(FAR?"tp @s 1800.5 290 260.0 0.0 0.0":"tp @s 1800.5 290 300.0 0.0 0.0");
         });
     }
     private static void bars(Minecraft mc){
@@ -53,7 +54,7 @@ final class FieldTest {
         v.session.timing=new TimedDrive();
         if(video){v.kit.videoSize(0);v.videoAspect(c.aspect);}else v.aspect(c.aspect);
         v.session.af.select(Focus.Mode.MANUAL);
-        v.session.af.manualDistance(40);v.session.af.peaking=false;v.session.stop=CameraSession.F8;
+        v.session.af.manualDistance(FAR?80:40);v.session.af.peaking=false;v.session.stop=CameraSession.F8;
         v.session.optics.correctBreath=true;v.session.optics.correctWarp=true;
         if(!v.kit.digital()){v.session.optics.warp=0;v.session.optics.breath=0;}
         v.session.ae.mode=Exposure.Mode.A;v.session.ae.autoIso=false;v.session.sensitivity=Exposure.BASE;
@@ -63,18 +64,18 @@ final class FieldTest {
     }
     static void tick(Minecraft mc){
         tick++;
-        if(tick==5){wall(mc);build();}
+        if(tick==5){wall(mc);build();if(FAR)cases.removeIf(c->c.mm<400);}
         if(tick==45)bars(mc);
         if(tick==85){mc.setScreenAndShow(v=new Viewfinder());mc.player.setYRot(0);mc.player.setXRot(0);setup(cases.getFirst());return;}
         if(tick<=85)return;
         if(index==cases.size()){
             if(tick-seed>=14){System.out.println("STABLE done");mc.stop();}return;
         }
-        if(v.sampleSeed-seed<7)return;
+        if(v.sampleSeed-seed<(FAR?22:7))return;
         var c=cases.get(index++);var cam=mc.gameRenderer.mainCamera();
         if(index==1)System.out.println("STABLE target heading "+cam.yRot()+" "+cam.xRot());
         System.out.printf(Locale.ROOT,"FIELD %s %.2f %.2f %.3f %.4f %.5f %.5f %.6f %.6f %.6f%n",c.name,v.mm(),v.sensorWidth(),c.lens.squeeze,v.cropRatio(),cam.getFov(),v.verticalFov(),cam.position().x,cam.position().y,cam.position().z);
-        net.minecraft.client.Screenshot.grab(mc.gameDirectory,"field-"+c.name+".png",mc.gameRenderer.mainRenderTarget(),1,cc->{});
+        net.minecraft.client.Screenshot.grab(mc.gameDirectory,(FAR?"tele-":"field-")+c.name+".png",mc.gameRenderer.mainRenderTarget(),1,cc->{});
         if(index<cases.size())setup(cases.get(index));else seed=tick;
     }
 }

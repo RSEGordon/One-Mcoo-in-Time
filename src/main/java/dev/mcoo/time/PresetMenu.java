@@ -103,8 +103,12 @@ final class PresetMenu {
                 if(layout==DJI && edit==null) selectGroup(Math.floorMod(group+d,3));
                 else step(d*(edit==null?1:10));
             }
-            case GLFW_KEY_HOME -> {if(edit!=null) draft=edit.min();}
-            case GLFW_KEY_END -> {if(edit!=null) draft=edit.max();}
+            case GLFW_KEY_HOME, GLFW_KEY_END -> {
+                boolean end=key==GLFW_KEY_END;
+                if(edit!=null)draft=end?edit.max():edit.min();
+                else if(sidebar)selectGroup(firstGroup()+(end?countGroups()-1:0));
+                else position=end?current().children().size()-1:0;
+            }
         }
         return DRAW;
     }

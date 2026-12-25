@@ -56,7 +56,7 @@ final class CameraCurve {
     void transform(float r,float g,float b,float[] dst,int offset){
         for(int i=0;i<9;i+=3)dst[offset++]=signal(matrix[i]*r+matrix[i+1]*g+matrix[i+2]*b);
     }
-    private double decode(float v){
+    double decode(float v){
         if(sony())return SLog3.decode(v);
         // Lower bound chooses the onset of saturation on a flat tail.
         int lo=0,hi=table.length;

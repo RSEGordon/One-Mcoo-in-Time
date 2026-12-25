@@ -48,7 +48,10 @@ final class PhotoWriter {
         var stock = kit.stock();
         var gate=kit.loadedGate();
         var metadata=Shot.from(view,shot,job,data!=null);
+        if(body==CameraKit.Body.INSTANT && metadata.flashed())view.flash.discharged();
         var imprint=InstantPrint.imprint(kit,shot);
+        var process=PaperProcess.from(kit);
+        boolean subtractDark=kit.ui.get("darkFrame",0,0,1)==1;
         double ratio=stock==null?view.photoRatio(width,height):0;
         int scale=job==null?1:job.scale;
         queued.incrementAndGet();
@@ -66,10 +69,14 @@ final class PhotoWriter {
                     image.setRGB(0,0,cw,ch,frame.resolve(pixels),cw*(ch-1),-cw);
                     String ext=output==Format.JPEG?"jpg":output==Format.TIFF?"tif":"png";
                     var print=print(image,stock,gate,imprint);
+                    if(stock!=null && stock.medium==Medium.PAPER){
+                        int edge=Math.max(1,print.getWidth()/18);
+                        process.finish(print,edge,print.getWidth()-2*edge);
+                    }
                     try (var out = Files.newOutputStream(dir.resolve(name + "."+ext), StandardOpenOption.CREATE_NEW)) {
                         metadata.print(print,ext,out);
                     }
-                    if(stock!=null && stock.medium==Medium.PAPER){InstantPrint.present(print,stock.name);Mechanism.eject();}
+                    if(stock!=null && stock.medium==Medium.PAPER){InstantPrint.present(print,stock.name,process);Mechanism.eject();}
                 }
                 kit.expose(stock,gate);
                 if (data != null) {
@@ -85,7 +92,7 @@ final class PhotoWriter {
                     if (output == Format.DNG || output == Format.DNG_ONLY || output == Format.BOTH)
                         Dng.write(dir.resolve(name + ".dng"),frame.width(),frame.height(),rgb,metadata,tint);
                     if(output.bayer()){
-                        var sensor=new BayerSensor(metadata.iso());
+                        var sensor=new BayerSensor(metadata.iso(),metadata.seconds(),subtractDark);
                         var mosaic=sensor.capture(frame.width(),frame.height(),rgb,shot.toLocalTime().toNanoOfDay());
                         Dng.writeBayer(dir.resolve(name+".dng"),frame.width(),frame.height(),mosaic,sensor,metadata,tint);
                     }

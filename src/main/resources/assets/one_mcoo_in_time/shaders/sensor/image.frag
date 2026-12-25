@@ -18,7 +18,8 @@ uniform int diffuser;
 uniform sampler3D grade;
 uniform vec3 low, high;
 uniform float warmth, ev, vignette, fringe, lutMix;
-uniform float wbTint,clipLevel;
+uniform float wbTint,clipLevel,monitorGain;
+uniform bool channelClip;
 uniform float imageCircle;
 uniform sampler2D anchorFrame;
 uniform int alignment;
@@ -73,11 +74,11 @@ vec3 sensorSample(vec3 inputRGB) {
     vec3 u=max(vec3(hash)*2.32830644e-10,vec3(1e-8));
     vec3 v=vec3(scramble(hash+71u))*2.32830644e-10;
     vec3 normal=sqrt(-2.*log(u))*cos(2.*PI*v);
-    float readVariance=1.0+7.0/max(1.0,isoGain);
+    float readVariance=(isoGain>=8.?.64:1.6)+6.4/clamp(isoGain,1.,32.);
     vec3 signal=(charge+normal*sqrt(charge+readVariance))/electrons;
     return clamp(signal,0.,8.*clamp(isoGain,0.5,1.));
 }
-uniform bool rawOutput, resolveStack, integrateCharge;
+uniform bool rawOutput, resolveStack, integrateCharge, thermalHistory;
 uniform float elapsedGain;
 uniform int look, lutSize, stock, frameNo;
 uniform bool infraredProxy, aerochrome, redscale;
@@ -178,8 +179,9 @@ vec3 throughLens(vec2 uv) {
                 float angle = float(i) * 2.399963;
                 float radial = (float(i)+.5)/float(taps);
                 vec2 d=pupilOffset(vec2(cos(angle),sin(angle)),dir,squeezeAmount);
+                d+=dir*pupilProfile.x*radial*length(fullUV(p0)-.5);
                 vec2 p = p0 + d * pupil(angle) * pupilRadius(radial) * radius / size;
-                float w = (1.0-softness*.65*radial)*(1.0+spherical*(radial-.5)*1.5);
+                float w = (1.0-softness*.65*radial)*(1.0+(behind?-1.:1.)*spherical*(radial-.5)*1.5);
                 if (behind) {
                     vec4 farSample = textureLod(farColor,p,lod);
                     w *= farSample.a;
@@ -263,7 +265,7 @@ void main() {
     if(latentInput){
         vec4 layers=texelFetch(scene,ivec2(gl_FragCoord.xy),0);
         vec4 scan=scanLatent(layers);
-        result=vec4(pow(clamp(scan.rgb,0.,1.),vec3(1./2.2)),scan.a);
+        result=archiveDensity?scan:vec4(pow(clamp(scan.rgb,0.,1.),vec3(1./2.2)),scan.a);
         return;
     }
     float irradiance=0.;
@@ -271,12 +273,13 @@ void main() {
     vec3 color;
     if(resolveStack) {
         vec4 sum=texelFetch(scene,ivec2(gl_FragCoord.xy),0);
-        if(latentOutput)irradiance=sum.a;
+        if(latentOutput || paperExposure)irradiance=sum.a;
         color=sum.rgb*elapsedGain/(fusion==0?1.:max(sum.a,1e-10));
         if(usePulse)color+=textureLod(pulse,uv,0.).rgb/(stock!=0?max(.01,reciprocity):1.);
         if(integrateCharge && isoGain>0.)color=sensorSample(color);
     } else {
         vec2 samplePoint=uv;
+        if(rowShift!=0.)samplePoint.x=clamp(uv.x+(.5-uv.y)*rowShift,0.,1.);
         vec4 anchor=vec4(0);
         if(alignment==2){
             anchor=textureLod(anchorFrame,uv,0.);
@@ -290,7 +293,7 @@ void main() {
             if(abs(z+current.z)>max(.12,.08*z)){result=fusion==1?vec4(0.):vec4(anchor.rgb,1.);return;}
         }
         color=throughLens(samplePoint);
-        if(latentOutput)irradiance=filmIrradiance();
+        if(latentOutput || paperExposure)irradiance=filmIrradiance(color);
         if(alignment==1){result=vec4(color/frameGain,motionDepth(uv));return;}
         if(alignment==2){
             vec3 delta=abs(color/frameGain-anchor.rgb);
@@ -316,14 +319,24 @@ void main() {
         }
     }
     if(clipLevel>0. && max(color.r,max(color.g,color.b))>=clipLevel){
-        result=vec4(1.,.0,.68,1.);return;
+        result=vec4(channelClip?step(vec3(clipLevel),color):vec3(1.,.0,.68),1.);return;
     }
     color *= exp2(vec3(warmth, -wbTint, -warmth));
-    if (rawOutput) { result = vec4(max(color,vec3(0)),latentOutput?irradiance:1.); return; }
-    if(latentOutput){result=latentLayers(color,irradiance*filmSeconds);return;}
-    if(stock!=0) {
-        result=vec4(pow(clamp(exposeFilm(color),0.,1.),vec3(1./2.2)),1.);return;
+    if (rawOutput) { result = vec4(max(color,vec3(0)),(latentOutput || paperExposure)?irradiance:1.); return; }
+    if(latentOutput){
+        result=latentLayers(color,irradiance*filmSeconds);
+        if(thermalHistory)result.a=min(65000.,texelFetch(anchorFrame,ivec2(gl_FragCoord.xy),0).g);
+        return;
     }
+    if(stock!=0) {
+        vec3 developed=exposeFilm(color);
+        if(paperExposure){
+            float heat=thermalHistory?texelFetch(anchorFrame,ivec2(gl_FragCoord.xy),0).g:retainedHeat(irradiance*filmSeconds);
+            developed=damagedPaper(developed,heat);
+        }
+        result=vec4(pow(clamp(developed,0.,1.),vec3(1./2.2)),1.);return;
+    }
+    color*=exp2(monitorGain);
     if (sensorPath) {
         color=max(color,vec3(0));
         color=color/(1.0+color);

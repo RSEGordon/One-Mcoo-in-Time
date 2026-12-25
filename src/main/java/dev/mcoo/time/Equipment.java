@@ -147,7 +147,12 @@ final class Equipment {
         if((tab==2 || tab==5) && hit>=0 && hit<count() && media[hit]!=kit.stock() && !kit.canChange()){
             v.notify(kit.blockedChange());return;
         }
-        if(tab==0 && hit==86 && LaserDamage.defect(kit)!=0){LaserDamage.repair(v);v.overlay.invalidate();return;}
+        if(tab==0 && hit==86 && LaserDamage.defect(kit)!=0){
+            long window=net.minecraft.client.Minecraft.getInstance().getWindow().handle();
+            LaserDamage.repair(v,org.lwjgl.glfw.GLFW.glfwGetKey(window,org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT)==1 ||
+                    org.lwjgl.glfw.GLFW.glfwGetKey(window,org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SHIFT)==1);
+            v.overlay.invalidate();return;
+        }
         if(hit==20) { open=false; kit.save(); }
         if(hit==23 && tab==4 && kit.digital())kit.videoSize((kit.videoSize()+1)%VIDEO_EDGES.length);
         if(hit==24 && tab==4 && kit.digital())v.videoAspect((kit.videoAspect()+1)%VideoFrame.NAMES.length);
@@ -290,7 +295,7 @@ final class Equipment {
         if(tab==5 && kit.remaining()==0) label(g,"R   换相纸",395,444,17,GOLD);
         if(tab==0 && LaserDamage.defect(kit)!=0){
             g.setColor(hover==86?GOLD:new Color(67,75,84));g.fillRoundRect(390,315,330,42,6,6);
-            label(g,"像素映射    修复当前机身坏点",404,342,17,hover==86?INK:WHITE);
+            label(g,"映射坏点  ·  Shift 更换传感器",404,342,17,hover==86?INK:WHITE);
         }
         if(tab==1)label(g,list.length>PER_PAGE?"‹    "+(1+first/PER_PAGE)+" / "+((list.length+PER_PAGE-1)/PER_PAGE)+"    ›":"PgUp / PgDn 换组",394,444,14,DIM);
         if(tab==1 && group==8){

@@ -3,6 +3,11 @@ package dev.mcoo.time;
 /** Thin-lens field-of-view calibration used by the camera audit and export guide. */
 final class LensCalibration {
     private LensCalibration() {}
+    // Thin-lens extension for unit pupil magnification. Focus distances are in metres.
+    static float extension(float mm,float metres){
+        if(!(metres>0) || mm<=0)return 1;
+        return 1f/(1f-Math.clamp(mm*.001f/metres,0f,.5f));
+    }
     static double verticalFov(double sensorWidth,double sensorHeight,double squeeze,double focal,double aspect) {
         double render=LensGeometry.renderWidth(sensorWidth,sensorHeight,squeeze,aspect,1);
         double span=render*squeeze/focal;

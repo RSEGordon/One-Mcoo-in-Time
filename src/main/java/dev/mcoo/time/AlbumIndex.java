@@ -14,9 +14,10 @@ record AlbumIndex(List<Path> shots,List<Path> legacy,Set<Path> raws,List<Path> r
         Set<Path> rawFiles=new HashSet<>();
         for(Path source:MediaFolders.sources(camera)){
             if(!Files.isDirectory(source,LinkOption.NOFOLLOW_LINKS))continue;
+            if(cancelled.getAsBoolean())return null;
             catalog.load(source);
             try(var paths=Files.walk(source,2)) {
-                paths.forEach(p->{
+                paths.takeWhile(p->!cancelled.getAsBoolean()).forEach(p->{
                     if(camera==CameraKit.Body.FILM && Files.isDirectory(p,LinkOption.NOFOLLOW_LINKS) && FilmRoll.selectable(p))
                         waiting.add(p);
                     if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))return;

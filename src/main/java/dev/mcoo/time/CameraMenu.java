@@ -83,7 +83,7 @@ final class CameraMenu {
     private int index(){return depth==3?sub:row;}
     private void back() {
         if(edit!=null) edit=null;
-        else if(!view.kit.digital()) close();
+        else if(!view.kit.digital() && depth<=2) close();
         else if(shortcuts && depth<=2)close();
         else if(depth>0) depth--;
         else close();
@@ -96,6 +96,13 @@ final class CameraMenu {
         else if(item.option!=null) {edit=item; draft=item.current;}
         else if(item.enabled()) item.commit.accept(0);
     }
+    private void jump(boolean end){
+        if(edit!=null)draft=end?edit.max:edit.min;
+        else if(depth==0){tab=end?TABS.length-1:0;section=row=sub=0;rebuild();}
+        else if(depth==1){section=end?groups.size()-1:0;row=sub=0;}
+        else if(depth==2)row=end?items().size()-1:0;
+        else sub=end?items().size()-1:0;
+    }
     private void step(int d) {
         if(edit!=null) draft=Math.clamp(draft+d,edit.min,edit.max);
         else if(depth==0) {tab=Math.floorMod(tab+d,TABS.length); section=row=sub=0;rebuild();}
@@ -106,20 +113,26 @@ final class CameraMenu {
     void scroll(int d,int x,int y) {
         if(alternate()) handle(preset.scroll(d));
         else {
-            if(edit==null && view.kit.digital() && y>=77 && y<413){
+            if(edit==null && view.kit.digital()){
+                if(y<77 || y>=413)return;
                 if(x>=349 && x<732)depth=Math.max(2,depth);
-                else if(shortcuts || x>=145 && x<343)depth=1;
-                else if(x>=8 && x<139)depth=0;
+                else if(x>=(shortcuts?10:145) && x<343)depth=1;
+                else if(!shortcuts && x>=8 && x<139)depth=0;
+                else return;
             }
             step(d);view.overlay.invalidate();
         }
     }
     void key(int key) {
         if(alternate()) {handle(preset.key(key));return;}
+        if(key==GLFW_KEY_HOME || key==GLFW_KEY_END){
+            jump(key==GLFW_KEY_END);view.overlay.invalidate();return;
+        }
         if(!view.kit.digital() && edit==null) {
             int stride=view.kit.body==CameraKit.Body.FILM?3:1;
             switch(key) {
-                case GLFW_KEY_ESCAPE, GLFW_KEY_TAB, GLFW_KEY_BACKSPACE -> close();
+                case GLFW_KEY_ESCAPE, GLFW_KEY_BACKSPACE -> back();
+                case GLFW_KEY_TAB -> close();
                 case GLFW_KEY_UP -> step(-stride);
                 case GLFW_KEY_DOWN -> step(stride);
                 case GLFW_KEY_LEFT -> step(-1);
@@ -137,18 +150,17 @@ final class CameraMenu {
             case GLFW_KEY_DOWN -> step(1);
             case GLFW_KEY_PAGE_UP -> step(edit==null?-1:-10);
             case GLFW_KEY_PAGE_DOWN -> step(edit==null?1:10);
-            case GLFW_KEY_HOME -> {if(edit!=null)draft=edit.min;}
-            case GLFW_KEY_END -> {if(edit!=null)draft=edit.max;}
+
         }
         view.overlay.invalidate();
     }
     void click(int x,int y,boolean right) {
         if(alternate()) {handle(preset.click(x,y,right));return;}
         if(!view.kit.digital() && edit==null) {
-            if(right || x<0 || x>=740 || y<0 || y>=470 || y>=420) close();
+            if(right || x<0 || x>=740 || y<0 || y>=420) back();
             else {
                 int i=analogHit(x,y);
-                if(i>=0) {row=i;enter();}
+                if(i>=0) {if(depth==3)sub=i;else row=i;enter();}
             }
             view.overlay.invalidate();return;
         }
@@ -161,10 +173,11 @@ final class CameraMenu {
         } else if(y<65 || y>=413) {
             if(x>630 || y>=413)back();
         } else if(y>=77) {
-            if(shortcuts && x<347){if(i<groups.size()){section=i;depth=2;row=0;}}
-            else if(x<142 && i<TABS.length) {tab=i;depth=1;section=row=0;rebuild();}
-            else if(x>=142 && x<347 && i+offset(section,groups.size())<groups.size()) {section=i+offset(section,groups.size());depth=2;row=0;}
-            else if(x>=347 && i+offset(index(),items().size())<items().size()) {
+            if((y-77)%48>=44)return;
+            if(shortcuts && x<347){if(x>=10 && x<342 && i<groups.size()){section=i;depth=2;row=0;}}
+            else if(x>=8 && x<139 && i<TABS.length) {tab=i;depth=1;section=row=0;rebuild();}
+            else if(x>=145 && x<343 && i+offset(section,groups.size())<groups.size()) {section=i+offset(section,groups.size());depth=2;row=0;}
+            else if(x>=349 && x<732 && i+offset(index(),items().size())<items().size()) {
                 i+=offset(index(),items().size());
                 if(depth==3) sub=i; else {depth=2;row=i;}
                 enter();
@@ -229,7 +242,7 @@ final class CameraMenu {
                 if(n==edit.current) label(g,"✓",684,y+6,18,WHITE);
             }
         }
-        label(g,edit==null?"左键 / 空格 / Enter 进入     滚轮选择     右键 / Esc 返回     Tab 退出":"滚轮 调节     PgUp / PgDn 快调     左键 / 空格 / Enter 确认     Esc 取消",18,445,15,view.kit.body==CameraKit.Body.INSTANT?DARK:DIM);
+        label(g,edit==null?"Enter 进入    滚轮选择    Home / End 首尾    右键 / Esc 返回    Tab 退出":"滚轮 调节     PgUp / PgDn 快调     左键 / 空格 / Enter 确认     Esc 取消",18,445,15,view.kit.body==CameraKit.Body.INSTANT?DARK:DIM);
     }
 
     private Rectangle analogCell(int i) {
@@ -245,7 +258,7 @@ final class CameraMenu {
         boolean instant=k.body==CameraKit.Body.INSTANT;
         Color paper=new Color(245,238,219),amber=new Color(245,178,69),ink=new Color(32,30,26);
         g.setColor(instant?paper:ink);g.fillRoundRect(0,0,740,470,18,18);
-        label(g,instant?"拍立得    /    INSTANT":"胶片相机    /    "+k.gate.title,24,43,22,instant?ink:amber);
+        label(g,depth==3?parent().name:instant?"拍立得    /    INSTANT":"胶片相机    /    "+k.gate.title,24,43,22,instant?ink:amber);
         label(g,"ISO "+k.stock().iso+"      剩余 "+k.remaining()+" / "+k.capacity(),490,42,18,instant?ink:WHITE);
         if(instant) {
             var imprint=InstantPrint.imprint(k,java.time.LocalDateTime.now());
@@ -263,9 +276,9 @@ final class CameraMenu {
         }
         for(int i=0;i<items().size();i++) {
             var r=analogCell(i);var item=items().get(i);
-            g.setColor(i==row?amber:instant?Color.WHITE:new Color(57,53,48));
+            g.setColor(i==index()?amber:instant?Color.WHITE:new Color(57,53,48));
             g.fillRoundRect(r.x,r.y,r.width,r.height,8,8);
-            Color text=i==row||instant?ink:WHITE;
+            Color text=i==index()||instant?ink:WHITE;
             label(g,item.name,r.x+14,r.y+(instant?23:18),14,text);
             label(g,item.value,r.x+(instant?179:14),r.y+(instant?23:39),instant?16:item.value.length()>13?15:17,text);
         }

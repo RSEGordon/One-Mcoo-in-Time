@@ -30,9 +30,13 @@ final class QuickGuide {
     private static final Entry[] DIGITAL={PLAY,BODY,LENS,FILES,
             LOOK,WB,GRADE,STAR,FILTER,FLASH,key("镜头特性","O",GLFW_KEY_O),key("对焦辅助","J",GLFW_KEY_J),
             QUALITY,TIMING,MONITOR,FORMAT,MODE,key("快捷设置","X",GLFW_KEY_X),MENU,HELP};
+    private static final Entry AUTO_METER=new Entry("自动测光","切换",v->{
+        v.autoMeter(!v.kit.filmAutoMeter);
+        v.notify(v.kit.filmAutoMeter?"自动测光已开":"自动测光关闭 · J 取表");
+    });
     private static final Entry[] FILM={key("胶卷暗盒","Backspace",GLFW_KEY_BACKSPACE),BODY,LENS,FILES,
-            key("装卷 / 提前收卷","X",GLFW_KEY_X),key("切换画幅","Y",GLFW_KEY_Y),key("取景方式","W",GLFW_KEY_W),key("中央对焦屏","I",GLFW_KEY_I),
-            key("手持测光表","J",GLFW_KEY_J),new Entry("自动测光","切换",v->{v.autoMeter(!v.kit.filmAutoMeter);v.notify(v.kit.filmAutoMeter?"自动测光已开":"自动测光关闭 · J 取表");}),
+            key("装卷 / 提前收卷","X",GLFW_KEY_X),key("切换画幅","Y",GLFW_KEY_Y),key("上一对焦屏","W",GLFW_KEY_W),key("下一对焦屏","I",GLFW_KEY_I),
+            key("黄斑 / 腰平放大镜","Z",GLFW_KEY_Z),key("手持测光表","J",GLFW_KEY_J),AUTO_METER,
             key("过片上弦","V",GLFW_KEY_V),FLASH,FILTER,STAR,MENU,HELP,DESK};
     private static final Entry[] INSTANT={key("相纸相册","Backspace",GLFW_KEY_BACKSPACE),BODY,key("更换相纸","X",GLFW_KEY_X),FILES,
             new Entry("签名落款","编辑",Viewfinder::editSignature),new Entry("日期印记","切换",v->{v.kit.stampDate=!v.kit.stampDate;v.kit.save();v.notify(v.kit.stampDate?"日期印记已开":"日期印记已关");}),
@@ -84,12 +88,12 @@ final class QuickGuide {
                 String hint=e==STAR?Optics.STARS[v.starLevel()]+" · Shift+O":e==QUALITY && movie?"帧率 / 格式":e==FLASH && movie?"限静帧":e.hint;
                 if(e==WB && v.kit.action())hint="F5 → 白平衡";
                 if(e==MONITOR && v.kit.action()){title="运动与监看";hint="固定泛焦 · 防抖";}
-                if(e==FILM[9])hint=v.kit.filmAutoMeter?"已开启":"已关闭";
+                if(e==AUTO_METER)hint=v.kit.filmAutoMeter?"已开启":"已关闭";
                 if(e==INSTANT[5])hint=v.kit.stampDate?"已开启":"已关闭";
                 text(g,title,r.x+80,r.y+25,16,hot?Color.BLACK:Color.WHITE);
                 text(g,hint,r.x+80,r.y+47,13,hot?Color.BLACK:amber);
             }
-            if(v.film())text(g,"滚轮调焦    A 光圈    − / = 快门    D 纯取景",77,113,15,dim);
+            if(v.film())text(g,"滚轮调焦    A 光圈    − / = 快门    D 纯取景",0,136,15,dim);
             else if(!v.kit.digital())text(g,"固定泛焦    [ / ] 曝光补偿    Backspace 回放",0,55,15,dim);
             if(v.kit.digital()){
                 g.setColor(amber);g.fillRoundRect(-332,142,177,36,7,7);

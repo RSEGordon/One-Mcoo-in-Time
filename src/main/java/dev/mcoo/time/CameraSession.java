@@ -2,6 +2,7 @@ package dev.mcoo.time;
 
 /** Per-viewfinder shooting state. UI panels and GPU objects never enter a saved bank. */
 final class CameraSession {
+    static final float INSTANT_FOCUS=65f*65/(8*.10f)/1000+.065f;
     static final float[] OLD_STOPS = {0,1.2f,1.8f,2.8f,4,5.6f,8,11,16,22};
     static final float[] STOPS = {0,.95f,1.2f,1.25f,1.4f,1.8f,2,2.5f,2.8f,3.5f,4,4.5f,5,5.6f,6.3f,7.1f,8,11,16,22};
     static final int F4=java.util.Arrays.binarySearch(STOPS,4f),F8=java.util.Arrays.binarySearch(STOPS,8f);
@@ -14,6 +15,7 @@ final class CameraSession {
     static final double[] SPEEDS = {0,1./30,1./25,1./20,1./15,1./13,1./10,1./8,1./6,1./5,1./4,1./3.2,1./2.5,1./2,1./1.6,1./1.3,
             1,1.25,1/.6,2,2.5,1/.3,4,5,6,8,10,13,15,20,25,30,40,50,60,80,
             100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000};
+    static final int ONE_SECOND=java.util.Arrays.binarySearch(SPEEDS,1.0);
     static final int DEFAULT_SPEED=java.util.Arrays.binarySearch(SPEEDS,250);
     // Keep the original eight positions stable in existing camera memories.
     static final int[] TEMPS = {5600,6500,7500,3200,4000,4800,0,-1,5500,2850,3600,4300,5000,0};
@@ -104,7 +106,10 @@ final class CameraSession {
     void resetShooting() {
         optics=new Optics();af=new Focus();timing=new TimedDrive();ae=new Exposure();
         if(kit.digital())recipe=Recipe.PRESETS[0];
-        if(kit.body==CameraKit.Body.FILM)kit.filmManual=false;
+        if(kit.body==CameraKit.Body.FILM){
+            kit.filmManual=!kit.filmAutoMeter;
+            if(kit.filmManual)ae.mode=Exposure.Mode.M;
+        }
         thirds=look=white=drive=0;
         sensitivity=Exposure.BASE;stop=F4;speed=DEFAULT_SPEED;focal=18;
         fitLens();
@@ -139,7 +144,7 @@ final class CameraSession {
             af.area=Focus.Area.CENTER;af.target=Focus.Target.OFF;af.peaking=false;af.zoom=0;
             af.select(Focus.Mode.MANUAL);
             // 65 mm at f/8, 0.10 mm acceptable circle on the instant print.
-            if(kit.body!=CameraKit.Body.FILM)af.manualDistance(65f*65/(8*0.10f)/1000+.065f);
+            if(kit.body!=CameraKit.Body.FILM)af.manualDistance(INSTANT_FOCUS);
         }
         if(af.manual())af.manualDistance(af.plane);
         af.center();

@@ -14,9 +14,21 @@ void main() {
     vec2 origin=clamp(focus-.5/zoom,vec2(0),vec2(1.0-1.0/zoom));
     vec2 p=origin+vec2(waist?1.-uv.x:uv.x,uv.y)/zoom;
     result=textureLod(scene,p,0.0);
+    if(waist && zoom>1.){
+        // The hinged loupe covers only the centre of the mirrored ground glass.
+        vec2 size=vec2(textureSize(scene,0));
+        float radius=min(size.x*cropExtent.x,size.y*cropExtent.y)*.78;
+        float edge=length((uv-.5)*size)-radius;
+        vec3 glass=textureLod(scene,vec2(1.-uv.x,uv.y),0.).rgb*.57;
+        result.rgb*=1.-.24*smoothstep(-radius*.28,0.,edge);
+        result.rgb=mix(result.rgb,vec3(.055),smoothstep(-1.,1.,edge));
+        result.rgb+=vec3(.39,.37,.32)*(1.-smoothstep(.3,1.5,abs(edge-4.)));
+        result.rgb=mix(result.rgb,glass,smoothstep(7.,9.,edge));
+        return;
+    }
     if(focusingScreen!=0 && manualFocus>0. && aperture>0.) {
         vec2 dims=vec2(textureSize(scene,0));
-        vec2 local=(p-focus)*zoom*dims/dims.y;
+        vec2 local=(p-focus)*(focusingScreen==2?1.:zoom)*dims/dims.y;
         float d=focusingScreen==2?max(abs(local.x)*.76,abs(local.y)*1.45):length(local);
         if(d<.102) {
             // The rangefinder sees the unwarped scene. Only its second window
@@ -36,6 +48,14 @@ void main() {
                 float phase=mod(floor(grid.x)+2.*floor(grid.y)+step(1.,fract(grid.x)+fract(grid.y)),3.)*2.*PI/3.;
                 vec2 q=p+vec2(cos(phase),sin(phase))*disparity*.42;
                 result.rgb=textureLod(scene,q,0.).rgb*(1.+.32*cos(phase)*smoothstep(.0002,.005,abs(disparity)));
+            }
+            // Small exit pupils starve the two halves of the split prism.
+            if(focusingScreen==1 || focusingScreen==3){
+                float loss=smoothstep(4.5,11.,aperture);
+                float dim=1.-smoothstep(.025,.22,dot(result.rgb,vec3(.2126,.7152,.0722)));
+                if(focusingScreen==1)result.rgb*=1.-loss*(local.y<0.? .87:.24);
+                else result.rgb=mix(result.rgb,vec3(dot(result.rgb,vec3(.2126,.7152,.0722)))*.55,
+                                    max(dim,loss)*.8);
             }
             if(d>.098)result.rgb=mix(result.rgb,vec3(.92),.62);
             return;

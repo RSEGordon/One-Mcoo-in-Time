@@ -336,8 +336,8 @@ final class CapturePipeline implements AutoCloseable {
             if (!(texture instanceof GlTexture gl)) throw new IllegalStateException("OpenGL required");
             var view=owner;
             int textureId=gl.glId();
-            if(view.kit.body==CameraKit.Body.FILM){
-                textureId=view.pass.exposedFilm;
+            if(!view.kit.digital() && !movieFrame){
+                textureId=view.pass.analogImage;
                 if(textureId==0)throw new IllegalStateException("No film exposure target");
             }
             glBindTexture(GL_TEXTURE_2D,textureId);read(Layer.PNG);

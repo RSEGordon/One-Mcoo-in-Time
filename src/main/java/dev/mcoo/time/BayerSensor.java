@@ -13,11 +13,25 @@ final class BayerSensor {
     private static final double[] INVERSE={2.29798377,-.13459021,-.02304268, -.21576329,1.22047656,-.18015187, -.03246923,-.18041372,1.91463734};
     final double range;
     private final double electrons,readVariance;
-    BayerSensor(int iso){
+    final double analogGain,digitalGain;
+    private final double duration;
+    private final boolean subtract;
+    BayerSensor(int iso){this(iso,0,false);}
+    BayerSensor(int iso,double seconds,boolean darkFrame){
+        duration=Double.isFinite(seconds)?Math.clamp(seconds,0.,86400.):0;
+        subtract=darkFrame && duration>=1;
         double gain=Math.clamp(iso,50,204800)/100.;
-        electrons=8192/gain;
+        analogGain=Math.min(32,gain);
+        digitalGain=gain/analogGain;
+        electrons=8192/(analogGain*digitalGain);
         range=Math.min(8,FULL_WELL/electrons);
-        readVariance=1+(READ_VARIANCE-1)/Math.max(1,gain);
+        // Virtual dual conversion gain switch at ISO 800. Post-ADC gain cannot lower read noise.
+        readVariance=(gain>=8?.64:1.6)+(READ_VARIANCE-1.6)/Math.max(1,analogGain);
+    }
+    private static int pattern(int x,int y){
+        int h=x*0x1f123bb5+y*0x54d12371;
+        h=(h^(h>>>16))*0x7feb352d;
+        return h^(h>>>15);
     }
     static int channel(int x,int y){return (x&1)+(y&1);}
     private static double transform(double[] m,int c,double r,double g,double b){
@@ -44,7 +58,13 @@ final class BayerSensor {
     }
     short[] capture(int w,int h,float[] light,long seed){
         if(w<2 || h<2 || 3L*w*h!=light.length)throw new IllegalArgumentException("Invalid Bayer dimensions");
-        short[] mosaic=new short[w*h];var random=new SplittableRandom(seed);
+        var mosaic=new short[w*h];
+        captureInto(w,h,light,seed,mosaic);
+        return mosaic;
+    }
+    void captureInto(int w,int h,float[] light,long seed,short[] mosaic){
+        if(w<2 || h<2 || 3L*w*h!=light.length || w*h!=mosaic.length)throw new IllegalArgumentException("Invalid Bayer buffers");
+        var random=new SplittableRandom(seed);
         double scale=(WHITE-BLACK)/(range*electrons);
         // Anchor the array at the final top left, even after odd crops or a tiled capture.
         for(int y=0;y<h;y++){
@@ -54,10 +74,14 @@ final class BayerSensor {
                 int c=channel(x,y),left=x==0?0:-3,right=x==w-1?0:3;
                 double value=.625*row(light,p,c,left,right)+.1875*(row(light,p+above,c,left,right)+row(light,p+below,c,left,right));
                 double mean=Double.isFinite(value)?Math.max(0,value*electrons):0;
-                double charge=mean+Math.sqrt(mean+readVariance)*random.nextGaussian();
+                int hash=pattern(x+1,y+1);
+                mean*=1+.003*(hash/2147483648.);
+                double dark=duration*((hash&8191)==0?18:.018+.012*((hash>>>13)&255)/255.);
+                double charge=mean+dark+Math.sqrt(mean+dark+readVariance)*random.nextGaussian();
+                // Independent matched dark exposure removes fixed offsets but adds variance.
+                if(subtract)charge=Math.min(FULL_WELL,charge)-dark-Math.sqrt(dark+readVariance)*random.nextGaussian();
                 mosaic[y*w+x]=(short)Math.clamp(Math.round(BLACK+scale*charge),0,WHITE);
             }
         }
-        return mosaic;
     }
 }

@@ -36,6 +36,11 @@ public final class Smoke {
                     if(!v.kit.digital() && dial!=CameraMenu.Dial.PHOTO)continue;
                     v.setDial(dial);
                     boolean alternate=v.kit.digital() && layout!=CameraKit.Layout.SONY;
+                    v.settings.show(v);
+                    v.settings.key(GLFW_KEY_END);
+                    v.settings.key(GLFW_KEY_HOME);
+                    v.settings.key(GLFW_KEY_TAB);
+                    require(!v.settings.open,"Home/End navigation "+layout);
                     for(int tab=0;tab<4;tab++){
                         var catalog=new MenuCatalog(v,()->{},false,alternate,tab);
                         require(!catalog.groups().isEmpty(),"empty menu");
@@ -53,17 +58,116 @@ public final class Smoke {
         v.changeBody(CameraKit.Body.DIGITAL);v.kit.layout=CameraKit.Layout.SONY;
         report("menus and Fn OK");
     }
+    private static void photoLab(Minecraft mc){
+        switch(++t){
+            case 10 -> fixture(mc);
+            case 50 -> {
+                mc.setScreenAndShow(v=new Viewfinder());layoutChecks();
+                v.changeBody(CameraKit.Body.FILM);v.screen(1);v.kit.lens=LensSpec.TAK50;v.fitLens();
+                v.kit.memory.setProperty("memory.media.folder","Mirror"+System.currentTimeMillis());
+                v.kit.recoverFilm(v.kit.film,v.kit.gate,0);
+                v.session.af.manualDistance(16);v.session.ae.mode=Exposure.Mode.M;
+                v.session.speed=CameraSession.DEFAULT_SPEED;v.session.stop=CameraSession.F8;
+                v.session.drive=0;v.mirrorLock=true;tap(GLFW_KEY_K);
+                require(v.stopDown,"stop down");
+            }
+            case 62 -> {tap(GLFW_KEY_SPACE);require(v.mechanism.lifted(System.nanoTime()),"mirror lift");}
+            case 64 -> {tap(GLFW_KEY_ESCAPE);require(!v.mechanism.lifted(System.nanoTime()),"cancel lift");}
+            case 73 -> {filmBefore=v.kit.remaining();v.shutterButton();}
+            case 114 -> {
+                if(Capture.busy()){t--;return;}
+                require(v.kit.remaining()==filmBefore-1,"mirror exposure");
+                v.changeBody(CameraKit.Body.INSTANT);v.kit.instant=Stock.COLOR;
+                v.kit.recoverFilm(Stock.COLOR,Gate.FULL,8);v.kit.reload();
+                require(InstantPrint.waiting() && v.kit.remaining()==8,"slide");
+                v.kit.ui.put("paperAutoFlash",true);v.kit.ui.put("paperTemp",12);v.kit.ui.put("rollers",2);
+            }
+            case 132,183,225 -> net.minecraft.client.Screenshot.grab(mc.gameDirectory,"paper-phase-"+t+".png",mc.gameRenderer.mainRenderTarget(),1,c->{});
+            case 140 -> {
+                var m=v.settings;m.show(v);
+                m.click(350,265,false); // paper chemistry
+                m.click(350,100,false); // roller control
+                m.key(GLFW_KEY_DOWN);m.key(GLFW_KEY_ENTER);
+                require(v.kit.ui.get("rollers",0,0,3)==3,"paper submenu item");
+                m.key(GLFW_KEY_ESCAPE);require(m.open,"paper parent menu");
+            }
+            case 145 -> net.minecraft.client.Screenshot.grab(mc.gameDirectory,"paper-menu.png",mc.gameRenderer.mainRenderTarget(),1,c->{});
+            case 150 -> {v.settings.key(GLFW_KEY_ESCAPE);v.session.thirds=9;v.shutterButton();}
+            case 260 -> {
+                require(v.kit.remaining()==7,"paper exposure");
+                v.kit.ui.put("paperAutoFlash",false);v.kit.ui.put("paperTemp",21);v.kit.ui.put("rollers",0);
+                report("lift, cancellation, slide, cold paper OK");v.onClose();mc.stop();
+            }
+        }
+    }
+    private static Exposure.Reading fixed;
+    private static void filmMeter(Minecraft mc){
+        switch(++t){
+            case 45 -> {
+                mc.setScreenAndShow(v=new Viewfinder());
+                v.changeBody(CameraKit.Body.FILM);v.autoMeter(true);
+                v.meterMode(0);
+            }
+            case 62 -> {
+                require(v.histogram.sampled!=0 && v.session.ae.mode==Exposure.Mode.A,"continuous meter");
+                tap(GLFW_KEY_U);require(v.session.ae.locked,"AE lock");
+                fixed=v.reading();
+                v.histogram.correction+=2;
+                v.autoMeter(false);
+                require(!v.session.ae.locked && v.reading().equals(fixed),"manual handover");
+                v.session.resetShooting();
+                require(v.session.ae.mode==Exposure.Mode.M,"manual reset");
+                v.changeBody(CameraKit.Body.DIGITAL);v.changeBody(CameraKit.Body.FILM);
+                fixed=v.reading();
+            }
+            case 70 -> {
+                require(v.histogram.sampled==0 && !v.kit.filmAutoMeter,"meter still active");
+                var tab=new KeyEvent(GLFW_KEY_TAB,0,0);
+                v.keyPressed(tab);v.keyPressed(tab);v.keyReleased(tab);
+                require(v.settings.open,"Tab repeats");
+                tap(GLFW_KEY_END);tap(GLFW_KEY_HOME);tap(GLFW_KEY_TAB);
+                require(!v.settings.open,"menu exit");
+                var j=new KeyEvent(GLFW_KEY_J,0,0);
+                v.keyPressed(j);v.keyPressed(j);v.keyReleased(j);
+                require(v.handMeter.open,"J repeats");
+            }
+            case 80 -> {
+                require(Float.isFinite(v.handMeter.held),"no reading");
+                report("film held "+v.handMeter.held);
+                net.minecraft.client.Screenshot.grab(mc.gameDirectory,"meter140.png",mc.gameRenderer.mainRenderTarget(),1,c->{});
+                tap(GLFW_KEY_RIGHT);tap(GLFW_KEY_SPACE);
+            }
+            case 83,86,89,92 -> {
+                require(Float.isFinite(v.handMeter.held),"invalid meter mode "+v.kit.meter);
+                v.meterMode((t-80)/3);
+                tap(GLFW_KEY_SPACE);
+            }
+            case 96 -> {
+                require(Float.isFinite(v.handMeter.held) && !v.handMeter.requested,"remeasure");
+                tap(GLFW_KEY_J);
+                require(!v.handMeter.open && fixed.equals(v.reading()) && v.histogram.correction==0,"meter changed dials");
+                v.meterMode(0);
+                v.autoMeter(true);
+            }
+            case 105 -> {
+                require(v.session.ae.mode==Exposure.Mode.A && v.histogram.sampled!=0,"resume auto");
+                v.onClose();report("film meter OK");report("done");mc.stop();
+            }
+        }
+    }
     public static void tick(){
         var mc=Minecraft.getInstance();
         if(mc.player==null || mc.level==null)return;
         if(Boolean.getBoolean("mcoo.galleryTest")){GalleryTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.flashbackTest")){FlashbackTest.tick(mc);return;}
         if(mc.getSingleplayerServer()==null || !mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("stableLab"))throw new AssertionError("sandbox only");
+        if(Boolean.getBoolean("mcoo.filmMeter")){filmMeter(mc);return;}
+        if(Boolean.getBoolean("mcoo.photoLab")){photoLab(mc);return;}
         if(Boolean.getBoolean("mcoo.autoInput")){AutoInputTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.laserTest") || Boolean.getBoolean("mcoo.filmLaser")){LaserTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.tabsTest")){AlbumTabsTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.grainTest")){GrainTest.run();mc.stop();return;}
-        if(Boolean.getBoolean("mcoo.crossTest") || Boolean.getBoolean("mcoo.specialTest") || Boolean.getBoolean("mcoo.aeroTest")){SpecialMediaTest.tick(mc);return;}
+        if(Boolean.getBoolean("mcoo.baseTest") || Boolean.getBoolean("mcoo.crossTest") || Boolean.getBoolean("mcoo.specialTest") || Boolean.getBoolean("mcoo.aeroTest")){SpecialMediaTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.inputChart")){InputChart.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.soundTest")){SoundTest.tick(mc);return;}
         if(Boolean.getBoolean("mcoo.mediaTest")){MediaTest.tick(mc);return;}

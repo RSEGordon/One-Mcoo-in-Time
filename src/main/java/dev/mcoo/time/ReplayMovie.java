@@ -13,6 +13,7 @@ final class ReplayMovie implements AutoCloseable {
     private final Process encoder;
     private final OutputStream pipe;
     private int frames;
+    private final ReplayMetadata metadata=new ReplayMetadata();
 
     ReplayMovie(Path base,CameraCurve curve,VideoFrame frame,double rate)throws IOException{
         this.curve=curve;this.rate=rate;
@@ -28,7 +29,11 @@ final class ReplayMovie implements AutoCloseable {
             pipe=encoder.getOutputStream();
         }catch(IOException e){Files.deleteIfExists(temporary);throw new IOException("无法启动 FFmpeg，请检查 PATH",e);}
     }
-    void write(byte[] data)throws IOException{pipe.write(data);frames++;}
+    void write(byte[] data,McooCameraState camera,ReplayExposure.Reading exposure)throws IOException{
+        pipe.write(data);
+        metadata.append(temporary,frames,rate,camera,exposure);
+        frames++;
+    }
     private void await(Process process)throws Exception{
         try{
             if(!process.waitFor(120,TimeUnit.SECONDS) || process.exitValue()!=0)throw new IOException("FFmpeg 失败，见 "+errors);
@@ -48,16 +53,19 @@ final class ReplayMovie implements AutoCloseable {
                         "-af","apad=whole_dur="+duration+",atrim=duration="+duration),curve,source,input).redirectError(errors.toFile()).start());
             }
             Path dest=output;
-            for(int i=2;Files.exists(dest,LinkOption.NOFOLLOW_LINKS);i++){
+            for(int i=2;Files.exists(dest,LinkOption.NOFOLLOW_LINKS)
+                    || Files.exists(ReplayMetadata.sidecar(dest),LinkOption.NOFOLLOW_LINKS);i++){
                 String name=output.getFileName().toString();dest=output.resolveSibling(name.substring(0,name.length()-4)+"_"+i+".mov");
             }
             Files.move(source,dest);
+            metadata.publish(dest);
             try{curve.writeLut(output.getParent().resolve("LUTs"));}
             catch(IOException e){org.slf4j.LoggerFactory.getLogger("OneMcooInTime").warn("Cannot write monitoring LUT",e);}
             return dest;
         }finally{if(!source.equals(temporary))Files.deleteIfExists(source);}
     }
     @Override public void close()throws IOException{
+        metadata.close();
         if(encoder.isAlive())encoder.destroyForcibly();
         try{pipe.close();}finally{
             Files.deleteIfExists(temporary);

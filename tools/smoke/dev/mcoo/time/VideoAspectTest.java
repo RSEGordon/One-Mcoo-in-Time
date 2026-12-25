@@ -57,15 +57,22 @@ final class VideoAspectTest {
             }
             case 70 -> {snap(mc,"output");v.equipment.choose(v,v.equipment.hit(620,438));key(GLFW_KEY_F9);}
             case 83 -> {if(v.kit.videoAspect()!=13 || !v.masked())throw new AssertionError("portrait");snap(mc,"tall");key(GLFW_KEY_F9);}
+            case 95 -> {
+                v.mode(Exposure.Mode.M);v.cine.angle=5;v.cine.guide=2;v.cine.readout=14;
+                v.cine.a=8;v.cine.b=24;v.cine.pull(v,false);
+            }
             case 96 -> {if(v.kit.videoAspect()!=1)throw new AssertionError("landscape");record(2,30,true);}
-            case 150 -> {snap(mc,"wide");key(GLFW_KEY_F9);}
+            case 150 -> {if(v.shutter()!=60)throw new AssertionError("180 degree shutter");snap(mc,"wide");key(GLFW_KEY_F9);}
             case 196 -> v.capture.toggleRecording();
             case 220 -> saved(1,1920);
             case 225 -> {key(GLFW_KEY_F9);record(0,30,false);}
             case 275 -> v.capture.toggleRecording();
             case 298 -> saved(13,0);
             case 305 -> {v.kit.videoAspect(5);record(4,60,true);}
-            case 365 -> snap(mc,"cinema");
+            case 365 -> {
+                if(v.shutter()!=120 || Math.abs(v.session.af.plane-24)>.01)throw new AssertionError("angle or rack focus");
+                snap(mc,"cinema");
+            }
             case 405 -> v.capture.toggleRecording();
             case 425 -> saved(5,1280);
             case 430 -> {v.kit.videoAspect(9);v.kit.log=false;v.session.timing.lapseFrames=2;v.capture.startDrive(true);}

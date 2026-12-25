@@ -37,7 +37,13 @@ final class MenuCatalog {
                 Item border=choices("相纸边框",k.border,InstantPrint.BORDERS,i->k.border=i);
                 Item date=toggle("日期印记",k.stampDate,i->k.stampDate=i!=0);
                 Item signature=action("签名落款",k.signature.isEmpty()?"未设置":"已设置",()->{close.run();v.editSignature();});
-                groups=List.of(group("拍立得",media,playback,flash,compensation,timer,border,date,signature,sound,scale,change));
+                Item automatic=action("自动平均测光","F8 · 泛焦 · "+v.shutterItem().value(),null);
+                Item autoFlash=toggle("低于 1/60 秒自动闪光",k.ui.flag("paperAutoFlash"),i->k.ui.put("paperAutoFlash",i!=0));
+                Item chemistry=group("显影环境",
+                        choice("环境温度",k.ui.get("paperTemp",21,5,35),5,35,i->i+" °C",i->k.ui.put("paperTemp",i)),
+                        choices("滚轮与布药不均",k.ui.get("rollers",0,0,3),new String[]{"关","轻","中","重"},i->k.ui.put("rollers",i)),
+                        choices("早期受光",k.ui.get("paperLight",0,0,3),new String[]{"遮光","轻","中","强"},i->k.ui.put("paperLight",i)));
+                groups=List.of(group("拍立得",media,playback,group("闪光灯",flash,autoFlash),automatic,compensation,timer,chemistry,group("相纸外观",border,date,signature),sound,scale,change));
             } else {
                 Item filmLens=action("更换镜头",k.lens.name,()->{close.run();v.bag();v.equipment.show(1);});
                 Item meter=choices("测光方式",k.meter,CameraKit.FILM_METERS,v::meterMode);
@@ -46,17 +52,26 @@ final class MenuCatalog {
                 Item handheld=action("手持测光表","J  取出",()->{close.run();v.showMeter();});
                 Item spot=choices("点测光直径",k.spot,new String[]{"小 · 5%","中 · 10%","大 · 20%"},i->{k.spot=i;v.meterMode(2);});
                 Item screen=choices("对焦屏",k.screen,CameraKit.SCREENS,v::screen);
-                Item finder=choices("取景方式",k.rangefinder?2:k.waist?1:0,new String[]{"单反 · 眼平","单反 · 腰平","旁轴 · 黄斑"},v::finder);
                 Item gate=k.locked()?action("画幅 · 已锁定",k.gate.title,null):choice("胶片规格 / 画幅",k.gate.ordinal(),0,Gate.values().length-1,i->{var g=Gate.values()[i];return g.title+"   ·   "+g.frames+" 张";},v::filmGate);
                 Item rolls=action("胶卷暗盒","Backspace",()->{close.run();v.playback();});
-                Item rewind=k.locked() && !Capture.busy()?choices("提前收卷",0,new String[]{"取消 · 保留当前卷","确认封卷 · 剩余 "+k.remaining()+" 格全黑"},i->{
+                Item rewind=k.locked() && !Capture.busy()?choices("提前收卷",0,new String[]{"取消 · 保留当前卷","确认封卷 · 剩余 "+k.remaining()+" 格未曝光"},i->{
                     if(i==1){close.run();PhotoWriter.rewind();}
                 }):action("提前收卷",Capture.busy()?"写入中":"无未完卷",null);
                 Item advance=choices("过片方式",k.manualWind?0:1,new String[]{"手动 · V","自动"},i->{
                     if(i==1 && k.needsWind()){k.wind();v.mechanism.wind();}
                     k.manualWind=i==0;
                 });
-                groups=List.of(group("胶片相机",media,filmLens,gate,automatic,manual,handheld,v.apertureItem(),v.shutterItem(),compensation,meter,spot,flash,screen,finder,timer,rolls,advance,sound,scale,change,rewind));
+                Item lab=group("胶片实验",
+                        choice("片面起伏",k.ui.get("curl",0,0,5),0,5,i->i==0?"关":i*20+" μm",i->k.ui.put("curl",i)),
+                        choice("下卷 · 过期年数",FilmChemistry.expiry,0,20,i->i+" 年",i->FilmChemistry.expiry=i),
+                        choice("下卷 · 模拟存放",FilmChemistry.storage,0,365,i->i+" 天",i->FilmChemistry.storage=i),
+                        toggle("下卷 · 走片划痕",FilmChemistry.scratched,i->FilmChemistry.scratched=i!=0),
+                        action("上一格再曝光",FilmChemistry.repeat==null?"仅下一次":"取消叠加",()->{
+                            close.run();
+                            if(FilmChemistry.repeat!=null)FilmChemistry.repeat=null;else FilmRoll.back(v,true);
+                        }),
+                        choices("打开后盖",0,new String[]{"取消","确认漏光 · 不可逆"},i->{if(i==1){close.run();FilmRoll.back(v,false);}}));
+                groups=List.of(group("胶片相机",media,filmLens,gate,automatic,manual,handheld,v.apertureItem(),v.shutterItem(),compensation,meter,spot,flash,screen,toggle("单反 · 反光板预升",v.mirrorLock,i->v.mirrorLock=i!=0),timer,rolls,lab,advance,group("机身设置",sound,scale,action(k.gate.roll120()?"120 · 卷标感光度":"135 · 模拟 DX 读取","ISO "+k.film.iso+" · "+k.gate.frames+" 张",null)),change,rewind));
             }
             return;
         }
@@ -74,9 +89,27 @@ final class MenuCatalog {
         Item zebra=choice("斑马线显示",a.zebra,0,Exposure.ZEBRA.length-1,i->i==0?"关":Exposure.ZEBRA[i]+"%",i->a.zebra=i);
         Item kelvin=choice("自定义色温",a.customK/50,40,240,i->i*50+" K",i->{a.customK=i*50;v.session.white=CameraSession.CUSTOM;});
         Item tint=choice("色偏 G / M",a.tint,-15,15,i->i==0?"中性":(i<0?"G ":"M ")+Math.abs(i),i->a.tint=i);
+        var cine=v.cine;
+        Item cinema=group("视频 · 手动曝光",
+                choice("快门角 · M 档",cine.angle,0,CineControls.ANGLES.length-1,
+                        i->i==0?"使用快门速度":CineControls.ANGLES[i]+"°",i->{cine.angle=i;if(i>0 && v.videoFraming()){v.mode(Exposure.Mode.M);v.session.ae.autoIso=false;}}),
+                choice("模拟逐行读取 · 横摇",cine.readout,0,40,i->i==0?"全局":i+" ms",i->cine.readout=i),
+                choices("安全框",cine.guide,new String[]{"关","1.85:1","2.39:1","90% / 80%"},i->cine.guide=i),
+                action("标记焦点 A",cine.a>0?cine.a+" m":"当前距离",()->cine.mark(v.session.af,false)),
+                action("标记焦点 B",cine.b>0?cine.b+" m":"当前距离",()->cine.mark(v.session.af,true)),
+                choice("拉焦时长",cine.seconds,1,30,i->i+" s",i->cine.seconds=i),
+                action("A → B","平滑拉焦",()->{close.run();cine.pull(v,false);}),
+                action("B → A","平滑拉焦",()->{close.run();cine.pull(v,true);}));
         Item monitorOptions=group("监看与色彩",choices("曝光监看",a.monitor,Exposure.MONITORS,i->a.monitor=i),zebra,
+                choice("监看 EI",a.ei,-9,9,i->"EI "+Math.round(v.iso()*Math.pow(2,i/3.))+" · "+i+"/3 EV",i->a.ei=i),
+                toggle("当前 LUT 仅用于监看",a.monitorLut,i->a.monitorLut=i!=0),
                 choices("直方图",a.rgb?1:0,new String[]{"亮度","RGB 分通道"},i->{a.rgb=i==1;v.display=1;}),
                 choices("构图辅助",a.guide,Exposure.GUIDES,i->{a.guide=i;v.session.grid=true;}));
+        if(!k.action() && !still && (!alternate || shortcuts)){
+            var options=new java.util.ArrayList<>(monitorOptions.children());
+            options.addAll(0,cinema.children());
+            monitorOptions=group("监看与色彩",options.toArray(Item[]::new));
+        }
         Item colorOptions=group("色温与片幅",kelvin,tint,
                 action("焦点灰卡取样","Shift + W",()->{close.run();v.greyCard();}),
                 k.action()?action("传感器","行动广角",null):choices("数码片幅",a.sensor,Exposure.SENSORS,i->{a.sensor=i;v.session.af.center();}));
@@ -100,6 +133,7 @@ final class MenuCatalog {
                     choice("拍摄次数",t.count,1,9999,i->i+"张",i->t.count=i),ae,follow);
         Item aspect=choices("纵横比",t.aspect,TimedDrive.ASPECTS,v::aspect);
             Item frame=group("静帧设置",
+                    toggle("Bayer 暗帧减除 ≥ 1 秒",k.ui.get("darkFrame",0,0,1)==1,i->k.ui.put("darkFrame",i)),
                     choices("渲染长边",t.size,new String[]{"窗口原生","1920 px","2560 px","3840 px","3840 → 1920","8K 分块","8K → 4K"},i->t.size=i),
                     aspect,
                     choices("多帧降噪",t.noise,new String[]{"关","4 帧","8 帧","16 帧"},i->{t.noise=i;if(i!=0)t.stack=TimedDrive.Stack.OFF;}),
@@ -110,7 +144,7 @@ final class MenuCatalog {
                     choice("曝光间隔",t.step,1,3,i->"±"+i+" EV",i->t.step=i),
                     choice("焦点张数",t.planes,3,15,i->i+" 张",i->t.planes=i),
                     choice("焦点范围",t.span,1,4,i->"距离 ÷"+(1<<i)+" 至 ×"+(1<<i),i->t.span=i));
-            if(k.action())frame=group("静帧设置",frame.children().stream().limit(5).toArray(Item[]::new));
+            if(k.action())frame=group("静帧设置",frame.children().stream().skip(1).limit(5).toArray(Item[]::new));
             var stillItems=new java.util.ArrayList<>(frame.children());
             stillItems.add(0,photo);
             stillItems.add(1,choice("照片 / 录像共用 Log",CameraCurve.ALL.indexOf(k.curve),0,CameraCurve.ALL.size()-1,
@@ -160,9 +194,12 @@ final class MenuCatalog {
                                 profile.reference()?()->{close.run();v.greyCard(profile);}:null),
                         action("复位输入增益",String.format(java.util.Locale.ROOT,"%+.3f EV",profile.level()/1000.),
                                 profile.reference()?()->{close.run();v.inputMode(profile,2);}:null));
-            Item meter=alignment==null?group("测光",metering,signal,calibration,input,measure):
+            Item report=action("摄影实验室",profile==null?"需要兼容 HDR 光影":"复测并导出报告",
+                    profile==null?null:()->{close.run();v.probe.report(profile);});
+            Item folder=action("实验室报告","打开文件夹",()->{close.run();v.probe.reveal();});
+            Item meter=alignment==null?group("测光",metering,signal,calibration,input,measure,report,folder):
                     group("测光",metering,signal,calibration,input,measure,
-                            action("撤销自动标定","恢复手动设置",()->{close.run();v.probe.undo(profile);}));
+                            action("撤销自动标定","恢复手动设置",()->{close.run();v.probe.undo(profile);}),report,folder);
             Item wb=choice("白平衡 · W",v.session.white,0,CameraSession.TEMPS.length-1,v::whiteName,i->v.session.white=i);
             Item look=choices("创意外观",v.session.look,CameraSession.LOOKS,i->v.session.look=i);
             var colorGroups=List.of(still?group("曝光",bulb,iso,auto):group("曝光",iso,auto),
@@ -262,14 +299,14 @@ final class MenuCatalog {
                         group("PRO",exposure,shutter,aperture,iso,ev,wb,look,follow,actionRig,meter));
                 case NIKON -> List.of(
                         group("照片拍摄菜单",photo.named("图像品质"),iso,wb,look.named("设定优化校准"),interval.named("间隔拍摄"),lapse.named("延时摄影视频"),delay.named("释放模式"),frame,shutterSound),
-                        group("视频录制菜单",movie.named("视频文件类型"),fps,movieSize,movieAspect,wb,look.named("设定优化校准"),speed,focus,area),
+                        group("视频录制菜单",movie.named("视频文件类型"),cinema,fps,movieSize,movieAspect,wb,look.named("设定优化校准"),speed,focus,area),
                         group("自定义设定",group("a  自动对焦",focus,area,target,tracking,beep),group("b  测光 / 曝光",meter,ev,exposure,auto),
                                 group("d  拍摄 / 显示",grid,peak,bulb,slow,monitor,steady)),system.named("设定菜单"),
                         group("i",look.named("优化校准"),wb,still?photo.named("图像品质"):movie.named("视频格式"),still?delay.named("释放模式"):fps,meter,grid,
                                 focus,area,target,iso,ev,dial));
                 case ARRI -> List.of(
                         group("HOME",fps.named("FPS"),shutter.named("SHUTTER"),iso.named("EI"),nd.named("ND"),look.named("LOOK"),wb.named("WB")),
-                        group("Recording",dial,movie,fps,movieSize,movieAspect,photo,interval,lapse,speed,steady),
+                        group("Recording",dial,movie,cinema,fps,movieSize,movieAspect,photo,interval,lapse,speed,steady),
                         group("Monitoring",look,grid,peak,assist,focus,area,target,monitor,beep,shutterSound),
                         group("System",exposure,aperture,iso,wb,ev,meter,slow,auto),group("User",scale,layout,bulb,delay,bag,user,group("按键与镜头",buttons,lens,optics),frame));
                 default -> throw new IllegalStateException();

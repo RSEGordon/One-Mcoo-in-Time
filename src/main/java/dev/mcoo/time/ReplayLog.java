@@ -53,7 +53,11 @@ public final class ReplayLog {
         }
         return sensor;
     }
-    void pack(){
+    private McooCameraState camera;
+    private ReplayExposure.Reading exposure;
+    void pack(McooCameraState camera,ReplayExposure.Reading exposure){
+        this.camera=camera;
+        this.exposure=exposure;
         boolean ssaa=width==frame.width()*2 && height==frame.height()*2;
         if(!ssaa && (width!=frame.width() || height!=frame.height()))throw new IllegalStateException("输出尺寸与线性画面不符");
         pass.draw(curve,sensor,width,height,frame,ssaa);
@@ -75,7 +79,7 @@ public final class ReplayLog {
         j.armed=false;
         try{
             if(!j.received)throw new IOException("缺少线性画面，请确认全段镜头轨道生效且光影兼容");
-            j.movie.write(j.bytes);
+            j.movie.write(j.bytes,j.camera,j.exposure);
         }catch(IOException e){j.failure=e;}
     }
     public static void finish(boolean completed,int expected,Path audio){
@@ -84,7 +88,7 @@ public final class ReplayLog {
             if(j.failure!=null)throw j.failure;
             if(!completed){status="Log 导出已中止";return;}
             var path=movie.finish(expected,audio);
-            status="Log 已保存："+path.getFileName();LOG.info("Replay Log: {} frames -> {}",expected,path);
+            status="Log 已保存："+path.getFileName()+LogVideo.exportHint(j.frame.evenHeight());LOG.info("Replay Log: {} frames -> {}",expected,path);
         }catch(Exception e){report(e);}finally{
             j.pass.close();j.transfer.close();glDeleteTextures(j.sensor);
             if(!McooReplayState.film().enabled())McooReplayState.releaseLight();

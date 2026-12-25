@@ -12,7 +12,26 @@ final class InputProbe implements AutoCloseable {
     private InputProfile pending;
     private long deadline;
     private int chart,format;
-    private boolean fog;
+    private boolean fog,reportOnly;
+    volatile java.nio.file.Path lastReport;
+    private volatile boolean writing;
+    void reveal(){
+        var root=MediaFolders.root().resolve("PhotoLab");
+        var dir=lastReport;
+        if(dir==null || !root.equals(dir.getParent()) || !java.nio.file.Files.isDirectory(dir))dir=root;
+        if(!java.nio.file.Files.isDirectory(dir)){view.notify("尚无报告 · 请先运行摄影实验室");return;}
+        try{net.minecraft.util.Util.getPlatform().openPath(dir);}
+        catch(RuntimeException e){view.notify("请手动打开 PhotoLab 文件夹");}
+    }
+    void report(InputProfile profile){
+        if(writing || queued!=null){view.notify("摄影实验室正在生成报告");return;}
+        if(running())return;
+        start(profile);
+        if(running()){
+            reportOnly=true;
+            view.notify("摄影实验室 · 光影复测中");
+        }
+    }
     InputProbe(Viewfinder view){this.view=view;}
 
     // A 16 x 4 chart after the lighting sum. Exercise the pack's temporary fog gain and
@@ -77,7 +96,7 @@ final class InputProbe implements AutoCloseable {
     }
     @Override public void close(){
         if(chart!=0)glDeleteTextures(chart);
-        chart=0;pending=null;
+        chart=0;pending=null;reportOnly=false;
     }
     private static int attachment(int property){
         return glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,property);
@@ -174,7 +193,7 @@ final class InputProbe implements AutoCloseable {
         for(int i=0;i<PACK.length;i++)saved[i]=glGetInteger(PACK[i]);
         glActiveTexture(GL_TEXTURE0+unit);
         int binding=glGetInteger(GL_TEXTURE_BINDING_2D),filter=glGetInteger(GL_SAMPLER_BINDING);
-        Gain gain;
+        Gain gain;float[] before,after;
         double rms;
         try(var iris=new IrisReplay()){
             if(binding==0 || glGetTexLevelParameteri(GL_TEXTURE_2D,0,GL_TEXTURE_INTERNAL_FORMAT)!=format)
@@ -182,19 +201,59 @@ final class InputProbe implements AutoCloseable {
             glBindSampler(unit,0);glBindTexture(GL_TEXTURE_2D,chart);
             glBindBuffer(GL_PIXEL_PACK_BUFFER,0);
             for(int key:PACK)glPixelStorei(key,key==GL_PACK_ALIGNMENT?1:0);
-            float[] before=read(iris,capture,mode,count,type,offset,UNITY);
+            before=read(iris,capture,mode,count,type,offset,UNITY);
             gain=solve(before);
-            rms=verify(before,read(iris,capture,mode,count,type,offset,gain),gain);
+            after=read(iris,capture,mode,count,type,offset,gain);
+            rms=verify(before,after,gain);
         }finally{
             glBindTexture(GL_TEXTURE_2D,binding);glBindSampler(unit,filter);glActiveTexture(active);
             glBindFramebuffer(GL_READ_FRAMEBUFFER,read);glBindBuffer(GL_PIXEL_PACK_BUFFER,pack);
             for(int i=0;i<PACK.length;i++)glPixelStorei(PACK[i],saved[i]);
         }
         if(!ready(pending))throw new IllegalStateException("光影配置已改变");
+        if(reportOnly){
+            queued=new PhotoLab.Test(pending.id,view.kit.curve,view.iso(),gain,rms,before,after);
+            return;
+        }
         if(save(pending,gain)){
             LOG.info("OMT chartV1 {} RGB mEV {} check RMS {} EV, format {}, fog {}",pending.id,gain.encode(),rms,format,fog);
             view.notify(String.format(Locale.ROOT,"标定完成 · %s · Bloom 前 · 复测误差 %.3f EV",pending.label(),rms));
             view.noticeUntil=System.nanoTime()+4_000_000_000L;
+        }
+    }
+
+    private PhotoLab.Test queued;
+    void finishReport(){
+        var test=queued;
+        if(test==null)return;
+        queued=null;
+        var current=IrisReplay.profile();
+        if(!ready(current) || !test.profile().equals(current.id)){
+            view.notify("光影输入已变化，请重新测试");
+            return;
+        }
+        try{
+            var lens=LensBench.snapshot(view);
+            var levels=Histogram.sceneLevels(view);
+            var root=MediaFolders.root();
+            var mc=net.minecraft.client.Minecraft.getInstance();
+            view.notify("摄影实验室 · 正在生成报告");
+            writing=true;
+            java.util.concurrent.CompletableFuture.runAsync(()->{
+                try{
+                    var dir=PhotoLab.write(root,test,lens,levels);
+                    lastReport=dir;
+                    LOG.info("OMT PhotoLab report {}",dir);
+                    mc.execute(()->view.notify("报告已保存 · PhotoLab/"+dir.getFileName()));
+                }catch(java.io.IOException | RuntimeException e){
+                    LOG.warn("OMT PhotoLab report failed",e);
+                    mc.execute(()->view.notify("实验室报告写入失败"));
+                }finally{writing=false;}
+            });
+        }catch(RuntimeException error){
+            writing=false;
+            LOG.warn("OMT scene sampling failed",error);
+            view.notify("实验室取样失败");
         }
     }
 }

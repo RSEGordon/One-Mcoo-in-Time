@@ -58,7 +58,7 @@ final class Library {
     }
     MediaTrash archive(Path base) throws IOException {
         var files=new ArrayList<Path>();
-        for(String ext:List.of("png","jpg","tif","exr","dng")) {
+        for(String ext:List.of("png","jpg","tif","exr","dng","omtneg","png.holes","png.done")) {
             Path file=Path.of(base+"."+ext);
             if(Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))files.add(file);
         }

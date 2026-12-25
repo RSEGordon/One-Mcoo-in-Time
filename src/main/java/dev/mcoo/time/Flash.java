@@ -18,6 +18,11 @@ final class Flash {
     static final String[] BEAMS={"广角  24 mm","标准  35 mm","中焦  50 mm","长焦  85 mm"};
     static final int[] HEAD={24,35,50,85};
     boolean enabled,open;
+    private long recharge;
+    boolean charging(){return System.nanoTime()<recharge;}
+    void discharged(){
+        recharge=System.nanoTime()+(long)(600_000_000+2_600_000_000L*Math.pow(2,-steps/3.));
+    }
     int steps=6,beam=1;
     Gel gel=Gel.CLEAR;
     FlashUnit unit=FlashUnit.ZOOM;
@@ -44,7 +49,8 @@ final class Flash {
     boolean available(Viewfinder v){return !v.kit.action() && v.session.dial==CameraMenu.Dial.PHOTO && Capture.recordingLabel()==null;}
     boolean fires(Viewfinder v){
         var job=Capture.drive();
-        return enabled && available(v) && (job==null || job.mode==TimedDrive.Mode.LONG && job.frames==1 && job.stack==TimedDrive.Stack.OFF);
+        boolean auto=v.kit.body==CameraKit.Body.INSTANT && v.kit.ui.flag("paperAutoFlash");
+        return (auto?v.shutter()<60:enabled) && available(v) && (job==null || job.mode==TimedDrive.Mode.LONG && job.frames==1 && job.stack==TimedDrive.Stack.OFF);
     }
     String power(){return "1/"+(1<<(steps/3))+(steps%3==0?"":" -"+(steps%3)+"/3");}
     String summary(){return enabled?power()+"  "+gel.label:"关闭";}
@@ -53,7 +59,7 @@ final class Flash {
     }
     private double sync(Viewfinder v){return v.kit.body==CameraKit.Body.INSTANT?1:Math.min(1,250./Math.max(1,v.shutter()));}
     float strength(Viewfinder v){
-        double t=v.aperture()*v.kit.lens.transmission;
+        double t=v.aperture()*v.transmission();
         double nd=v.session.timing.fixedNd();
         if(v.session.timing.nd==TimedDrive.AUTO_ND){
             double base=4000*v.iso()/(100*t*t*(v.shutter()==0?1:v.shutter()));

@@ -75,8 +75,21 @@ final class PhotoPass {
         glUniform1f(glGetUniformLocation(id,"maxAperture"),view.maxAperture());
         glUniform1f(glGetUniformLocation(id,"softness"),view.kit.digital()?view.kit.softness*.5f:0);
         glUniform1f(glGetUniformLocation(id,"catEye"),lens.cat*.1f);
-        float pupil=lens.pupilRatio(view);
+        boolean separateLens=opticalFinder && (view.waist() || !view.stopDown);
+        float pupil=separateLens?1:lens.pupilRatio(view);
         var glass=view.kit.lens;
+        float coma=switch(glass){
+            case NOCTURNE,TAK50,FD35,SWIRL -> .23f;
+            case STREET,WIDE,BRASS85 -> .14f;
+            default -> .035f;
+        };
+        float rings=switch(glass){
+            case LUX28,LUX35,LUX50,NOX35,NOX50,NOX75 -> .095f;
+            case TRAVEL,STANDARD -> .055f;
+            default -> 0;
+        };
+        glUniform4f(glGetUniformLocation(id,"pupilProfile"),coma*pupil*pupil,rings*pupil,
+                lens.sphere*.0025f*(1-pupil)*pupil,lens.coating*.5f);
         glUniform1i(glGetUniformLocation(id,"pipeLens"),glass==LensSpec.PIPE?1:0);
         glUniform1f(glGetUniformLocation(id,"purpleEdge"),glass==LensSpec.PURPLE?pupil*pupil:0);
         glUniform1f(glGetUniformLocation(id,"glassWarmth"),glass==LensSpec.TAK50?.09f:glass==LensSpec.FD35?.05f:0);
@@ -99,12 +112,15 @@ final class PhotoPass {
         glUniform1f(glGetUniformLocation(id,"distortion"),lens.warp(view));
         glUniform1f(glGetUniformLocation(id,"breathing"),lens.breath(view));
         glUniform1f(glGetUniformLocation(id,"sensorWidth"),view.sensorWidth());
+        glUniform1f(glGetUniformLocation(id,"filmCurl"),analogExposure && view.film()?view.kit.ui.get("curl",0,0,5)*.02f:0);
+        glUniform1f(glGetUniformLocation(id,"rowShift"),view.videoFraming() && view.cine.readout>0?view.cine.skew:0);
         var job=capture.drive();
-        float focusPlane=job==null?view.session.af.plane:job.plane(view.session.af.plane);
+        float focusPlane=view.kit.body==CameraKit.Body.INSTANT?CameraSession.INSTANT_FOCUS:
+                job==null?view.session.af.plane:job.plane(view.session.af.plane);
         glUniform1f(glGetUniformLocation(id,"manualFocus"),focusPlane<=0?0:Math.max(lens.minimum(),focusPlane));
         glUniform1i(glGetUniformLocation(id,"blades"),lens.blades);
         glUniform2f(glGetUniformLocation(id,"focus"),view.session.af.x,view.session.af.y);
-        glUniform1f(glGetUniformLocation(id,"aperture"),view.kit.action() || depth==0 || projection==null ? 0 : view.aperture());
+        glUniform1f(glGetUniformLocation(id,"aperture"),view.kit.action() || depth==0 || projection==null ? 0 : separateLens?view.maxAperture():view.aperture());
         if (projection != null) glUniform2f(glGetUniformLocation(id,"projection"),projection.m22(),projection.m32());
     }
 
@@ -136,42 +152,63 @@ final class PhotoPass {
         uploaded = lut;
     }
 
-    private record Exposure(float[] rgb, int before, boolean movie) {}
+    private record RawExposure(float[] rgb, int before, boolean movie) {}
 
     void expose(Viewfinder v, FrameInput targets, float[] rgb, int w, int h, int before, boolean movie) {
         var main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
         if (w!=main.width || h!=main.height) throw new IllegalStateException("HDR and main resolution mismatch");
-        render(v,targets,new Exposure(rgb,before,movie),false);
+        render(v,targets,new RawExposure(rgb,before,movie),false);
     }
 
-    private boolean filmExposure,opticalFinder;
-    int exposedFilm;
-    private LaserDamage.Hit priorLaser;
+    private boolean analogExposure,opticalFinder;
+    int analogImage;
+    private final FilmHeat filmHeat=new FilmHeat();
+    private final BeamTrack beamTrack=new BeamTrack();
+    private boolean illuminated;
     private void filmLaser(Viewfinder view,boolean stack){
-        var hit=view.laserDamage.trace(view);
+        var beams=view.laserDamage.traceAll(view);
         var job=capture.drive();
-        var start=stack && job.samples>1 && priorLaser!=null && hit!=null && priorLaser.id()==hit.id()?priorLaser:hit;
-        priorLaser=hit;
         float seconds=stack && job.duration!=0?(job.previous-job.opened)*1e-9f:(float)(1/Math.max(1e-6,view.shutter()));
         float transmission=(float)Math.pow(2.8/Math.max(.7,view.aperture()),2);
         if(view.session.timing.nd!=TimedDrive.AUTO_ND)transmission*=(float)Math.pow(2,-view.session.timing.fixedNd());
         glUniform1f(uniform("filmSeconds"),seconds);
-        glUniform1f(uniform("beamPower"),hit==null?0:hit.power()*transmission);
-        if(hit!=null)glUniform4f(uniform("beamPath"),start.u(),start.v(),hit.u(),hit.v());
+        glUniform1f(uniform("beamTime"),stack && job.duration!=0?(job.bulbGain?1:job.duration>0?job.duration*1e-9f:seconds):seconds);
+        glUniform1f(uniform("reciprocity"),(float)Math.pow(Math.max(1,seconds),-view.kit.stock().loss));
+        illuminated=!beams.isEmpty();
+        boolean timed=stack && job.duration!=0;
+        if(!timed || job.samples==1)beamTrack.clear();
+        glUniform1i(uniform("beamCount"),beams.size());
+        for(int i=0;i<beams.size();i++){
+            var hit=beams.get(i);
+            var segment=beamTrack.sample(hit,timed?job.previous:0);
+            var start=segment.start();
+            var end=segment.end();
+            int rgb=hit.rgb();
+            glUniform3f(uniform("beamRGB["+i+"]"),(rgb>>16&255)/255f,(rgb>>8&255)/255f,(rgb&255)/255f);
+            glUniform1f(uniform("beamPower["+i+"]"),hit.power()*transmission);
+            // Clip the last segment to the shutter closing time within this render interval.
+            float fraction=stack && job.duration!=0 && job.samples>1?job.shutterFraction:1;
+            glUniform4f(uniform("beamPath["+i+"]"),start.u(),start.v(),
+                    start.u()+fraction*(end.u()-start.u()),start.v()+fraction*(end.v()-start.v()));
+        }
+        beamTrack.retain(beams);
     }
     void render(Viewfinder v, FrameInput targets) {
-        if(v.kit.body!=CameraKit.Body.FILM){render(v,targets,null,false);return;}
-        exposedFilm=0;
+        if(v.kit.digital()){render(v,targets,null,false);return;}
+        analogImage=0;
         try {
             if(capture.stillSample()) {
-                filmExposure=true;
+                analogExposure=true;
                 render(v,targets,null,false);
-                filmExposure=false;
-                if(!failed)exposedFilm=sensor;
+                analogExposure=false;
+                if(!failed)analogImage=sensor;
             }
+            // Direct finders see the original scene. Only the separate exposure target
+            // receives photographic exposure, depth of field and emulsion response.
+            if(!v.film() || v.kit.rangefinder())return;
             opticalFinder=true;
             render(v,targets,null,false);
-        } finally {filmExposure=opticalFinder=false;}
+        } finally {analogExposure=opticalFinder=false;}
     }
     void assist(Viewfinder v, FrameInput targets) { render(v,targets,null,true); }
 
@@ -225,7 +262,7 @@ final class PhotoPass {
         glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,output,0);
         glBindTexture(GL_TEXTURE_2D,original);
     }
-    private void render(Viewfinder v, FrameInput targets, Exposure exposure,boolean aid) {
+    private void render(Viewfinder v, FrameInput targets, RawExposure exposure,boolean aid) {
         boolean raw = exposure != null;
         boolean stacking=!aid && !opticalFinder && capture.stacking();
         if (failed) {
@@ -277,14 +314,14 @@ final class PhotoPass {
                 glBindTexture(GL_TEXTURE_2D,nativeInput);
             } else if (raw) prepareSensor(exposure,color.glId());
             else glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
-            if(filmExposure){
+            if(analogExposure){
                 if(sensor==0){
                     int input=glGetInteger(GL_TEXTURE_BINDING_2D);
                     sensor=allocateTexture(GL_RGBA32F);glBindTexture(GL_TEXTURE_2D,input);
                 }
                 glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,sensor,0);
             }
-            int output=raw || filmExposure?sensor:color.glId();
+            int output=raw || analogExposure?sensor:color.glId();
             if(!aid && (nativeInput==0 || raw || !v.layers.mipsReady)) {
                 glGenerateMipmap(GL_TEXTURE_2D);
                 if(nativeInput!=0) v.layers.mipsReady=true;
@@ -313,7 +350,7 @@ final class PhotoPass {
                 glUniform2f(glGetUniformLocation(magnifier,"cropExtent"),.5f*(float)Math.min(1,ratio),.5f*(float)Math.min(1,1/ratio));
                 glUniform1i(glGetUniformLocation(magnifier,"waist"),v.waist()?1:0);
                 glUniform1i(glGetUniformLocation(magnifier,"focusingScreen"),v.display==3 || v.menu?0:v.focusScreen());
-                glUniform1f(glGetUniformLocation(magnifier,"zoom"),v.display==3 || v.menu?1:v.session.af.magnification());
+                glUniform1f(glGetUniformLocation(magnifier,"zoom"),v.film()?v.finderPower():v.display==3 || v.menu?1:v.session.af.magnification());
                 glUniform1f(glGetUniformLocation(magnifier,"zebra"),v.session.ae.zebraLevel());
                 glUniform1i(glGetUniformLocation(magnifier,"monitor"),v.kit.digital()?v.session.ae.monitor:0);
                 glDrawArrays(GL_TRIANGLES,0,3);
@@ -329,7 +366,6 @@ final class PhotoPass {
                 }
                 if(run!=null && run.lockedPlane<=0) run.lockedPlane=v.session.af.plane;
             }
-            if(opticalFinder && v.kit.rangefinder)return;
             boolean pulse=!opticalFinder && capture.stillSample() && v.flash.fires(v) && depth!=0 && projection!=null;
             if(pulse){
                 if(!stacking || capture.drive().samples==0)illuminate(v,depth,projection,linearInput,output);
@@ -343,14 +379,14 @@ final class PhotoPass {
             Optics o = v.session.optics;
             if(o.halo()>0)mist.diffuse(width,height,linearInput,output);
             // Never fill gaps in Clair's layer: area and occluded lamps are deliberately dark.
-            float stars = capture.clair.hasClair() ? 0f : v.diffraction();
+            float stars = capture.clair.hasClair() || opticalFinder && (v.waist() || !v.stopDown) ? 0f : v.diffraction();
             boolean lights = v.kit.lens.squeeze>1 || o.arc>0 || stars>0 || (o.bokeh>0 && v.aperture()>0);
             if (lights) {
                 glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,glow,0);
                 glClearBufferfv(GL_COLOR,0,new float[4]);
                 opticalUniforms(scatter,v,depth,projection,linearInput);
                 glUniform1f(glGetUniformLocation(scatter,"bokeh"),o.bokeh*.1f);
-                glUniform1f(glGetUniformLocation(scatter,"arc"),o.arc*.1f);
+                glUniform1f(glGetUniformLocation(scatter,"arc"),o.arc*.1f*(.75f+o.coating*.25f));
                 glUniform1f(glGetUniformLocation(scatter,"stars"),stars);
                 glUniform1i(glGetUniformLocation(scatter,"spikes"),o.spikes());
                 glEnablei(GL_BLEND,0);
@@ -390,13 +426,20 @@ final class PhotoPass {
             glUniform1i(uniform("grade"),3);
             glUniform1f(uniform("vignette"),o.shade(v));
             glUniform1f(uniform("fringe"),o.lateral(v));
-            glUniform1f(uniform("lutMix"),o.mix*.1f);
+            boolean preview=v.kit.digital() && !raw && !stacking && !capture.stillSample()
+                    && capture.drive()==null && (!capture.filming() || capture.recordingCurve()!=null);
+            glUniform1f(uniform("lutMix"),v.session.ae.monitorLut && !preview?0:o.mix*.1f);
+            glUniform1f(uniform("monitorGain"),preview?v.session.ae.ei/3f:0);
             glUniform1i(uniform("lutSize"),o.lut==null ? 0 : (o.lut.volume()?1:-1)*o.lut.size());
             if (o.lut!=null) {
                 glUniform3fv(uniform("low"),o.lut.min());
                 glUniform3fv(uniform("high"),o.lut.max());
             }
-            glUniform1f(uniform("ev"), opticalFinder?0:v.exposure()+(linearInput?v.calibration()/3f:0));
+            float gain;
+            if(!opticalFinder)gain=v.exposure()+(linearInput?v.calibration()/3f:0);
+            else if(v.stopDown && v.slr())gain=(float)(2*Math.log(v.maxAperture()/v.aperture())/Math.log(2));
+            else gain=Exposure.finderEv(v.aperture(),v.maxAperture(),v.waist());
+            glUniform1f(uniform("ev"),gain);
             Recipe recipe=v.kit.digital()?v.session.recipe:Recipe.PRESETS[0];
             glUniform4f(uniform("recipe"),recipe.contrast(),recipe.saturation(),recipe.shadows(),recipe.highlights());
             glUniform1f(uniform("tintShift"),recipe.tint()*.025f);
@@ -406,15 +449,19 @@ final class PhotoPass {
             glUniform1ui(uniform("sampleSeed"),v.sampleSeed);
             glUniform1f(uniform("warmth"), raw && !exposure.movie ? 0 : (v.kelvin() - 5600) / 3200f);
             glUniform1f(uniform("wbTint"),v.kit.digital() && (!raw || exposure.movie)?v.tint():0);
-            boolean clipping=v.kit.digital() && v.session.ae.monitor==2 && v.display!=3 && !raw && linearInput && !stacking
+            boolean clipping=v.kit.digital() && (v.session.ae.monitor==2 || v.session.ae.monitor==7) && v.display!=3 && !raw && linearInput && !stacking
                     && !capture.stillSample() && capture.drive()==null && capture.recordingLabel()==null && !v.settings.open && !v.menu;
             glUniform1f(uniform("clipLevel"),clipping?8*Math.min(1f,v.iso()/100f):0);
+            glUniform1i(uniform("channelClip"),v.session.ae.monitor==7?1:0);
             if(!raw)rawGuide=clipping;
             glUniform1i(uniform("look"), v.session.look);
             var stock=opticalFinder?null:v.kit.stock();
             FilmResponse.bind(program,stock,stock==null || v.shutter()==0?1:1/v.shutter(),stock==null?0:v.kit.remaining(),1,1,FilmProcess.NORMAL);
-            glUniform1i(uniform("latentOutput"),filmExposure?1:0);
-            if(filmExposure && !stacking)filmLaser(v,false);
+            glUniform1i(uniform("thermalHistory"),0);
+            glUniform1i(uniform("latentOutput"),analogExposure && v.film()?1:0);
+            boolean paperExposure=analogExposure && !v.film();
+            glUniform1i(uniform("paperExposure"),paperExposure?1:0);
+            if(analogExposure && !stacking)filmLaser(v,false);
             glUniform1i(uniform("nirMaskAvailable"),stock!=null && capture.nirProxy()?1:0);
             glUniform1i(uniform("foliageMaterial"),15);
             // colortex6 is only a foliage contract for the compatible pack that
@@ -422,7 +469,7 @@ final class PhotoPass {
             // unrelated data, so do not interpret it as a spectral mask.
             glUniform1i(uniform("foliageMaterialAvailable"),stock!=null && targets.material()!=0 && IrisReplay.nirProxyAvailable()?1:0);
             if(stacking) {
-                integrate(v,filmExposure?sensor:color.glId(),raw,exposure!=null && exposure.movie,depth!=0 && projection!=null);
+                integrate(v,analogExposure?sensor:color.glId(),analogExposure,raw,exposure!=null && exposure.movie,depth!=0 && projection!=null);
                 stackDrawn=true;
             } else {
                 glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -454,12 +501,12 @@ final class PhotoPass {
 
     // Integrate after optics but before white balance, display mapping, stock and LUT.
     // The first frame overwrites the target; subsequent frames use a running mean or max.
-    private void integrate(Viewfinder view,int display,boolean raw,boolean log,boolean hasDepth) {
+    private void integrate(Viewfinder view,int display,boolean photosensitive,boolean raw,boolean log,boolean hasDepth) {
         var job=capture.drive();
         boolean fusion=job.stack==TimedDrive.Stack.HDR || job.stack==TimedDrive.Stack.DEPTH;
         long last=job.previous;
         float weight=job.sampleWeight(System.nanoTime());
-        if(filmExposure)filmLaser(view,true);
+        if(photosensitive)filmLaser(view,true);
         if(accumulation==0) {
             glActiveTexture(GL_TEXTURE0);
             int scene=glGetInteger(GL_TEXTURE_BINDING_2D);
@@ -516,14 +563,14 @@ final class PhotoPass {
             if(job.samples>1) {
                 glEnablei(GL_BLEND,0);
                 glBlendEquation(job.trails?GL_MAX:GL_FUNC_ADD);
-                if(filmExposure && job.duration!=0){
-                    float dt=(float)(job.previous-last)/Math.max(1,job.previous-job.opened);
-                    glBlendColor(weight,weight,weight,dt);
+                if(photosensitive && job.duration!=0){
+                    // RGB integrates light; alpha carries only the current interval to FilmHeat.
+                    glBlendColor(weight,weight,weight,1);
                     glBlendEquationSeparate(job.trails?GL_MAX:GL_FUNC_ADD,GL_FUNC_ADD);
                     glBlendFuncSeparate(GL_CONSTANT_COLOR,GL_ONE_MINUS_CONSTANT_COLOR,GL_CONSTANT_ALPHA,GL_ONE_MINUS_CONSTANT_ALPHA);
                 }else glBlendColor(0,0,0,weight);
                 if(fusion)glBlendFunc(GL_ONE,GL_ONE);
-                else if(!filmExposure || job.duration==0)glBlendFunc(GL_CONSTANT_ALPHA,GL_ONE_MINUS_CONSTANT_ALPHA);
+                else if(!photosensitive || job.duration==0)glBlendFunc(GL_CONSTANT_ALPHA,GL_ONE_MINUS_CONSTANT_ALPHA);
             }
             glDrawArrays(GL_TRIANGLES,0,3);
         } finally {
@@ -537,6 +584,17 @@ final class PhotoPass {
         glUniform1i(uniform("sweep"),0);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D,accumulation);
+        if(photosensitive && job.duration!=0){
+            if(job.samples==1)filmHeat.reset();
+            int heat=job.samples==1?0:filmHeat.advance(accumulation,width,height,view.sensorWidth()/width,
+                    (job.previous-last)*1e-9f,illuminated);
+            if(heat!=0){
+                glActiveTexture(GL_TEXTURE9);
+                glBindTexture(GL_TEXTURE_2D,heat);
+                glActiveTexture(GL_TEXTURE0);
+                glUniform1i(uniform("thermalHistory"),1);
+            }
+        }
         glUniform1i(uniform("resolveStack"),1);
         glUniform1f(uniform("elapsedGain"),job.elapsedGain());
         if(raw && job.ready) {
@@ -555,6 +613,7 @@ final class PhotoPass {
         glUniform1f(uniform("warmth"),log?0:warmth);
         glUniform1f(uniform("wbTint"),log?0:view.tint());
         glDrawArrays(GL_TRIANGLES,0,3);
+        if(photosensitive && job.ready)filmHeat.resize();
     }
 
     private int allocateTexture(int format) {
@@ -568,7 +627,7 @@ final class PhotoPass {
         return id;
     }
 
-    private void prepareSensor(Exposure exposure,int finalScene) {
+    private void prepareSensor(RawExposure exposure,int finalScene) {
         if (sensor==0) sensor=allocateTexture(GL_RGBA32F);
         if (linear==0) linear=allocateTexture(GL_RGBA32F);
         glBindTexture(GL_TEXTURE_2D,linear);
@@ -616,6 +675,7 @@ final class PhotoPass {
     }
 
     private void releaseSensor() {
+        filmHeat.resize();
         logPass.resize();
         mist.resize();
         if(flashScene!=0)glDeleteTextures(flashScene);
@@ -633,6 +693,7 @@ final class PhotoPass {
     }
 
     void close() {
+        filmHeat.close();
         logPass.close();
         mist.close();
         if(flashProgram!=0)glDeleteProgram(flashProgram);

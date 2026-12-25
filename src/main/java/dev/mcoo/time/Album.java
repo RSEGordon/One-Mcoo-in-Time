@@ -63,6 +63,7 @@ final class Album {
     private List<FilmProcess> options=List.of();
     private final FilmDesk desk=new FilmDesk();
     private boolean shelf,strip,positive;
+    private java.awt.Color support=java.awt.Color.BLACK;
     private BufferedImage[] stripCells;
     private int loadedRoll=-1;
     private volatile int stripTicket;
@@ -86,12 +87,12 @@ final class Album {
         if(mount!=null && !share.printing)return mount.state();
         return share.state(current);
     }
-    void close() {choice=null;shared.close();share.reset();closeMount();open=strip=shelf=false;revision++;stripTicket++;page=null;photos=all=legacy=List.of();cells=stripCells=null;library=null;}
+    void close() {labQueue.clear();choice=null;shared.close();share.reset();closeMount();open=strip=shelf=false;revision++;stripTicket++;page=null;photos=all=legacy=List.of();cells=stripCells=null;library=null;}
     private Recipe custom;
     private int style;
     private Recipe recipe(){return style==Recipe.PRESETS.length?custom:Recipe.PRESETS[style];}
     void show(Path folder,Recipe current,CameraKit.Body camera) {
-        stripTicket++;shared.close();share.reset();photos=all=legacy=List.of();cells=null;raws=Set.of();
+        labQueue.clear();stripTicket++;shared.close();share.reset();photos=all=legacy=List.of();cells=null;raws=Set.of();
         choice=null;body=camera;category=0;closeMount();loading=true;filmOnly=camera==CameraKit.Body.FILM;roll=-1;rolls=List.of();
         compact=CameraKit.INSTANCE.ui.flag("compact");
         shelf=filmOnly;strip=positive=false;loadedRoll=-1;stripCells=null;
@@ -152,15 +153,42 @@ final class Album {
             if(ticket==revision)page=next;
         });
     }
+    private record LabJob(FilmProcess process,int temperature){}
+    private final Map<Path,LabJob> labQueue=new LinkedHashMap<>();
+    private boolean bathLocked;
+    private volatile boolean pauseLab;
+    private void selectBath(){
+        Path folder=rolls.get(roll);
+        var saved=FilmRoll.Bath.saved(folder);
+        bathLocked=saved!=null;
+        var queued=labQueue.get(folder);
+        choice=bathLocked?saved.process():queued==null?FilmProcess.NORMAL:queued.process();
+        options=bathLocked?List.of(choice):FilmRoll.choices(folder);
+        FilmChemistry.temperature=bathLocked?saved.temperature():queued==null?0:queued.temperature();
+    }
+    private void enqueueRoll(){
+        labQueue.put(rolls.get(roll),new LabJob(choice,FilmChemistry.temperature));
+        choice=null;
+        page=new Page(null,"","已排队 "+labQueue.size()+" 卷 · 选卷后 Enter 确认整批");
+    }
+    private FilmLab.Scan scan=FilmLab.Scan.STANDARD;
     private void commitRoll(){
-        Path pending=rolls.get(roll);
+        labQueue.put(rolls.get(roll),new LabJob(choice,FilmChemistry.temperature));
+        runNextRoll();
+    }
+    private void runNextRoll(){
+        Path pending=labQueue.keySet().iterator().next();
+        roll=rolls.indexOf(pending);
+        selectBath();
         FilmProcess selected=choice;
+        int temp=FilmChemistry.temperature;pauseLab=false;
         saving=true;
         page=new Page(null,"","正在冲洗整卷…");
         int ticket=++revision;
         reader.execute(()->{
             try{
-                Path result=FilmRoll.develop(pending,selected,(n,total)->{
+                Path result=FilmRoll.develop(pending,selected,temp,(n,total)->{
+                    if(pauseLab)throw new java.util.concurrent.CancellationException();
                     if(ticket==revision)page=new Page(null,"",selected.label+"    "+n+" / "+total);
                 });
                 var frames=new ArrayList<Path>();
@@ -175,30 +203,36 @@ final class Album {
                     if(ticket!=revision)return;
                     var updated=new ArrayList<>(rolls);updated.set(roll,result);rolls=List.copyOf(updated);
                     var shots=new ArrayList<>(all);shots.addAll(frames);all=List.copyOf(shots);
+                    labQueue.remove(pending);
+                    if(!labQueue.isEmpty() && !pauseLab){runNextRoll();return;}
                     choice=null;openStrip(true);
                 });
             }catch(Exception e){
-                org.slf4j.LoggerFactory.getLogger("OneMcooInTime").error("Film development failed",e);
+                if(!(e instanceof java.util.concurrent.CancellationException))
+                    org.slf4j.LoggerFactory.getLogger("OneMcooInTime").error("Film development failed",e);
                 net.minecraft.client.Minecraft.getInstance().execute(()->{
                     saving=false;
-                    if(ticket==revision)page=new Page(null,"","冲洗失败，请检查存储空间或重新打开暗盒");
+                    if(ticket==revision)selectBath();
+                    if(ticket==revision)page=new Page(null,"",pauseLab?"已暂停 · 同参数确认续冲":"冲洗失败，请检查存储空间或重新打开暗盒");
                 });
             }
         });
     }
     private void openStrip(boolean first){
         if(FilmRoll.waiting(rolls.get(roll))){
-            revision++;stripTicket++;strip=false;shelf=true;choice=FilmProcess.NORMAL;
-            options=FilmRoll.choices(rolls.get(roll));
+            revision++;stripTicket++;strip=false;shelf=true;selectBath();
             photos=List.of();stripCells=null;loadedRoll=-1;page=new Page(null,"","");
             return;
         }
         shelf=grid=favorites=false;strip=true;
-        if(first){index=0;positive=false;loadedRoll=-1;}
+        var folder=rolls.get(roll);
+        support=FilmBase.read(folder,FilmRoll.stock(folder)).color();
+        if(first){scan=FilmLab.Scan.STANDARD;index=0;positive=false;loadedRoll=-1;}
         filter();desk.move(index,first);
     }
     private void loadStrip(){
         var frames=photos;var folder=rolls.get(roll);var stock=FilmRoll.stock(folder);
+        var settings=scan;var backing=support;
         var catalog=library;boolean invert=!positive && FilmDesk.negative(folder);
         int ticket=++revision,selected=index;var base=frames.get(selected);
         page=new Page(null,"","读取中…");
@@ -209,8 +243,9 @@ final class Album {
                 for(int i=0;i<frames.size() && generation==stripTicket;i++){
                     int at=(selected+i)%frames.size();var path=frames.get(at);
                     try{
+                        if(FilmRoll.blank(path))continue;
                         var thumb=catalog.thumbnail(path);
-                        var result=invert?FilmDesk.emulsion(thumb,stock,FilmRoll.blank(path)):thumb;
+                        var result=invert?FilmDesk.emulsion(thumb,stock,false,backing):thumb;
                         net.minecraft.client.Minecraft.getInstance().execute(()->{
                             if(generation==stripTicket){images[at]=result;if(strip && open){var old=page;page=new Page(old.image,old.caption,old.status);}}
                         });
@@ -221,9 +256,10 @@ final class Album {
         reader.execute(()->{
             if(ticket!=revision)return;
             try{
-                var preview=ImageIO.read(find(base,"png").toFile());
-                if(invert)preview=FilmDesk.emulsion(preview,stock,FilmRoll.blank(base));
-                if(ticket==revision)page=new Page(preview,"","");
+                boolean master=FilmLab.exists(base);
+                var preview=master?FilmLab.read(base,settings,invert,false):ImageIO.read(find(base,"png").toFile());
+                if(invert && !master)preview=FilmDesk.emulsion(preview,stock,FilmRoll.blank(base),backing);
+                if(ticket==revision)page=new Page(preview,"",master?settings.label()+"    ↑↓ EV   [ ] 暖   , . 色调   D 密度   R 复位   P 16位":"");
             }catch(Exception e){if(ticket==revision)page=new Page(null,"","此格无法读取");}
         });
     }
@@ -232,7 +268,7 @@ final class Album {
         int ticket=revision;var base=photos.get(index);var before=page;saving=true;
         reader.execute(()->{
             String result;
-            try{var path=FilmDesk.export(base,cut);result=(cut?"已裁片 · film-cuts/":"已扫描 · scans/")+path.getFileName();}
+            try{var path=FilmDesk.export(base,cut,scan);result=(cut?"已裁片 · film-cuts/":"已扫描 · scans/")+path.getFileName();}
             catch(Exception error){result="导出失败，请检查磁盘和原片";}
             if(ticket==revision)page=new Page(before.image,before.caption,result);
             saving=false;
@@ -395,9 +431,13 @@ final class Album {
     void key(int k) {
         if(k==GLFW_KEY_SPACE && !typing())k=GLFW_KEY_ENTER;
         if(choice!=null){
-            if(saving)return;
+            if(saving){if(k==GLFW_KEY_P)pauseLab=true;return;}
             switch(k){
-                case GLFW_KEY_ESCAPE,GLFW_KEY_BACKSPACE -> choice=null;
+                case GLFW_KEY_ESCAPE,GLFW_KEY_BACKSPACE -> {labQueue.remove(rolls.get(roll));choice=null;}
+                case GLFW_KEY_Q -> {enqueueRoll();return;}
+                case GLFW_KEY_LEFT_BRACKET,GLFW_KEY_RIGHT_BRACKET -> {
+                    if(!bathLocked)FilmChemistry.temperature=Math.clamp(FilmChemistry.temperature+(k==GLFW_KEY_LEFT_BRACKET?-1:1),-5,5);
+                }
                 case GLFW_KEY_LEFT,GLFW_KEY_RIGHT,GLFW_KEY_UP,GLFW_KEY_DOWN ->
                     choice=options.get(Math.floorMod(options.indexOf(choice)+(k==GLFW_KEY_LEFT || k==GLFW_KEY_UP?-1:1),options.size()));
                 case GLFW_KEY_ENTER -> {commitRoll();return;}
@@ -479,6 +519,15 @@ final class Album {
                 case GLFW_KEY_LEFT,GLFW_KEY_RIGHT -> select(index+(k==GLFW_KEY_LEFT?-1:1));
                 case GLFW_KEY_HOME -> select(0);
                 case GLFW_KEY_END -> select(photos.size()-1);
+                case GLFW_KEY_D,GLFW_KEY_UP,GLFW_KEY_DOWN,GLFW_KEY_LEFT_BRACKET,GLFW_KEY_RIGHT_BRACKET,GLFW_KEY_COMMA,GLFW_KEY_PERIOD,GLFW_KEY_R -> {
+                    if(!FilmLab.exists(photos.get(index)))return;
+                    scan=k==GLFW_KEY_D?scan.nextLimit():k==GLFW_KEY_R?FilmLab.Scan.STANDARD:new FilmLab.Scan(
+                        Math.clamp(scan.thirds()+(k==GLFW_KEY_UP?1:k==GLFW_KEY_DOWN?-1:0),-12,12),
+                        Math.clamp(scan.warmth()+(k==GLFW_KEY_RIGHT_BRACKET?1:k==GLFW_KEY_LEFT_BRACKET?-1:0),-20,20),
+                        Math.clamp(scan.tint()+(k==GLFW_KEY_PERIOD?1:k==GLFW_KEY_COMMA?-1:0),-20,20),scan.dmax());
+                    if(!positive){positive=true;loadedRoll=-1;}
+                    load();
+                }
                 case GLFW_KEY_N -> {if(FilmDesk.negative(rolls.get(roll))){positive=!positive;loadedRoll=-1;load();}}
                 case GLFW_KEY_ENTER -> {strip=false;load();}
                 case GLFW_KEY_P -> exportFilm(false);
@@ -617,10 +666,11 @@ final class Album {
         if(mount!=null){mount.paint(g,w,h);return;}
         if(shelf){
             FilmDesk.shelf(g,rolls,roll,w,h);AlbumTabs.paint(g,w,section());
-            if(choice!=null)FilmDesk.chooser(g,FilmRoll.stock(rolls.get(roll)),options,choice,p.status,w,h);
+            if(choice!=null)FilmDesk.chooser(g,FilmRoll.stock(rolls.get(roll)),options,choice,p.status,w,h,labQueue.size(),bathLocked);
+            else if(!labQueue.isEmpty())FilmDesk.queue(g,w,h,labQueue.size());
             return;
         }
-        if(strip && !list.isEmpty()){desk.paint(g,w,h,list,stripCells,p.image,positive,saving?"正在导出…":p.status);return;}
+        if(strip && !list.isEmpty()){desk.paint(g,w,h,list,stripCells,p.image,positive,support,saving?"正在导出…":p.status);return;}
         if(grid && cells!=null) {
             var batch=cells;int cw=w/columns(),ch=(h-152)/rows();
             for(int i=0;i<batch.length;i++) {

@@ -147,7 +147,15 @@ vec3 densityGrain(){
 }
 
 // Relative log10 density. The two halves have equal slope at middle grey.
+uniform vec4 chemistry; // age in years, latent days, bath offset, back opening
+uniform float scratchX;
 vec3 develop(vec3 exposure){
+    vec2 st=gl_FragCoord.xy/vec2(textureSize(scene,0));
+    float veil=.00035*chemistry.x;
+    vec3 loss=silverImage?vec3(1.):vec3(.86,1.,1.21);
+    exposure=exposure*exp2(-loss*(.08*chemistry.x+.002*chemistry.y))+veil*loss;
+    float leak=chemistry.w*(.012+exp(-12.*min(st.y,1.-st.y)))*(.25+.75*st.x);
+    exposure+=leak*(silverImage?vec3(1.):vec3(2.7,.39,.08));
     vec3 logH=log2(max(exposure,vec3(1e-8))/.18)*.30103;
     float gamma=emulsion.x*(stock==REVERSAL?1.:.65);
     vec3 span=mix(vec3(densityRange.x),vec3(densityRange.y),step(vec3(0.),logH));
@@ -171,15 +179,25 @@ vec3 develop(vec3 exposure){
         logH+=available*(.225*stops);
         slope*=1.+.105*stops;
     }
+    slope*=1.+.032*chemistry.z;
+    logH+=chemistry.z*(silverImage?vec3(.021):vec3(.027,.021,.015));
     vec3 d=span*tanh(slope*logH/span);
     vec3 adjacent=vec3(d.g,.5*(d.r+d.b),d.g);
     d=clamp(d+densityRange.z*(d-adjacent),-densityRange.x,densityRange.y);
     vec3 fraction=(d+densityRange.x)/(densityRange.x+densityRange.y);
+    if(scratchX>0.){
+        float width=max(.5,float(textureSize(scene,0).y)*.00033);
+        float edge=abs(st.y-scratchX)*float(textureSize(scene,0).y);
+        bool slide=filmProcess==NEG_TO_POS || (stock==REVERSAL && filmProcess!=POS_TO_NEG);
+        d=mix(d,vec3(slide?.6:-1.2),.78*(1.-smoothstep(0.,width*1.6,edge)));
+    }
     return d+densityGrain()*(1.+.21*stops)*sqrt(max(vec3(0.),fraction*(1.-fraction)));
 }
 
+uniform bool archiveDensity;
 vec3 scanLayers(vec3 exposure){
     vec3 density=develop(exposure);
+    if(archiveDensity)return clamp(.5+density/8.,0.,1.);
     // Base and fog cancel against the scanner reference. Reversal density
     // falls with exposure. Negative transmission is inverted before printing.
     bool positive=filmProcess==NEG_TO_POS || (stock==REVERSAL && filmProcess!=POS_TO_NEG);
@@ -189,37 +207,90 @@ vec3 scanLayers(vec3 exposure){
     return printExposure/(1.+printExposure);
 }
 
+vec3 layerLoss(){
+    return silverImage?vec3(reciprocity):pow(vec3(reciprocity),vec3(.94,1.,1.09));
+}
 vec3 exposeFilm(vec3 light){
-    vec3 exposure=layerExposure(max(light,vec3(0.))*reciprocity);
+    vec3 exposure=layerExposure(max(light,vec3(0.))*layerLoss());
     if(stock==PAPER)return instantPrint(exposure,silverImage);
     return scanLayers(exposure);
 }
 
 // Game-relative incident power, not a calibrated radiometric threshold.
-uniform bool latentInput,latentOutput;
-uniform float beamPower,filmSeconds;
-uniform vec4 beamPath;
-float filmIrradiance(){
-    if(beamPower<=0.)return 0.;
+uniform bool latentInput,latentOutput,paperExposure;
+uniform int beamCount;
+uniform vec3 beamRGB[12];
+uniform float beamTime;
+uniform float beamPower[12],filmSeconds;
+uniform vec4 beamPath[12];
+// Gaussian line integral in film millimetres. The exposure stack weights
+// each segment by its actual elapsed time, so length = speed * dt.
+// Abramowitz and Stegun 7.1.26, max absolute error ~1.5e-7.
+vec2 beamErf(vec2 x){
+    vec2 t=1./(1.+.3275911*abs(x));
+    vec2 poly=(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-.284496736)*t+.254829592)*t;
+    return sign(x)*(1.-poly*exp(-x*x));
+}
+float meanBeam(vec2 relative,vec2 segment){
+    float len=length(segment);
+    const vec2 radius=vec2(.08,.25298221);
+    const vec2 weight=vec2(.78,.22);
+    // Midpoint limit avoids subtracting nearly identical erf values at rest.
+    if(len<.0008){
+        vec2 d=relative-.5*segment;
+        return dot(weight,exp(-dot(d,d)/(radius*radius)));
+    }
+    vec2 axis=segment/len;
+    float along=dot(relative,axis);
+    float normal=dot(relative,vec2(-axis.y,axis.x));
+    if(abs(normal)>1.3 || along< -1.3 || along>len+1.3)return 0.;
+    vec2 integral=beamErf(vec2(along,len-along)/radius.x);
+    vec2 wide=beamErf(vec2(along,len-along)/radius.y);
+    vec2 fraction=.88622692545*radius*vec2(integral.x+integral.y,wide.x+wide.y)/len;
+    return dot(weight,exp(-normal*normal/(radius*radius))*clamp(fraction,0.,1.));
+}
+float beamFlux(float powerIn,vec4 pathIn){
     vec2 size=vec2(textureSize(scene,0))/tile.xy;
     vec2 scale=sensorWidth*size/size.x;
-    vec2 a=(fullUV(uv)-beamPath.xy)*scale;
-    vec2 segment=(beamPath.zw-beamPath.xy)*scale;
-    float len=length(segment);
-    float t=clamp(dot(a,segment)/max(1e-10,len*len),0.,1.);
-    vec2 delta=a-segment*t;
-    float r2=dot(delta,delta);
-    // A moving spot spends only a fraction of each sample interval at one site.
-    float spot=exp(-r2/.0064)*min(1.,.142/max(len,.0001));
-    float spread=exp(-r2/.064)*min(1.,.448/max(len,.0001));
-    return beamPower*(.78*spot+.22*spread);
+    return powerIn*meanBeam((fullUV(uv)-pathIn.xy)*scale,(pathIn.zw-pathIn.xy)*scale);
+}
+float filmIrradiance(inout vec3 light){
+    float sum=0.;
+    for(int i=0;i<beamCount;i++){
+        float flux=beamFlux(beamPower[i],beamPath[i]);
+        vec3 incident=pow(beamRGB[i],vec3(2.2))*flux;
+        light+=180.*beamTime*incident;
+        sum+=dot(incident,vec3(1./3.));
+    }
+    return sum;
+}
+float retainedHeat(float dose){
+    // Light was integrated before layer response. Thermal damage stays independent of ISO.
+    // Effective heat for a constant mean flux, relative time constant in seconds.
+    float t=max(0.,filmSeconds)/1.5;
+    float retained=t<.001?1.-.5*t:(1.-exp(-t))/t;
+    return min(dose*retained,65000.);
 }
 vec4 latentLayers(vec3 light,float dose){
-    vec3 exposed=layerExposure(max(light,vec3(0.))*reciprocity);
-    // LC's quartz beam is white. Photographic exposure and physical damage
-    // respond separately; the thermal mask does not scale with film ISO.
-    exposed+=layerExposure(vec3(180.*dose));
-    return vec4(min(exposed,vec3(65000.)),min(dose,65000.));
+    vec3 exposed=layerExposure(max(light,vec3(0.))*layerLoss());
+    return vec4(min(exposed,vec3(65000.)),retainedHeat(dose));
+}
+
+// Reflective integral print. Approximate disruption of dye transfer and
+// darkening of the backing independently from the photographic response.
+vec3 damagedPaper(vec3 printRGB,float heat){
+    if(heat<.001)return printRGB;
+    float pxPerMm=float(textureSize(scene,0).x)/max(sensorWidth,1.);
+    vec3 textureNoise=grainField(gl_FragCoord.xy/max(1.,.075*pxPerMm),uint(frameNo)+1831u);
+    float local=heat*clamp(1.+.32*textureNoise.r,.68,1.32);
+    float loss=smoothstep(.001,.009,local);
+    float blister=smoothstep(.006,.028,local);
+    float scorch=smoothstep(.025,.079,local);
+    vec3 backing=silverImage?vec3(.86):vec3(.92,.87,.75);
+    vec3 stain=silverImage?vec3(.28):vec3(.43,.245,.112);
+    vec3 c=mix(printRGB,backing,loss);
+    c=mix(c,stain*clamp(1.+.65*textureNoise.g,.45,1.55),blister);
+    return mix(c,(silverImage?vec3(.014):vec3(.018,.014,.012))*(1.+.42*textureNoise.b),scorch);
 }
 // The alpha channel is remaining film coverage, independent of the scan's polarity.
 float doseAt(ivec2 p){
@@ -230,21 +301,36 @@ vec4 scanLatent(vec4 layers){
     ivec2 p=ivec2(gl_FragCoord.xy);
     float pxPerMm=float(textureSize(scene,0).x)/max(sensorWidth,1.);
     vec3 rough=grainField(gl_FragCoord.xy/max(1.,.068*pxPerMm),uint(frameNo)+471u);
-    float heat=layers.a*clamp(1.+.67*rough.r+.26*rough.g,.43,1.66);
+    int stepPx=max(1,int(round(.045*pxPerMm)));
+    ivec2 dx=ivec2(stepPx,0),dy=dx.yx;
+    float local=.8*layers.a+.05*(doseAt(p+dx)+doseAt(p-dx)+doseAt(p+dy)+doseAt(p-dy));
+    // Broad shrinkage and finer emulsion breakup have different spatial scales.
+    vec3 fine=grainField(gl_FragCoord.xy/max(1.,.032*pxPerMm),uint(frameNo)+7321u);
+    float heat=local*clamp(1.+.33*rough.r+.15*fine.g,.62,1.4);
     float curl=smoothstep(.004,.022,heat)*(1.-smoothstep(.045,.14,heat));
     vec2 gradient=vec2(doseAt(p+ivec2(1,0))-doseAt(p-ivec2(1,0)),
                        doseAt(p+ivec2(0,1))-doseAt(p-ivec2(0,1)));
-    vec2 offset=gradient/max(length(gradient),.00001)*(.085+.055*rough.b)*pxPerMm*curl;
+    vec2 normal=gradient/max(length(gradient),.00001);
+    vec2 tangent=vec2(-normal.y,normal.x);
+    vec2 offset=(normal*(.09+.045*rough.b)+tangent*.035*fine.r)*pxPerMm*curl;
     ivec2 q=clamp(p-ivec2(round(offset)),ivec2(0),textureSize(scene,0)-1);
     vec3 c=scanLayers(texelFetch(scene,q,0).rgb);
     bool positive=filmProcess==NEG_TO_POS || (stock==REVERSAL && filmProcess!=POS_TO_NEG);
-    vec3 clearBase=positive?vec3(.985):vec3(.001);
-    float blister=smoothstep(.012,.04,heat);
-    float charred=smoothstep(.033,.085,heat);
-    float hole=smoothstep(.092,.135,heat);
-    vec3 rim=silverImage?vec3(.31):vec3(.78,.24,.048);
-    c=mix(c,rim*(1.+rough.b*.52),blister);
-    // Opaque scorched material blocks transmitted light, the open centre passes it.
-    c=mix(c,positive?vec3(.009):vec3(.9),charred);
-    return vec4(mix(c,clearBase,hole),1.-hole);
+    float blister=smoothstep(.010,.04,heat);
+    float charred=smoothstep(.04,.093,heat);
+    float tear=heat*(1.+.21*fine.b+.11*rough.g);
+    float hole=smoothstep(.088,.14,tear);
+    // Thin emulsion transmits more light; a raised opaque rim does the opposite.
+    // A negative scan inverts these densities. No additive flame colour.
+    float polarity=positive?1.:-1.;
+    vec3 stain=silverImage?vec3(0.):vec3(.055,-.012,-.095);
+    vec3 edge=vec3(.17+.19*rough.b+.095*fine.r)+stain;
+    vec3 density=mix(edge,vec3(-.96+.25*fine.g),charred);
+    density=mix(density,vec3(positive?.744:2.),hole)*polarity;
+    if(archiveDensity)c=mix(c,.5+density/8.,blister);
+    else{
+        vec3 light=(.18/.82)*exp2(3.321928*1.65*density);
+        c=mix(c,positive?.18*exp2(3.321928*density):light/(1.+light),blister);
+    }
+    return vec4(c,1.-hole);
 }

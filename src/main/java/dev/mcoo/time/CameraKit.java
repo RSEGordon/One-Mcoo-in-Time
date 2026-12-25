@@ -117,8 +117,9 @@ final class CameraKit {
     }
     static final String[] SCREENS={"磨砂屏","水平裂像","黄斑叠影","微棱镜"};
     int screen;
-    boolean waist;
-    boolean rangefinder;
+    boolean waist(){return screen==0;}
+    boolean rangefinder(){return screen==2;}
+    String finderLabel(){return waist()?"腰平":rangefinder()?"旁轴":"单反";}
     int spot=1;
     void switchBody(Body next) {
         if(body==next) return;
@@ -210,7 +211,7 @@ final class CameraKit {
             Capture.status="胶卷仍在暂存，请重新打开相机恢复归档";return;
         }
         roll(loadedGate())[stock().ordinal()]=0;
-        if(body==Body.FILM){loadedFilm=null;windRequired=false;}else loadedPaper=null;
+        if(body==Body.FILM){loadedFilm=null;windRequired=false;}else {loadedPaper=null;InstantPrint.ejectSlide();}
         save();
     }
     synchronized void expose(Stock s,Gate exposed) {
@@ -248,8 +249,7 @@ final class CameraKit {
             stampDate=Boolean.parseBoolean(p.getProperty("stampDate","false"));
             signature=p.getProperty("signature","");border=Math.clamp(Integer.parseInt(p.getProperty("border","0")),0,4);
             screen=Math.clamp(Integer.parseInt(p.getProperty("filmScreen","0")),0,3);
-            waist=Boolean.parseBoolean(p.getProperty("waist","false"));
-            rangefinder=Boolean.parseBoolean(p.getProperty("rangefinder","false"));
+            if(Boolean.parseBoolean(p.getProperty("rangefinder","false")))screen=2;
             spot=Math.clamp(Integer.parseInt(p.getProperty("spot","1")),0,2);
             digitalLens=LensSpec.valueOf(p.getProperty("digitalLens",lens.name()));
             filmLens=LensSpec.valueOf(p.getProperty("filmLens",body==Body.FILM?lens.name():"TAK50"));
@@ -305,8 +305,7 @@ final class CameraKit {
         p.setProperty("filmManual",Boolean.toString(filmManual));p.setProperty("spot",Integer.toString(spot));
         p.setProperty("filmAutoMeter",Boolean.toString(filmAutoMeter));
         p.setProperty("imageCircle",Boolean.toString(imageCircle));
-        p.setProperty("filmScreen",Integer.toString(screen));p.setProperty("waist",Boolean.toString(waist));
-        p.setProperty("rangefinder",Boolean.toString(rangefinder));
+        p.setProperty("filmScreen",Integer.toString(screen));
         p.setProperty("film",film.name()); p.setProperty("instant",instant.name());
         p.setProperty("meter",Integer.toString(meter));
         p.setProperty("photo",photo.name());

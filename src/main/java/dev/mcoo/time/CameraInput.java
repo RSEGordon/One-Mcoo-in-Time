@@ -13,8 +13,9 @@ final class CameraInput {
     private final Minecraft minecraft=Minecraft.getInstance();
     private int pressedTrigger=-1;
     private int heldConfirm=-1;
+    private final java.util.BitSet heldPanels=new java.util.BitSet();
     CameraInput(Viewfinder view){v=view;}
-    void reset(){pressedTrigger=heldConfirm=-1;}
+    void reset(){pressedTrigger=heldConfirm=-1;heldPanels.clear();}
     private void finishSignature(boolean save){
         if(save){v.kit.signature=v.signing.strip();v.kit.save();}
         v.signing=null;v.overlay.invalidate();
@@ -48,7 +49,10 @@ final class CameraInput {
             v.mount.playing = 0;
             v.mount.dolly(d);
         } else if (v.kit.body==CameraKit.Body.INSTANT)return true;
-        else if ((v.session.af.manual() || v.session.af.mode==Focus.Mode.DMF) && !minecraft.hasControlDown()) v.session.af.ring(dy*(minecraft.hasShiftDown()?.15:1));
+        else if ((v.session.af.manual() || v.session.af.mode==Focus.Mode.DMF) && !minecraft.hasControlDown()){
+            v.cine.cancel();
+            v.session.af.ring(dy*(minecraft.hasShiftDown()?.15:1));
+        }
         else v.zoom(dy*(minecraft.hasShiftDown()?.12:1));
         return true;
     }
@@ -95,7 +99,8 @@ final class CameraInput {
             v.cycleDial(e.button()==GLFW_MOUSE_BUTTON_RIGHT?-1:1);
         } else if (hit == FinderDisplay.AF) v.openMenu(3);
         else if(hit==FinderDisplay.WIND){if(v.kit.remaining()==0)v.openMenu(0);else wind();}
-        else if(hit==FinderDisplay.FINDER)v.finder(v.kit.rangefinder?0:v.waist()?2:1);
+        else if(hit==FinderDisplay.LOUPE)v.toggleLoupe();
+        else if(hit==FinderDisplay.FINDER)v.cycleScreen(1);
         else if(hit==FinderDisplay.PORTRAIT)v.flipFraming();
         else if (hit == FinderDisplay.BAG) v.bag();
         else if (hit == FinderDisplay.LENS) v.openMenu(1);
@@ -138,6 +143,7 @@ final class CameraInput {
         return true;
     }
     boolean keyReleased(KeyEvent event) {
+        if(event.key()>=0)heldPanels.clear(event.key());
         if(event.key()==heldConfirm)heldConfirm=-1;
         if(event.key()==GLFW_KEY_Q && v.mount.rolling>0 || event.key()==GLFW_KEY_E && v.mount.rolling<0){v.mount.rolling=0;return true;}
         v.action.release(event.key());
@@ -158,6 +164,11 @@ final class CameraInput {
         return false;
     }
     boolean handleKey(KeyEvent event) {
+        int code=event.key();
+        if(code==GLFW_KEY_TAB || v.film() && (code==GLFW_KEY_J || code==GLFW_KEY_U)){
+            if(heldPanels.get(code))return true;
+            heldPanels.set(code);
+        }
         // A repeat after closing a panel must not reach the shutter or movement controls.
         boolean confirm=event.key()==GLFW_KEY_SPACE || event.key()==GLFW_KEY_ENTER ||
                 v.album.open && (event.key()==GLFW_KEY_DELETE || event.key()==GLFW_KEY_TAB);
@@ -236,7 +247,7 @@ final class CameraInput {
         if(v.capture.drive()!=null || v.countdown!=0) {
             switch(event.key()) {
                 case GLFW_KEY_ESCAPE, GLFW_KEY_SPACE, GLFW_KEY_ENTER, GLFW_KEY_V -> {
-                    v.countdown=0;v.delayedMovie=false;
+                    v.countdown=0;v.mechanism.cancelLift();v.delayedMovie=false;
                     if(v.capture.drive()!=null) v.capture.stopDrive(event.key()!=GLFW_KEY_ESCAPE);
                 }
                 case GLFW_KEY_H -> v.display=v.display==3?0:3;
@@ -252,14 +263,15 @@ final class CameraInput {
             case GLFW_KEY_D,GLFW_KEY_H -> {v.display=v.display==0?2:0;v.overlay.invalidate();return true;}
             case GLFW_KEY_J -> {v.showMeter();return true;}
             case GLFW_KEY_U -> {if(v.film() && v.kit.filmAutoMeter)v.session.ae.lock(v.meter());else v.showMeter();v.overlay.invalidate();return true;}
-            case GLFW_KEY_N,GLFW_KEY_K,GLFW_KEY_Z,GLFW_KEY_G -> {return true;}
+            case GLFW_KEY_Z -> {v.toggleLoupe();return true;}
+            case GLFW_KEY_K -> {if(v.slr()){v.stopDown=!v.stopDown;v.overlay.invalidate();}return true;}
+            case GLFW_KEY_N,GLFW_KEY_G -> {return true;}
             case GLFW_KEY_COMMA,GLFW_KEY_PERIOD,GLFW_KEY_O,GLFW_KEY_L -> {if(!v.film())return true;}
             case GLFW_KEY_R -> {v.mount.resetPosition();v.session.af.center();v.overlay.invalidate();return true;}
             case GLFW_KEY_1,GLFW_KEY_2,GLFW_KEY_P,GLFW_KEY_F9 -> {return true;}
         }
         switch(event.key()) {
-            case GLFW_KEY_I -> {if(v.kit.body==CameraKit.Body.FILM){v.screen((v.kit.screen+1)%CameraKit.SCREENS.length);v.notify(CameraKit.SCREENS[v.kit.screen]);}return true;}
-            case GLFW_KEY_W -> {if(v.kit.body==CameraKit.Body.FILM){v.finder(v.kit.rangefinder?0:v.waist()?2:1);v.notify(v.kit.rangefinder?"旁轴 · 黄斑":v.waist()?"单反腰平 · 左右反像":"单反眼平");}return true;}
+            case GLFW_KEY_I,GLFW_KEY_W -> {if(v.film())v.cycleScreen(event.key()==GLFW_KEY_I?1:-1);return true;}
             case GLFW_KEY_MINUS,GLFW_KEY_EQUAL -> {if(v.kit.body==CameraKit.Body.FILM && !v.menu)v.adjust(Setting.SHUTTER,event.key()==GLFW_KEY_MINUS?-1:1);return true;}
             case GLFW_KEY_X, GLFW_KEY_F -> {v.bag();v.equipment.show(v.kit.body==CameraKit.Body.FILM?2:5);return true;}
             case GLFW_KEY_Y -> {if(v.kit.body==CameraKit.Body.FILM)v.filmGate(Math.floorMod(v.kit.gate.ordinal()+((event.modifiers()&GLFW_MOD_SHIFT)!=0?-1:1),Gate.values().length));return true;}

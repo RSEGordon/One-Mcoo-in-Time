@@ -31,6 +31,10 @@ final class LogVideo {
         }
     }
 
+    static String exportHint(int height){
+        return height<720?" · PR 转码请核对 BT.709 矩阵":"";
+    }
+
     /** Apply to every final MOV, including stream copies. NCLC has no exact S-Log3 / S-Gamut3.Cine pair. */
     static ProcessBuilder mov(ProcessBuilder builder,CameraCurve curve,Path path,String input){
         if(!input.isEmpty())builder.command().addAll(List.of("-metadata","omt_input_start="+input));

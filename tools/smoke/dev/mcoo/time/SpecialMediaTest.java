@@ -6,15 +6,19 @@ import static org.lwjgl.glfw.GLFW.*;
 final class SpecialMediaTest {
     private static int ticks; private static Viewfinder v; private static int sample; private static boolean waiting;
     private static int phase;
+    private static boolean doubled;
     private static final String TEST="RollLab"+System.currentTimeMillis();
-    private static final boolean CROSS=Boolean.getBoolean("mcoo.crossTest");
+    private static final boolean AGED=Boolean.getBoolean("mcoo.aged");
+    private static final boolean BASE=Boolean.getBoolean("mcoo.baseTest");
+    private static final boolean CROSS=BASE || Boolean.getBoolean("mcoo.crossTest");
     private static final boolean AERO=Boolean.getBoolean("mcoo.aeroTest");
-    private static final Stock[] SAMPLES=CROSS?new Stock[]{Stock.PORTRA,Stock.PORTRA,Stock.E100,Stock.E100}:AERO?new Stock[]{Stock.E100,Stock.AERO}:java.util.Arrays.stream(Stock.values()).filter(s -> s.medium!=Medium.PAPER).toArray(Stock[]::new);
+    private static final Stock[] SAMPLES=BASE?new Stock[]{Stock.PORTRA}:CROSS?new Stock[]{Stock.PORTRA,Stock.PORTRA,Stock.E100,Stock.E100}:AERO?new Stock[]{Stock.E100,Stock.AERO}:java.util.Arrays.stream(Stock.values()).filter(s -> s.medium!=Medium.PAPER).toArray(Stock[]::new);
     private static void check(boolean ok,String s){if(!ok)throw new AssertionError(s+": "+Capture.status);}
     static void tick(Minecraft mc){
         ticks++;
         if(ticks==8){
             FocusDepthTest.run();
+            if(BASE)FilmChemistry.expiry=AGED?15:0;
             setupScene(mc);
         } else if(ticks==(AERO || CROSS?150:75)){
             mc.setScreenAndShow(v=new Viewfinder());v.changeBody(CameraKit.Body.FILM);
@@ -28,7 +32,17 @@ final class SpecialMediaTest {
             if(CROSS){
                 try{
                     if(phase==0){
-                        if(sample==0){
+                        if(sample==1 && !doubled){
+                            FilmRoll.back(v,true);
+                            check(FilmChemistry.repeat!=null,"multi-exposure armed");
+                            doubled=true;v.shutterButton();return;
+                        }
+                        if(sample==1){
+                            check(FilmChemistry.repeat==null && v.kit.remaining()==35,"one frame for two exposures");
+                            FilmRoll.back(v,false);
+                            System.out.println("STABLE multiple exposure and back opening");
+                        }
+                        if(sample==0 && !BASE){
                             if(v.kit.remaining()>0){v.shutterButton();return;}
                         }else{
                             check(v.kit.locked(),"roll loaded");
@@ -48,6 +62,9 @@ final class SpecialMediaTest {
                     if(age==20)v.album.key(GLFW_KEY_ESCAPE);
                     if(age==25)v.album.key(GLFW_KEY_ENTER);
                     if(age==30 && sample%2==1)v.album.key(GLFW_KEY_RIGHT);
+                    if(age==31 && sample==1)v.album.key(GLFW_KEY_RIGHT_BRACKET);
+                    if(age==32 && sample==1)v.album.key(GLFW_KEY_Q);
+                    if(age==33 && sample==1)v.album.key(GLFW_KEY_ENTER);
                     if(age==34 && sample==1)net.minecraft.client.Screenshot.grab(mc.gameDirectory,"first-process.png",mc.gameRenderer.mainRenderTarget(),1,c->{});
                     if(age==38)v.album.key(GLFW_KEY_ENTER);
                     if(age==60 && v.album.processingRoll()){
@@ -56,8 +73,33 @@ final class SpecialMediaTest {
                     }
                     if(age==60){v.album.close();v.playback();}
                     if(age==75)v.album.key(GLFW_KEY_ENTER);
+                    if(age==78 && sample==1)v.album.key(GLFW_KEY_UP);
+                    if(age==80 && sample==1)v.album.key(GLFW_KEY_P);
                     if(age==85 && sample==1)net.minecraft.client.Screenshot.grab(mc.gameDirectory,"reopened-roll.png",mc.gameRenderer.mainRenderTarget(),1,c->{});
-                    if(age<90)return;
+                    if(BASE){
+                        if(age==98 || age==120)v.album.key(GLFW_KEY_N);
+                        if(age==141)v.album.key(GLFW_KEY_RIGHT);
+                        if(age==168)v.album.key(GLFW_KEY_N);
+                        if(age==93 || age==115 || age==160 || age==185)
+                            net.minecraft.client.Screenshot.grab(mc.gameDirectory,(AGED?"aged-":"density-")+age+".png",mc.gameRenderer.mainRenderTarget(),1,c->{});
+                        if(age==186)v.album.key(GLFW_KEY_C);
+                        if(age<205)return;
+                        try(var cuts=java.nio.file.Files.walk(root.resolve("film-cuts"))){
+                            var cut=cuts.filter(path->path.toString().endsWith(".png")).findFirst().orElseThrow();
+                            var image=javax.imageio.ImageIO.read(cut.toFile());
+                            int x=image.getWidth()/2,y=image.getHeight()/2;
+                            check(image.getRGB(x,y)==image.getRGB(1,y) && image.getRGB(x,y)==FilmBase.estimate(Stock.PORTRA,AGED?15:0,FilmProcess.NORMAL,0).color().getRGB(),"unexposed crop matches rebate");
+                            System.out.println("STABLE unexposed crop matches rebate");
+                        }
+                    }
+                    if(age<102)return;
+                    if(sample==1){
+                        try(var scans=java.nio.file.Files.walk(root.resolve("scans"))){
+                            var scan=scans.filter(p->p.toString().endsWith(".png")).findFirst().orElseThrow();
+                            check(javax.imageio.ImageIO.read(scan.toFile()).getColorModel().getComponentSize(0)==16,"16-bit export");
+                            System.out.println("STABLE scanner 16-bit "+scan);
+                        }
+                    }
                     try(var files=java.nio.file.Files.list(root)){
                         var folder=files.filter(FilmRoll::published).findFirst().orElseThrow();
                         check(FilmDesk.crossed(folder)==(sample%2==1),"chosen process");

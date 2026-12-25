@@ -12,11 +12,21 @@ public final class CameraRegression {
     }
 
     private static void exposure() {
+        var paper=Exposure.instant(800,0);
+        check(paper.iso()==800 && paper.stop()==CameraSession.F8 && CameraSession.SPEEDS[paper.speed()]==500,"Instant average meter");
+        check(CameraSession.SPEEDS[Exposure.instant(800,1).speed()]==250,"Instant compensation");
+        check(CameraSession.SPEEDS[Exposure.instant(800,12).speed()]==1,"Instant shutter limit");
+        check(Exposure.finderEv(2,2,false)==0 && Exposure.finderEv(16,2,false)==-.32f
+                && Exposure.finderEv(16,2,true)==-.1f,"Optical screen gain");
+        check(Math.abs(CameraSession.INSTANT_FOCUS-5.34625)<.001,"Instant hyperfocal");
         var meter = new Exposure();
         float[] stops = {0, 2, 2.8f, 4, 5.6f, 8, 16};
         double[] speeds = {0, 1, 15, 30, 60, 125, 250, 500, 1000};
         check(meter.solve(stops,speeds,1,3,1,50,100,0).speed()==6,"reference f/4 ISO100");
         check(meter.solve(stops,speeds,1,3,1,50,100,1).speed()==5,"+1 EV doubles exposure");
+        var dial=CameraSession.SPEEDS;
+        check(dial[meter.solve(stops,dial,1,6,1,50,100,8,1).speed()]==1./15,"film long AE");
+        check(dial[meter.solve(stops,dial,1,6,1,50,100,8).speed()]==1,"digital AE limit");
         meter.mode=Exposure.Mode.M;
         check(meter.solve(stops,speeds,1,4,5,50,320,-4).equals(new Exposure.Reading(4,5,320)),"manual exposure drift");
         meter.autoIso=true;meter.maxIso=Exposure.BASE+3;
@@ -296,7 +306,58 @@ public final class CameraRegression {
             check(!ReplayLensNotes.forLens(chosen).isBlank() && !chosen.lensName().isBlank(),"lens notes "+lens);
         }
     }
+    private static void mediaPhysics(){
+        check(LensBench.mtf(0,.006,4)==1,"MTF at DC");
+        double contrast=LensBench.mtf(80,.006,4);
+        check(contrast>LensBench.mtf(80,.006,16) && contrast<LensBench.mtf(40,.006,4),"diffraction and sampling");
+        check(LensBench.mtf(120,.004,16)==0,"diffraction cutoff");
+        var bench=new LensBench("test",1920,1080,36,50,2,2,3,.1,false,0,0,1,7,1,false,false,1);
+        var sensor=new SensorBench();
+        var base=sensor.sweep(100);
+        var highIso=sensor.sweep(12800);
+        check(Math.abs(base.black()-512)<.1 && base.darkNoise()>0 && Math.abs(base.top()-GrayCard.stops(8/.18))<.01,"dark and saturation");
+        check(base.dr1()>base.dr2() && base.dr2()>base.dr10() && base.dr10()>8 && base.dr1()<16,"paired DR");
+        check(base.grayDb()>highIso.grayDb() && base.dr2()>highIso.dr2(),"ISO noise");
+        check(bench.radial(0)==1 && bench.radial(1)==.9,"relative source radius");
+        var blank=new java.awt.image.BufferedImage(40,24,1);
+        for(var stock:new Stock[]{Stock.PORTRA,Stock.MONO,Stock.E100}){
+            var clear=FilmDesk.baseColor(stock,true,false);
+            check(FilmDesk.emulsion(blank,stock,true).getRGB(20,12)==clear.getRGB(),"unexposed base "+stock);
+            check(FilmDesk.baseColor(stock,true,true).equals(java.awt.Color.BLACK),"positive rebate");
+            check(FilmDesk.baseColor(stock,false,false).equals(java.awt.Color.BLACK),"slide rebate");
+            var lutBase=FilmLab.table(true,stock.mono(),true,FilmLab.Scan.STANDARD,stock);
+            for(int c=0;c<3;c++)check(Math.abs((lutBase[c][0]>>8)-stock.negativeBase().code(c))<=1,"base transmission");
+        }
+        check(!FilmDesk.baseColor(Stock.SUPERIA,true,false).equals(FilmDesk.baseColor(Stock.PORTRA,true,false)),"stock base variation");
+        check(blank.getRGB(20,12)==java.awt.Color.BLACK.getRGB(),"unchanged black scan");
+        check(LensCalibration.extension(50,.1f)==2 && LensCalibration.extension(50,0)==1,"macro exposure");
+        var high=new BayerSensor(6400);
+        check(high.analogGain==32 && high.digitalGain==2,"post conversion gain");
+        var dark=new float[3*256*256];
+        var hot=new BayerSensor(800,60,false).capture(256,256,dark,21);
+        var clean=new BayerSensor(800,60,true).capture(256,256,dark,21);
+        long before=0,after=0;
+        for(int i=0;i<hot.length;i++){if(hot[i]>1200)before++;if(clean[i]>1200)after++;}
+        check(before>0 && after<before,"dark current subtraction");
+        var cold=new PaperProcess(5,3,2,true);
+        check(cold.seconds()>new PaperProcess(21,0,0,false).seconds(),"cold development");
+        var print=new java.awt.image.BufferedImage(324,360,1);
+        cold.finish(print,18,288);
+        int pixel=print.getRGB(19,19);
+        check(print.getRGB(17,19)==0xff000000 && (pixel&255)>0 && (pixel&255)==(pixel>>16&255),"paper border and neutral");
+        var preview=new java.awt.image.BufferedImage(324,360,1);
+        cold.reveal(print,preview,10);
+        check(preview.getRGB(19,19)==pixel,"final instant color");
+        var limited=FilmLab.Scan.STANDARD.nextLimit();
+        check(limited.nextLimit().nextLimit().nextLimit().equals(FilmLab.Scan.STANDARD),"Dmax reset");
+        var lut=FilmLab.table(false,false,false,limited);
+        check(lut[0][0]==lut[0][5000] && lut[0][0]>0,"scan density limit");
+        check(CineControls.speed(24,180)==48 && CineControls.speed(60,90)==240,"cinema angle");
+        check(Math.abs(CineControls.interpolate(1,3,.5)-1.5)<1e-6,"focus pull");
+    }
     public static void main(String[] args) throws Exception {
+        mediaPhysics();
+        FilmRegression.run();
         BayerRegression.run();
         PhotometryRegression.run();
         RangeRegression.run();
@@ -305,6 +366,18 @@ public final class CameraRegression {
         replayLens();replayExposure();
         selection();
         for(var curve:CameraCurve.ALL){
+            for(int n=-48;n<=20;n++){
+                float value=(float)(.18*Math.pow(2,n/6.));
+                double back=curve.decode(curve.signal(value));
+                float code=curve.signal(value);
+                check(Math.abs(curve.signal((float)back)-code)<.00001,curve.id+" signal round trip");
+                if(code==curve.signal(32) || code==curve.signal(0)){
+                    check(back<=value+.00005,curve.id+" clipping onset");
+                }else{
+                    double tolerance=curve.id.equalsIgnoreCase("ACESproxy")?.016:.0005;
+                    check(Math.abs(back-value)<.00005+tolerance*value,curve.id+" round trip "+value+" -> "+back);
+                }
+            }
             float last=-1;float[] pixel=new float[3];
             for(float x:new float[]{0,.001f,.01f,.18f,1,4,16}){
                 curve.transform(x,x,x,pixel,0);float code=pixel[0];

@@ -122,7 +122,10 @@ final class LogRecorder {
             Path video=log?Files.createTempFile(dir,name+"-",".mkv"):audio==null?movie:dir.resolve(name+"_video.mp4");
             if(audio!=null)pcm=Files.createTempFile(dir,"sound-",".pcm");
             if(log)builder.command().addAll(java.util.List.of("-f","image2pipe","pipe:1"));
-            else builder.command().add(video.toString());
+            else {
+                if(audio==null)builder.command().addAll(java.util.List.of("-timecode","00:00:00:00"));
+                builder.command().add(video.toString());
+            }
             process=builder.redirectError(dir.resolve(name+".log").toFile()).start();
             var track=log?new ProResTrack(process,video,w,h,fps):null;
             byte[] packed = new byte[gpu?0:w*h*4];
@@ -162,7 +165,7 @@ final class LogRecorder {
             if(audio!=null || track!=null){
                 var mux=new ProcessBuilder("ffmpeg","-hide_banner","-loglevel","error","-n","-i",video.toString());
                 if(audio!=null)mux.command().addAll(java.util.List.of("-f","s16le","-ar","48000","-ac","2","-i",pcm.toString(),"-c:a",log?"pcm_s16le":"aac"));
-                mux.command().addAll(java.util.List.of("-c:v","copy"));
+                mux.command().addAll(java.util.List.of("-c:v","copy","-timecode","00:00:00:00"));
                 if(track!=null){
                     mux.command().addAll(java.util.List.of("-video_track_timescale",String.valueOf(512*fps)));
                     LogVideo.mov(mux,curve,movie,input);
@@ -171,8 +174,13 @@ final class LogRecorder {
                 if(!process.waitFor(120,TimeUnit.SECONDS) || process.exitValue()!=0)throw new IOException("Mux failed; video retained: "+video);
                 Files.deleteIfExists(video);
             }
+            try {
+                String info="fps,frames,captured,repeats,longest_gap,width,height,curve\n"
+                        +fps+","+count+","+unique+","+(count-unique)+","+longest+","+area.evenWidth()+","+area.evenHeight()+","+(log?curve.id:"display")+"\n";
+                Files.writeString(movie.resolveSibling(movie.getFileName()+".csv"),info,java.nio.file.StandardOpenOption.CREATE_NEW);
+            } catch(IOException ex){LoggerFactory.getLogger("OneMcooInTime").warn("Clip report unavailable",ex);}
             lastSaved=movie;
-            Capture.status = "已保存 " + movie.getFileName();
+            Capture.status = "已保存 " + movie.getFileName()+(log?LogVideo.exportHint(area.evenHeight()):"");
             LoggerFactory.getLogger("OneMcooInTime").info("Video: {} frames, {} captured, {} repeated, longest gap {} slots -> {}",count,unique,count-unique,longest,movie);
         } catch (Exception e) {
             Capture.status = process == null ? "无法启动 FFmpeg，请检查 PATH 和写入权限" : "录制中断，请查看日志";

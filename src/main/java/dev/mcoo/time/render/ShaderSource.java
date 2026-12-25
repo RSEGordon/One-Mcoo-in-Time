@@ -16,6 +16,7 @@ public enum ShaderSource {
     FLASH_LENS("lighting/flash_lens.frag"),
     SEPARATE("optics/depth_layers.frag"),
     FRAGMENT("sensor/image.frag"),
+    FILM_HEAT("sensor/film_heat.frag"),
     VIDEO_LOG("sensor/video_log.frag"),
     PEAKS("optics/peaks.vert"),
     SPRITES("optics/sprites.geom"),
