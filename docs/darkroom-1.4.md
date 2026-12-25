@@ -1,4 +1,4 @@
-# One Mcoo in Time 1.4.0 操作指南
+# One Mcoo in Time 1.4.1 操作指南
 
 ## 从曝光到扫描
 
