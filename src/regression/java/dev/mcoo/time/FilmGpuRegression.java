@@ -40,6 +40,22 @@ public final class FilmGpuRegression {
             glfwMakeContextCurrent(window);
             org.lwjgl.opengl.GL.createCapabilities();
             System.out.println(glGetString(GL_RENDERER));
+            try(var stack=org.lwjgl.system.MemoryStack.stackPush()){
+                var mask=stack.malloc(4);
+                glColorMaski(0,true,true,true,false);
+                glColorMaski(1,false,true,true,true);
+                try(var state=new RenderState()){
+                    for(int i=0;i<4;i++){
+                        glGetBooleani_v(GL_COLOR_WRITEMASK,i,mask);
+                        for(int j=0;j<4;j++)if(mask.get(j)==0)throw new AssertionError("Depth layer channel disabled");
+                    }
+                }
+                glGetBooleani_v(GL_COLOR_WRITEMASK,0,mask);
+                if(mask.get(3)!=0)throw new AssertionError("Editor alpha mask not restored");
+                glGetBooleani_v(GL_COLOR_WRITEMASK,1,mask);
+                if(mask.get(0)!=0 || mask.get(3)==0)throw new AssertionError("Draw buffer masks not isolated");
+                glColorMask(true,true,true,true);
+            }
             BeamSpeedRegression.run();
             FilmHeatRegression.run();
             glDeleteProgram(GpuPrograms.link(PEAKS,SPRITES,LIGHTS));

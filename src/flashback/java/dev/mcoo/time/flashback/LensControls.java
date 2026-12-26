@@ -115,6 +115,24 @@ final class LensControls {
         if(next.automatic() && window)ImGui.textDisabled("AWB · "+McooReplayState.kelvin()+" K");
         return next;
     }
+    private static double axis(String label,String id,double value,float step,float range,String unit){
+        float[] data={(float)value};
+        boolean changed=ImGui.dragFloat(label,data,step,-range,range,"%+.2f "+unit);
+        PhotoKey.mark(id);
+        return changed?data[0]:value;
+    }
+    private static ReplayMovements movements(McooCameraState s){
+        ImGui.separatorText(s.canShift()?"移轴与倾斜":"倾斜焦平面");
+        var m=s.movements();
+        double x=s.canShift()?axis("水平移轴","shiftX",m.shiftX(),.05f,12,"mm"):0;
+        double y=s.canShift()?axis("垂直移轴","shiftY",m.shiftY(),.05f,12,"mm"):0;
+        double tx=axis("水平倾斜","tiltX",m.tiltX(),.01f,8.5f,"°");
+        double ty=axis("垂直倾斜","tiltY",m.tiltY(),.01f,8.5f,"°");
+        double rot=axis("倾斜轴旋转","tiltRotation",m.rotation(),.5f,180,"°");
+        if(ImGui.smallButton("镜头归零"))return ReplayMovements.ZERO;
+        ImGui.separatorText("对焦");
+        return new ReplayMovements(x,y,tx,ty,rot);
+    }
     static Edit edit(McooCameraState s,Runnable picker){
         boolean window=picker!=null;
         if(PhotoKey.marking())ImGui.separatorText("镜头与传感器");
@@ -129,6 +147,10 @@ final class LensControls {
         float[] mm={(float)s.focalLength()},iris={(float)s.aperture()},focus={(float)s.focusDistance()},ev={(float)s.exposureCompensation()};
         if(s.minMm()!=s.maxMm())changed|=ImGui.dragFloat("焦距",mm,.1f,s.minMm(),s.maxMm(),"%.1f mm");
         if(s.minMm()!=s.maxMm())PhotoKey.mark("mm");
+        if(s.canTilt()){
+            var next=movements(s);
+            if(!next.equals(s.movements()))return new Edit(s.withMovements(next),false,null);
+        }
         var af=s.af();var wb=s.whiteBalance();
         var mode=combo("对焦模式",af.mode(),ReplayFocus.Mode.values(),v->v.label);
         PhotoKey.mark("af");
@@ -189,7 +211,7 @@ final class LensControls {
         if(focusChanged)return new Edit(s.focused(focus[0]),true,null);
         if(!changed && field==null)return new Edit(s,false,null);
         var settings=legacy?ReplayExposure.LEGACY:new ReplayExposure(exp,auto,iso[0],nd[0],angle);
-        var next=new McooCameraState(s.lensId(),mm[0],iris[0],s.focusDistance(),time,ev[0],settings,nextAf,nextWb,s.gate()).sanitized();
+        var next=new McooCameraState(s.lensId(),mm[0],iris[0],s.focusDistance(),time,ev[0],settings,nextAf,nextWb,s.gate(),s.movements()).sanitized();
         return new Edit(next,false,field);
     }
 }

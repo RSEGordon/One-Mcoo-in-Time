@@ -76,7 +76,7 @@ public final class LensPanel {
         return new McooCameraState(edited.lensId(),edited.focalLength(),
                 overrides.containsKey(ExposureKeyframe.Field.IRIS)?base.aperture():edited.aperture(),base.focusDistance(),
                 time?base.shutterSpeed():edited.shutterSpeed(),overrides.containsKey(ExposureKeyframe.Field.EV)?base.exposureCompensation():edited.exposureCompensation(),
-                e,edited.af(),base.whiteBalance(),edited.gate()).sanitized();
+                e,edited.af(),base.whiteBalance(),edited.gate(),edited.movements()).sanitized();
     }
     private static boolean putKey(EditorState state,int tick,PhotoKey next){
         return putKey(state,tick,next,null);

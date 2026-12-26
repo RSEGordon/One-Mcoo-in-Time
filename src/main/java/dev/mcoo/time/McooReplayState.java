@@ -10,6 +10,24 @@ public final class McooReplayState {
     private static ReplayLight light;
     private static int frameNumber;
     private static ReplayOptics optics;
+    private static java.util.function.BooleanSupplier lateLights=()->false;
+    private static FrameInput afterLights;
+    public static void lateLights(java.util.function.BooleanSupplier active){lateLights=active;}
+
+    // Iris keeps the opaque depth texture alive through Vector3's lighting pass.
+    // The HDR bridge also requests delivery here so the editor does not have
+    // to replay geometry and capture depth from inside Iris's final draw.
+    static boolean afterEditorLights(){return current!=null && lateLights.getAsBoolean();}
+    public static void finishIris(FrameInput frame){
+        if(afterEditorLights()){
+            afterLights=frame;
+        }else render(frame);
+    }
+    public static void finishLights(){
+        var frame=afterLights;
+        afterLights=null;
+        if(frame!=null)render(frame);
+    }
     private static double fps=60;
     private static ReplayExposure.Reading reading;
     private static int kelvin=5600;
@@ -26,7 +44,7 @@ public final class McooReplayState {
     public static ReplayFilm film(){return film;}
     static int frameNumber(){return frameNumber;}
     static void releaseLight(){if(light!=null)light.close();light=null;}
-    public static void apply(McooCameraState value){current=value;beforeTone=null;filter=ReplayFilter.NONE;film=ReplayFilm.OFF;}
+    public static void apply(McooCameraState value){current=value;beforeTone=null;afterLights=null;filter=ReplayFilter.NONE;film=ReplayFilm.OFF;}
     public static void apply(McooCameraState value,double rate){apply(value);fps=ReplayExposure.fps(rate);}
     public static void apply(McooCameraState value,double rate,ReplayFilter glass){apply(value,rate);filter=glass;}
     public static void apply(McooCameraState value,double rate,ReplayFilter glass,ReplayFilm stock,int frame){

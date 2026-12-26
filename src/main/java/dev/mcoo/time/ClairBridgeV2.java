@@ -22,6 +22,10 @@ final class ClairBridgeV2 implements Listener {
         return () -> ClairHdrApiV2.unregister(bridge);
     }
 
+    // Optional default method in Clair 5.0.1. Older v2 implementations can
+    // still deliver synchronously during the Iris pass.
+    public boolean afterEditorLights(){return replay!=null && McooReplayState.afterEditorLights();}
+
     @Override public Request request(int width,int height) {
         owner=Viewfinder.active();
         requested=null;

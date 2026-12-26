@@ -68,7 +68,12 @@ public final class McooFlashbackKeyframe extends PhotoKey {
                 e.angle()>0 && b.exposure().angle()>0?Math.max(1,sample.applyAsDouble(s->s.exposure().angle())):e.angle());
         return new McooFlashbackChange(new McooCameraState(a.lensId(),sample.applyAsDouble(McooCameraState::focalLength),
                 sample.applyAsDouble(McooCameraState::aperture),sample.applyAsDouble(McooCameraState::focusDistance),
-                sample.applyAsDouble(McooCameraState::shutterSpeed),sample.applyAsDouble(McooCameraState::exposureCompensation),settings,a.af().interpolate(b.af(),t),a.whiteBalance(),a.gate()));
+                sample.applyAsDouble(McooCameraState::shutterSpeed),sample.applyAsDouble(McooCameraState::exposureCompensation),settings,a.af().interpolate(b.af(),t),a.whiteBalance(),a.gate(),
+                new dev.mcoo.time.ReplayMovements(sample.applyAsDouble(s->s.movements().shiftX()),
+                        sample.applyAsDouble(s->s.movements().shiftY()),
+                        sample.applyAsDouble(s->s.movements().tiltX()),
+                        sample.applyAsDouble(s->s.movements().tiltY()),
+                        sample.applyAsDouble(s->s.movements().rotation()))));
     }
     @Override public void edit(Consumer<Consumer<Keyframe>> update){
         if(LensControls.toggle(enabled)){

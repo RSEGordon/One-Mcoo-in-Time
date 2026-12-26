@@ -38,6 +38,11 @@ final class ReplayOptics implements AutoCloseable {
         glUniform1f(uniform(program,"sensorWidth"),s.sensorWidth((double)w/h));
         glUniform1f(uniform(program,"lens"),(float)s.focalLength());
         glUniform1f(uniform(program,"manualFocus"),(float)s.focusDistance());
+        var m=s.movements();
+        double r=Math.toRadians(m.rotation()),tx=Math.tan(Math.toRadians(m.tiltX())),ty=Math.tan(Math.toRadians(m.tiltY()));
+        glUniform2f(uniform(program,"tiltSlope"),(float)(tx*Math.cos(r)-ty*Math.sin(r)),(float)(tx*Math.sin(r)+ty*Math.cos(r)));
+        boolean spot=s.af().mode()!=ReplayFocus.Mode.MF && s.af().area()==ReplayFocus.Area.SPOT;
+        glUniform2f(uniform(program,"focus"),spot?(float)s.af().x():.5f,spot?1-(float)s.af().y():.5f);
         glUniform1f(uniform(program,"aperture"),input.depth()!=0 && p!=null?(float)s.aperture():0);
         glUniform1f(uniform(program,"maxAperture"),s.minAperture());
         glUniform1f(uniform(program,"ev"),(float)s.exposureCompensation());
@@ -102,7 +107,7 @@ final class ReplayOptics implements AutoCloseable {
             var exposure=beforeTone!=null?beforeTone:s.exposure().solve(s,fps,correction);
             if(s.af().continuous() && Double.isFinite(distance) && distance>0)s=s.focused(distance);
             var wb=s.whiteBalance().resolve(awb?meter.awbKelvin():autoK);
-            s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af(),new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,wb.kelvin(),wb.tint()),s.gate());
+            s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af(),new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,wb.kelvin(),wb.tint()),s.gate(),s.movements());
             filter.apply(model);
             int source=input.vanilla() || light==null?0:light.input(w,h);
             nirTexture=light!=null && light.nirProxy()?light.base(w,h):0;

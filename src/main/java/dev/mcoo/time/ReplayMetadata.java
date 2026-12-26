@@ -14,13 +14,14 @@ final class ReplayMetadata implements AutoCloseable {
             if(frame==0){
                 temp=Files.createTempFile(movie.getParent(),".omt-camera-",".csv");
                 out=Files.newBufferedWriter(temp);
-                out.write("frame,time_s,lens,gate,focal_mm,f_number,focus_m,shutter_s,iso,gain_ev,wb_kelvin,tint\n");
+                out.write("frame,time_s,lens,gate,focal_mm,f_number,focus_m,shutter_s,iso,gain_ev,wb_kelvin,tint,shift_x_mm,shift_y_mm,tilt_x_deg,tilt_y_deg,tilt_rotation_deg\n");
             }
             if(out==null)return;
-            var wb=s.whiteBalance();
+            var wb=s.whiteBalance();var m=s.movements();
             out.write(frame+","+frame/rate+","+s.lensId()+","+s.gate()+","+s.focalLength()+","+
                     exposure.aperture()+","+s.focusDistance()+","+exposure.seconds()+","+exposure.iso()+","+
-                    exposure.gainEv()+","+wb.kelvin()+","+wb.tint()+"\n");
+                    exposure.gainEv()+","+wb.kelvin()+","+wb.tint()+","+m.shiftX()+","+m.shiftY()+","+
+                    m.tiltX()+","+m.tiltY()+","+m.rotation()+"\n");
         }catch(IOException e){
             LOG.warn("Cannot record Log camera settings",e);
             close();

@@ -14,6 +14,7 @@ import java.util.*;
 /** Loaded only for Flashback + Vector3. No duplicate key types or editor-owned camera state. */
 public final class Vector3Editor implements PhotoKey.Editor {
     public Vector3Editor(){
+        dev.mcoo.time.McooReplayState.lateLights(ml.mypals.vectorthree.mc.light.LightRenderer::hasLights);
         for(var fields:PhotoChannels.ALL)Channels.register(fields.type,new Spec(fields));
     }
     private record Spec(PhotoChannels fields) implements ChannelSpec<KeyframeChange> {

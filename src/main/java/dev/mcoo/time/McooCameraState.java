@@ -6,7 +6,7 @@ import java.util.Arrays;
 
 /** Camera parameters used by the optional Flashback adapter. Lens identity is held between keys. */
 public record McooCameraState(String lensId,double focalLength,double aperture,double focusDistance,
-                              double shutterSpeed,double exposureCompensation,ReplayExposure exposure,ReplayFocus af,ReplayWhiteBalance whiteBalance,Gate gate) {
+                              double shutterSpeed,double exposureCompensation,ReplayExposure exposure,ReplayFocus af,ReplayWhiteBalance whiteBalance,Gate gate,ReplayMovements movements) {
     /** Active sensor area in millimetres. Flashback still selects the delivery aspect ratio. */
     public enum Gate {
         AUTO("跟随镜头",0,0), FULL("全画幅 · 36 × 24",36,24),
@@ -20,12 +20,22 @@ public record McooCameraState(String lensId,double focalLength,double aperture,d
                             double ev,ReplayExposure exposure,ReplayFocus af,ReplayWhiteBalance wb){
         this(lensId,focalLength,aperture,focusDistance,shutterSpeed,ev,exposure,af,wb,Gate.AUTO);
     }
+    public McooCameraState(String lensId,double focalLength,double aperture,double focusDistance,double shutterSpeed,
+                            double ev,ReplayExposure exposure,ReplayFocus af,ReplayWhiteBalance wb,Gate gate){
+        this(lensId,focalLength,aperture,focusDistance,shutterSpeed,ev,exposure,af,wb,gate,ReplayMovements.ZERO);
+    }
+    public McooCameraState withMovements(ReplayMovements next){
+        return new McooCameraState(lensId,focalLength,aperture,focusDistance,shutterSpeed,exposureCompensation,exposure,af,whiteBalance,gate,next);
+    }
+    public boolean canShift(){return "SHIFT".equals(lensId);}
+    public boolean canTilt(){return canShift() || "TILT50".equals(lensId);}
     public McooCameraState withGate(Gate next){
-        return new McooCameraState(lensId,focalLength,aperture,focusDistance,shutterSpeed,exposureCompensation,exposure,af,whiteBalance,next);
+        return new McooCameraState(lensId,focalLength,aperture,focusDistance,shutterSpeed,exposureCompensation,exposure,af,whiteBalance,next,movements);
     }
     // Older JSON has no exposure field: preserve the original independent EV and depth of field.
     public McooCameraState {
         if(gate==null)gate=Gate.AUTO;
+        movements=movements==null?ReplayMovements.ZERO:movements.forLens(lensId);
         if(exposure==null)exposure=ReplayExposure.LEGACY;
         if(af==null)af=ReplayFocus.MANUAL;
         if(whiteBalance==null)whiteBalance=ReplayWhiteBalance.DEFAULT;
@@ -65,14 +75,14 @@ public record McooCameraState(String lensId,double focalLength,double aperture,d
     };}
     public float minimumFocus(){return Optics.designFor(lens()).minimum();}
     public McooCameraState focused(double metres){
-        return new McooCameraState(lensId,focalLength,aperture,bounded(metres,minimumFocus(),10000,focusDistance),shutterSpeed,exposureCompensation,exposure,af,whiteBalance,gate);
+        return new McooCameraState(lensId,focalLength,aperture,bounded(metres,minimumFocus(),10000,focusDistance),shutterSpeed,exposureCompensation,exposure,af,whiteBalance,gate,movements);
     }
     public McooCameraState withAf(ReplayFocus settings){
-        return new McooCameraState(lensId,focalLength,aperture,focusDistance,shutterSpeed,exposureCompensation,exposure,settings,whiteBalance,gate);
+        return new McooCameraState(lensId,focalLength,aperture,focusDistance,shutterSpeed,exposureCompensation,exposure,settings,whiteBalance,gate,movements);
     }
-    public McooCameraState withWhiteBalance(ReplayWhiteBalance settings){return new McooCameraState(lensId,focalLength,aperture,focusDistance,shutterSpeed,exposureCompensation,exposure,af,settings,gate);}
+    public McooCameraState withWhiteBalance(ReplayWhiteBalance settings){return new McooCameraState(lensId,focalLength,aperture,focusDistance,shutterSpeed,exposureCompensation,exposure,af,settings,gate,movements);}
     public McooCameraState withExposure(double iris,double time,double ev,ReplayExposure settings){
-        return new McooCameraState(lensId,focalLength,iris,focusDistance,time,ev,settings,af,whiteBalance,gate).sanitized();
+        return new McooCameraState(lensId,focalLength,iris,focusDistance,time,ev,settings,af,whiteBalance,gate,movements).sanitized();
     }
     public static String description(String id){return LensSpec.valueOf(id).description;}
     public String description(){return description(lensId);}
@@ -89,7 +99,7 @@ public record McooCameraState(String lensId,double focalLength,double aperture,d
         if(lensId==null || !LENSES.contains(lensId))return defaults();
         var l=lens();double mm=bounded(focalLength,l.min,l.max,50);
         return new McooCameraState(lensId,mm,bounded(aperture,l.maximum((float)mm),maxAperture(),4),
-                bounded(focusDistance,minimumFocus(),10000,10),bounded(shutterSpeed,1./16000,60,1./125),bounded(exposureCompensation,-12,12,0),exposure,af,whiteBalance,gate);
+                bounded(focusDistance,minimumFocus(),10000,10),bounded(shutterSpeed,1./16000,60,1./125),bounded(exposureCompensation,-12,12,0),exposure,af,whiteBalance,gate,movements);
     }
     public McooCameraState lerp(McooCameraState to,double amount){
         var a=this;var b=to;double t=bounded(amount,0,1,0);
@@ -101,7 +111,7 @@ public record McooCameraState(String lensId,double focalLength,double aperture,d
                 angle?mix(e.angle(),next.angle(),t):e.angle());
         return new McooCameraState(a.lensId,mix(a.focalLength,b.focalLength,t),
                 mix(a.aperture,b.aperture,t),mix(a.focusDistance,b.focusDistance,t),
-                mix(a.shutterSpeed,b.shutterSpeed,t),mix(a.exposureCompensation,b.exposureCompensation,t),settings,af.interpolate(b.af,t),a.whiteBalance,a.gate).sanitized();
+                mix(a.shutterSpeed,b.shutterSpeed,t),mix(a.exposureCompensation,b.exposureCompensation,t),settings,af.interpolate(b.af,t),a.whiteBalance,a.gate,a.movements.lerp(b.movements,t)).sanitized();
     }
     private static double mix(double a,double b,double t){return a+(b-a)*t;}
     public String shutterLabel(){return shutterSpeed>=1?String.format(Locale.ROOT,"%.2fs",shutterSpeed):"1/"+Math.round(1/shutterSpeed);}

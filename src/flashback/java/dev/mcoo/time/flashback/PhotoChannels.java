@@ -10,7 +10,8 @@ import java.util.function.Function;
 final class PhotoChannels {
     static final PhotoChannels LENS=new PhotoChannels(McooFlashbackKeyframeType.INSTANCE,
         "enabled","启用","lens","镜头型号","gate","传感器","mm","焦距","af","对焦模式与区域","focus","对焦距离",
-        "mode","曝光模式","auto","自动 ISO","iris","光圈","time","快门","iso","ISO","ev","曝光偏移","nd","ND");
+        "mode","曝光模式","auto","自动 ISO","iris","光圈","time","快门","iso","ISO","ev","曝光偏移","nd","ND",
+        "shiftX","水平移轴","shiftY","垂直移轴","tiltX","水平倾斜","tiltY","垂直倾斜","tiltRotation","倾斜轴旋转");
     static final PhotoChannels FILTER=new PhotoChannels(FilterKeyframe.TYPE,
         "kind","镜前滤镜","grade","规格","strength","星芒强度","preset","摄影配方");
     static final PhotoChannels FILM=new PhotoChannels(FilmKeyframe.TYPE,"stock","胶片模拟","grain","颗粒","halo","光晕");
@@ -48,6 +49,11 @@ final class PhotoChannels {
                 case "iso" -> e.iso();
                 case "ev" -> s.exposureCompensation();
                 case "nd" -> e.nd();
+                case "shiftX" -> s.movements().shiftX();
+                case "shiftY" -> s.movements().shiftY();
+                case "tiltX" -> s.movements().tiltX();
+                case "tiltY" -> s.movements().tiltY();
+                case "tiltRotation" -> s.movements().rotation();
                 default -> throw new IllegalArgumentException(id);
             };
         }
@@ -85,7 +91,12 @@ final class PhotoChannels {
                     s.apply("iso").exposure().iso(),s.apply("nd").exposure().nd(),shutter.exposure().angle());
             return new McooFlashbackChange(new McooCameraState(s.apply("lens").lensId(),s.apply("mm").focalLength(),
                     s.apply("iris").aperture(),s.apply("focus").focusDistance(),shutter.shutterSpeed(),
-                    s.apply("ev").exposureCompensation(),exp,s.apply("af").af(),c.value.whiteBalance(),s.apply("gate").gate()),
+                    s.apply("ev").exposureCompensation(),exp,s.apply("af").af(),c.value.whiteBalance(),s.apply("gate").gate(),
+                    new ReplayMovements(s.apply("shiftX").movements().shiftX(),
+                            s.apply("shiftY").movements().shiftY(),
+                            s.apply("tiltX").movements().tiltX(),
+                            s.apply("tiltY").movements().tiltY(),
+                            s.apply("tiltRotation").movements().rotation())),
                     ((McooFlashbackChange)by.getOrDefault("enabled",c)).enabled);
         }
         if(base instanceof FilmKeyframe.Change){

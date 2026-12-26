@@ -280,6 +280,13 @@ public final class CameraRegression {
         check(cropped.sensorWidth(16./9)==23.5f && cropped.verticalFov(16./9)<standard.verticalFov(16./9),"sensor gate crop");
         check(cropped.focused(3).withLens("FREE").sanitized().gate()==cropped.gate(),"preserve selected sensor");
         check(standard.lerp(cropped,.99).gate()==standard.gate() && standard.lerp(cropped,1).gate()==cropped.gate(),"sensor cut");
+        var moves=new ReplayMovements(10,-9,3,-2,45);
+        var ts=McooCameraState.defaults().withLens("SHIFT").withMovements(moves);
+        check(ts.focused(2).withGate(McooCameraState.Gate.FULL).sanitized().movements().equals(moves),"shift survives focus and gate");
+        check(ts.withMovements(ReplayMovements.ZERO).lerp(ts,.5).movements().equals(new ReplayMovements(5,-4.5,1.5,-1,22.5)),"movements interpolation");
+        check(ts.withLens("TILT50").withMovements(moves).movements().equals(new ReplayMovements(0,0,3,-2,45)),"tilt only");
+        check(ts.withLens("STANDARD").movements().equals(ReplayMovements.ZERO),"no shift leak");
+        check(new ReplayMovements(-14,16,100,Double.NaN,240).equals(new ReplayMovements(-12,12,8.5,0,180)),"movement limits");
         var helios=new McooCameraState("SWIRL",999,1,.01,0,100).sanitized();
         check(helios.focalLength()==58 && helios.aperture()==2 && helios.focusDistance()==.5,"fixed replay lens");
         check(standard.lerp(helios,.99).equals(standard) && standard.lerp(helios,1).equals(helios),"hold until lens cut");

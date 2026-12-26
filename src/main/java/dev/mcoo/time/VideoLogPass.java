@@ -28,7 +28,7 @@ final class VideoLogPass {
             glUniform1i(glGetUniformLocation(program,"sony"),curve.sony()?1:0);
             glUniformMatrix3fv(glGetUniformLocation(program,"primaries"),true,curve.primaries());
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
-            glTexImage2D(GL_TEXTURE_2D,0,GL_R32F,256,33,0,GL_RED,GL_FLOAT,java.util.Arrays.copyOf(curve.samples(),256*33));
+            uploadCurve(curve);
             current=curve;
         }
         glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,sensor);
@@ -38,6 +38,21 @@ final class VideoLogPass {
         glViewport(0,0,targetW,targetH);
         glDrawArrays(GL_TRIANGLES,0,3);
         glViewport(0,0,w,h);
+    }
+    private static void uploadCurve(CameraCurve curve){
+        // Atlas/voxel uploads can leave a row stride or offset larger than this small LUT.
+        // A client-memory upload would then read past the Java array in the GL driver.
+        int[] keys={GL_UNPACK_ALIGNMENT,GL_UNPACK_ROW_LENGTH,GL_UNPACK_SKIP_PIXELS,GL_UNPACK_SKIP_ROWS,GL_UNPACK_SWAP_BYTES};
+        int[] saved=java.util.Arrays.stream(keys).map(k->glGetInteger(k)).toArray();
+        int buffer=glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
+        try{
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+            for(int key:keys)glPixelStorei(key,key==GL_UNPACK_ALIGNMENT?1:0);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_R32F,256,33,0,GL_RED,GL_FLOAT,java.util.Arrays.copyOf(curve.samples(),256*33));
+        }finally{
+            for(int i=0;i<keys.length;i++)glPixelStorei(keys[i],saved[i]);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER,buffer);
+        }
     }
     void resize(){if(target!=0)glDeleteTextures(target);target=0;}
     void close(){resize();if(program!=0)glDeleteProgram(program);if(table!=0)glDeleteTextures(table);program=table=0;current=null;}

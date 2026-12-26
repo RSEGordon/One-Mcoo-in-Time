@@ -37,7 +37,7 @@ abstract class FinalFrame {
             }
             var input=new FrameInput(renderTargets.getDepthTextureNoTranslucents() instanceof GlTexture tex?tex.glId():0,
                     net.irisshaders.iris.uniforms.CapturedRenderingState.INSTANCE.getGbufferProjection(),false,material);
-            if(view==null){dev.mcoo.time.McooReplayState.render(input);return;}
+            if(view==null){dev.mcoo.time.McooReplayState.finishIris(input);return;}
             view.focusFrame();
             Capture.expose(view,input);
             view.preview(input);

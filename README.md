@@ -1,5 +1,7 @@
 # One Mcoo in Time
 
+**[1.4.2 回放镜头与导出](docs/replay-1.4.2.md)** · 新增移轴和倾斜关键帧，修复窗口恢复时的 Log 尺寸变化。与 Clair 5.1.1 配套使用时，灯光先完成合成，再进入回放镜头和 Log 输出。
+
 **[1.4.1 更新公告](docs/release-1.4.1.md)** · 修复 Vector3 回放导出崩溃，支持同格再曝光、批量冲洗、16 位扫描、视频监看和回放逐帧参数。见 [操作指南](docs/darkroom-1.4.md) · [测试与限制](docs/1.4-validation.md) · [上一版公告](docs/release-1.3.4.md)。
 
 Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录像。默认拍 PNG 和标准 MP4，专业模式可录制 S-Log3，静态照片可选 [Bayer RAW](docs/bayer-raw.md)、JPEG、Linear DNG、EXR 及同帧组合。**[1.3.3 胶卷、镜头与光影标定](docs/film-and-lens-audit.md)** · **[1.3.2 光影输入标定与动态范围](docs/calibration.md)** · [Log 拍摄与后期检查单](docs/filming-notes.md) · [胶卷与镜头模型复核](docs/film-and-lens-audit.md) · **[1.3.1 的 Log 和 RAW 标定](docs/photometry.md)** · **[1.3.0 更新说明](docs/release-1.3.0.md)** · Flashback 回放支持选择传感器画幅。安装兼容的 Vector3 后，可在属性面板分别给焦距、光圈和曝光等参数打关键帧。
