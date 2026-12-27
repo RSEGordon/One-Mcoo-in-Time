@@ -369,7 +369,7 @@ public final class Viewfinder extends Screen {
         layers.reset();
     }
     float maxAperture() { return kit.body==CameraKit.Body.INSTANT?8f:kit.lens.maximum(mm()); }
-    private boolean fixedIris(){return kit.body==CameraKit.Body.INSTANT || kit.lens==LensSpec.MIRROR || kit.lens==LensSpec.PIPE;}
+    boolean fixedIris(){return kit.body==CameraKit.Body.INSTANT || kit.lens==LensSpec.MIRROR || kit.lens==LensSpec.PIPE;}
     float[] stops(){
         if(kit.lens==LensSpec.PIPE)return PIPE_STOPS;
         if(fixedIris())return FIXED;

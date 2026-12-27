@@ -1,5 +1,7 @@
 # One Mcoo in Time
 
+**[1.4.5 更新公告](docs/release-1.4.5.md)** · 在 [HiOre 模组中心打开快速拍摄](#hiore-快速拍摄)，或在 Flashback 导出时开启[星轨延时](docs/flashback.md#星轨延时)。请同时更新 [HiOre 2.0](https://github.com/McooServers/HiOre/releases/tag/v26.70.90%2B26.2) 至 26.70.90 或更高版本。
+
 **[1.4.2 回放镜头与导出](docs/replay-1.4.2.md)** · 新增移轴和倾斜关键帧，修复窗口恢复时的 Log 尺寸变化。与 Clair 5.1.1 配套使用时，灯光先完成合成，再进入回放镜头和 Log 输出。
 
 **[1.4.1 更新公告](docs/release-1.4.1.md)** · 修复 Vector3 回放导出崩溃，支持同格再曝光、批量冲洗、16 位扫描、视频监看和回放逐帧参数。见 [操作指南](docs/darkroom-1.4.md) · [测试与限制](docs/1.4-validation.md) · [上一版公告](docs/release-1.3.4.md)。
@@ -12,6 +14,8 @@ Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录
 
 **[Flashback 镜头轨道（实验版）](docs/flashback.md)**：适配 Flashback 0.43.6。暂停回放，在「窗口 → One Mcoo 镜头」中添加镜头轨道，选择 MF、AF-S、AF-C 或 DMF。支持中心、广域和单点，Ctrl + 左键选点。新镜头默认 M + Auto ISO、180° 快门角度。独立滤镜轨道可切换黑柔、白柔、星光镜和摄影配方。请先备份编辑工程。
 
+使用兼容的 Complementary 光影时，在 Flashback 导出窗口的「视频选项」里开启[星轨延时](docs/flashback.md#星轨延时)，可调旋转角度、中心位置和柔和度。原生相机和 One Mcoo 镜头都支持。
+
 **F7 裁切**：照片和视频都可以点「裁切」或按 C。选比例，拖动边角调整范围，拖框内移动，点「确认」或按空格应用。按 Esc 放弃本次调整。回到监控台后点「另存」生成副本。
 
 **快捷确认**：器材库、菜单、色彩、滤镜、相册和裁切界面支持空格或 Enter，也可以左键点对应按钮。输入签名和备注时，空格照常输入，左键保存。取景快门、运动相机跳跃、闪光灯开关和视频播放保留原来的空格操作。
@@ -22,12 +26,20 @@ Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录
 
 [功能总览](docs/features14.md) · [综合验收报告](docs/acceptance14.md) · [1.1.x 开发手记](docs/blog113.md) · [论坛项目介绍](docs/forum14.md)
 
-1. 安装 Fabric Loader 0.19.3、Fabric API 和 HiOre 26.56.79（MC 26.2 版本，OpenGL）。需要光影或 RAW 时另装 Sodium 0.9.1 与 Iris 1.11.2。
+1. 安装 Fabric Loader 0.19.3、Fabric API 和 [HiOre 2.0](https://github.com/McooServers/HiOre/releases/tag/v26.70.90%2B26.2)（26.70.90 起，MC 26.2 版本，OpenGL）。升级时移出旧版 HiOre。需要光影或 RAW 时另装 Sodium 0.9.1 与 Iris 1.11.2。
 2. 在世界中按 **F8** 直接打开电子取景器，可在按键设置中重新绑定。未装 Iris 或未启用光影时可用 PNG、JPEG 和 MP4；DNG、EXR 和 S-Log3 需匹配 HDR 配置。
 3. 按空格拍照。默认保存到当前游戏实例的 `OneMcooInTime/`。按 Tab 打开 MENU，按 X 调出当前预设的快捷菜单。
 4. **B → 输出** 可以修改照片格式、录像模式、帧率、录像长边、录像长宽比和焦外质感。点选条目循环切换，完成后保存。恢复默认只重置输出页，保留机身、镜头和胶卷余量。
 5. **/ 常用功能** 随机身变化。下方调整界面大小：自动或 85%–200%，Ctrl + 加减号调整，Ctrl + 0 恢复自动。小窗口限制最大比例以保证菜单可用。
 6. **Backspace → 单图**：服主开启挂画或印图后按 **B** 装裱，**F4** 编辑签名。横片下方落款，竖片左侧竖签，近方形居中。按 **M** 查看原版地图色板预览并确认印图；靠近空展示框按 **F9** 两次上传或取下挂画。两项权限分别生效。旧 `one-mcoo-map-server` 不受新开关控制，请移除并重启。
+
+### HiOre 快速拍摄
+
+进入世界，按 HiOre 的「模组中心」键（默认 **H**），点白色光圈图标的 **One Mcoo in Time**。旧实例会沿用之前的按键设置。也可以从取景器的「HiOre 快速拍摄」菜单项进入。载具录像期间先停录。
+
+- 在画面上右键拖动调整构图，变焦镜头可用滚轮改变焦距。数码相机可左键点选对焦位置。右侧选择曝光模式，用加减按钮或在对应行滚动调节数值。
+- 选择格式后点「拍摄」或按空格。快拍的格式只在本次面板生效。兼容 HDR 光影下可以选择 Linear DNG、Bayer RAW、EXR 或 DNG + EXR，均附带同帧 PNG。胶片和拍立得按当前胶卷或相纸拍摄，手动过片时点「过片上弦」或按 V。
+- 顶部可进入器材库、相册、影像监控台或输出目录设置。点「进入取景器」或按相机键（默认 **F8**）继续使用当前机位和曝光参数。Esc 返回游戏。
 
 ## 机身类型与数码菜单样式
 
@@ -368,7 +380,7 @@ v1 包含主光束、镜面、折射与反射光束及光斑。亮度为相对�
 
 ## 开发
 
-使用 JDK 25。把对应的 Fabric API 完整包、HiOre、Iris 和 `clair-de-mcoo-3.3.0+mc26.2.jar` 放入 `libs/`，或传入 `-PmodsDir=路径` 指定依赖目录。Clair 仅作编译依赖，也可通过 `-PclairJar=路径` 单独指定。构建产物位于 `build/libs/`。
+使用 JDK 25。把对应的 Fabric API 完整包、`hiore2.0-26.70.90+26.2.jar`、Iris 和 `clair-de-mcoo-3.3.0+mc26.2.jar` 放入 `libs/`，或传入 `-PmodsDir=路径` 指定依赖目录。可用 `-PhioreJar=路径` 和 `-PclairJar=路径` 单独指定编译依赖。构建产物位于 `build/libs/`。
 
 发行版另传 `-PflashbackJar=路径`（Flashback 0.43.6）及 `-Pvector3Jar=路径`（Vector3 1.5.0+mc26.2.r1）。若相邻的 `Vector3-26.2/build/libs/` 已有该版本，可省略后者。两项依赖仅用于编译，运行时按安装情况启用。仅编译基础客户端时不需要这两个模组。
 

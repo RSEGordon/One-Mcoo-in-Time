@@ -384,6 +384,7 @@ public final class CameraRegression {
     }
 
     public static void main(String[] args) throws Exception {
+        StarTrailRegression.run();
         nativeReplayMetadata();
         mediaPhysics();
         FilmRegression.run();

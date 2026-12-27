@@ -1,17 +1,63 @@
 package dev.mcoo.time.flashback;
 
+import com.google.common.collect.MapMaker;
 import com.moulberry.flashback.combo_options.ExportProjection;
+import com.moulberry.flashback.configuration.FlashbackConfigV1;
 import com.moulberry.flashback.exporting.ExportSettings;
+import com.moulberry.flashback.state.EditorState;
 import dev.mcoo.time.ReplayLog;
+import dev.mcoo.time.ReplayStarTrails;
+import dev.mcoo.time.ReplayStarTrails.Settings;
 import imgui.moulberry90.ImGui;
-import java.util.WeakHashMap;
+import java.util.Map;
 
-/** Bind the choice to the submitted settings so a queued export cannot inherit the next job's curve. */
+/** Each queued job gets its own immutable snapshot of the export controls. */
 public final class LogExport {
-    private static final WeakHashMap<ExportSettings,Integer> jobs=new WeakHashMap<>();
+    private record Options(int curve,Settings trails){}
+    // Weak identity keys keep otherwise identical queued settings independent.
+    private static final Map<ExportSettings,Options> jobs=new MapMaker().weakKeys().makeMap();
     private static volatile int selected=-1;
+    private static volatile boolean trails;
+    private static volatile Settings controls=Settings.DEFAULT;
     private LogExport(){}
-    public static void draw(){
+    private static String unavailable(ExportProjection projection,boolean transparent,boolean sky){
+        if(projection!=ExportProjection.PERSPECTIVE)return "请使用透视投影";
+        if(transparent)return "请关闭透明背景";
+        if(!sky)return "请开启天空渲染";
+        if(!ReplayStarTrails.available())return "当前光影不支持";
+        return null;
+    }
+    private static void drawTrails(EditorState state,FlashbackConfigV1 config){
+        if(ImGui.checkbox("星轨延时##omtTrails",trails))trails=!trails;
+        if(ImGui.isItemHovered())ImGui.setTooltip("星轨随导出进度增长。请用不透明透视画面，选择晴朗夜空。\n支持普通视频、图片序列和 Log，无需镜头轨道。");
+        if(!trails)return;
+        ImGui.sameLine();
+        if(ImGui.button("星轨设置##omtOrbit"))ImGui.openPopup("omtOrbitSettings");
+        var video=config.internalExport;
+        var reason=unavailable(video.projection,video.transparentBackground,state.replayVisuals.renderSky);
+        if(reason!=null){
+            ImGui.sameLine();
+            ImGui.textColored(1f,.6f,.2f,1f,reason);
+        }
+        if(!ImGui.beginPopup("omtOrbitSettings"))return;
+        try{
+            ImGui.textUnformatted("星轨延时");
+            ImGui.textDisabled("首帧左上角为原点，负角度反转方向。");
+            float[] angle={controls.degrees()},x={controls.x()},y={controls.y()},soft={controls.softness()};
+            ImGui.pushItemWidth(ImGui.getFontSize()*13f);
+            ImGui.sliderFloat("旋转角度",angle,-90,90,"%+.1f°");
+            ImGui.sliderFloat("中心 X",x,0,100,"%.1f%%");
+            ImGui.sliderFloat("中心 Y",y,0,100,"%.1f%%");
+            ImGui.sliderFloat("柔和度",soft,0,100,"%.0f%%");
+            ImGui.popItemWidth();
+            controls=new Settings(angle[0],x[0],y[0],soft[0]);
+            if(ImGui.button("恢复默认"))controls=Settings.DEFAULT;
+            ImGui.sameLine();
+            if(ImGui.button("完成"))ImGui.closeCurrentPopup();
+        }finally{ImGui.endPopup();}
+    }
+    public static void draw(EditorState state,FlashbackConfigV1 config){
+        drawTrails(state,config);
         var curves=ReplayLog.CURVES;
         if(ImGui.beginCombo("另存 Log MOV",selected<0?"关闭":curves.get(selected))){
             if(ImGui.selectable("关闭",selected<0))selected=-1;
@@ -25,18 +71,28 @@ public final class LogExport {
             if(!ReplayLog.available())ImGui.textColored(1f,.6f,.2f,1f,"当前光影无可用线性输入，无法另存 Log");
         }
     }
-    public static void remember(ExportSettings settings){bind(settings,selected);}
-    public static synchronized void bind(ExportSettings settings,int index){
-        if(settings!=null && index>=0)jobs.put(settings,index);
+    public static void remember(ExportSettings settings){bind(settings,selected,trails?controls:null);}
+    public static void bind(ExportSettings settings,int index){bind(settings,index,null);}
+    public static void bind(ExportSettings settings,int index,Settings orbit){
+        if(settings==null)return;
+        if(index<0 && orbit==null)jobs.remove(settings);
+        else jobs.put(settings,new Options(index,orbit));
     }
     public static synchronized boolean begin(ExportSettings settings){
-        Integer choice=jobs.remove(settings);if(choice==null)return false;
+        var options=jobs.remove(settings);if(options==null)return false;
+        if(settings.projection()!=ExportProjection.PERSPECTIVE || settings.transparent()){
+            if(options.curve>=0)ReplayLog.unavailable("仅支持不透明透视画面");
+            return false;
+        }
+        if(options.trails!=null){
+            var reason=unavailable(settings.projection(),settings.transparent(),settings.editorState().replayVisuals.renderSky);
+            if(reason==null)ReplayStarTrails.begin(options.trails);
+            else org.slf4j.LoggerFactory.getLogger("OneMcooInTime").warn("跳过星轨延时，{}",reason);
+        }
+        if(options.curve<0)return false;
         var path=settings.output();String name=path.getFileName().toString();
         int extension=name.lastIndexOf('.');
         var base=settings.container().isImageSequence()?path.resolve("OneMcoo"):path.resolveSibling(extension>0?name.substring(0,extension):name);
-        if(settings.projection()!=ExportProjection.PERSPECTIVE || settings.transparent()){
-            ReplayLog.unavailable("仅支持不透明透视画面");return false;
-        }
-        ReplayLog.start(base,choice,settings.resolutionX(),settings.resolutionY(),settings.framerate());return true;
+        ReplayLog.start(base,options.curve,settings.resolutionX(),settings.resolutionY(),settings.framerate());return true;
     }
 }

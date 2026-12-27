@@ -10,6 +10,8 @@ import java.util.Set;
 public final class OptionalMixins implements IMixinConfigPlugin {
     public boolean shouldApplyMixin(String target,String mixin){
         var loader=FabricLoader.getInstance();
+        if(mixin.endsWith(".SkySourceMixin") || mixin.endsWith(".SkyUniformsMixin"))
+            return loader.isModLoaded("flashback") && loader.isModLoaded("iris");
         if(mixin.endsWith(".ReplayFontMixin"))return loader.getModContainer("flashback")
                 .map(m->m.getMetadata().getVersion().getFriendlyString().split("[+]")[0].equals("0.43.6")).orElse(false);
         if(mixin.endsWith(".ReplayVoxyStorageMixin"))return loader.isModLoaded("flashback") && loader.isModLoaded("voxy");

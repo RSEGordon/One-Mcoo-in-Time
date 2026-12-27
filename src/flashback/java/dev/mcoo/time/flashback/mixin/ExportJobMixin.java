@@ -7,6 +7,7 @@ import com.moulberry.flashback.exporting.ExportJob;
 import com.moulberry.flashback.exporting.ExportSettings;
 import com.moulberry.flashback.ext.WindowExt;
 import dev.mcoo.time.ReplayLog;
+import dev.mcoo.time.ReplayStarTrails;
 import dev.mcoo.time.flashback.LogExport;
 import dev.mcoo.time.flashback.LensSampler;
 import net.minecraft.client.Minecraft;
@@ -23,10 +24,15 @@ abstract class ExportJobMixin {
     @WrapMethod(method="run")
     private void omt$run(Operation<Void> original){
         LensSampler.startExport();
-        boolean log=LogExport.begin(settings),done=false;
-        try{dev.mcoo.time.flashback.ExportScope.running=true;original.call();done=true;}
+        boolean log=false,done=false;
+        try{
+            log=LogExport.begin(settings);
+            dev.mcoo.time.flashback.ExportScope.running=true;
+            original.call();done=true;
+        }
         finally{
             dev.mcoo.time.flashback.ExportScope.running=false;
+            ReplayStarTrails.finish();
             if(log)ReplayLog.finish(done && writtenFrames==progressOutOf,writtenFrames,
                     settings.recordAudio() && !settings.container().isImageSequence()?settings.output():null);
         }
@@ -44,7 +50,7 @@ abstract class ExportJobMixin {
     }
     // Flashback 0.43.6: render calls 0/1 are dummy frames and cubemap faces. 2 is the actual perspective frame.
     @Inject(method="doExport",at=@At(value="INVOKE",ordinal=2,target="Lcom/moulberry/flashback/exporting/ExportJob;render(Lcom/mojang/blaze3d/pipeline/RenderTarget;Lnet/minecraft/client/DeltaTracker$Timer;)V"))
-    private void omt$arm(CallbackInfo ci){ReplayLog.arm();}
+    private void omt$arm(CallbackInfo ci){ReplayLog.arm();ReplayStarTrails.arm(progressOutOf);}
     @Inject(method="finishFrameNormal",at=@At("HEAD"))
-    private void omt$submit(CallbackInfoReturnable<Boolean> cir){ReplayLog.commit();LensSampler.nextFrame();}
+    private void omt$submit(CallbackInfoReturnable<Boolean> cir){ReplayStarTrails.commit();ReplayLog.commit();LensSampler.nextFrame();}
 }
