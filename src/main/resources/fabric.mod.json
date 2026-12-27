@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "one_mcoo_in_time",
   "name": "One Mcoo in Time",
-  "description": "用数码相机、胶片机或拍立得拍照，搭配不同的镜头和滤镜。冲洗胶卷、录制延时视频，还能把照片挂在墙上。",
+  "description": "用数码相机、胶片机或拍立得拍照，搭配不同的镜头和滤镜。支持快拍、延时摄影和胶卷冲洗，还能把照片挂上墙。",
   "icon": "assets/one_mcoo_in_time/icon.png",
   "version": "${version}",
   "authors": ["RSEGordon"],

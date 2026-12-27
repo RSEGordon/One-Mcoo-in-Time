@@ -1,6 +1,8 @@
 # One Mcoo in Time
 
-**[1.4.5 更新公告](docs/release-1.4.5.md)** · 在 [HiOre 模组中心打开快速拍摄](#hiore-快速拍摄)，或在 Flashback 导出时开启[星轨延时](docs/flashback.md#星轨延时)。请同时更新 [HiOre 2.0](https://github.com/McooServers/HiOre/releases/tag/v26.70.90%2B26.2) 至 26.70.90 或更高版本。
+**[1.4.6 更新公告](docs/release-1.4.6.md)** · 在 HiOre 模组中心搜「快拍」或「摄影」，点击白色光圈图标就能进入[快速拍摄](#hiore-快速拍摄)。推荐使用 [HiOre 26.70.98](https://github.com/McooServers/HiOre/releases/tag/v26.70.98%2B26.2)，仍兼容 26.70.90。
+
+**[1.4.5 更新公告](docs/release-1.4.5.md)** · 在 HiOre 模组中心打开快速拍摄，或在 Flashback 导出时开启[星轨延时](docs/flashback.md#星轨延时)。
 
 **[1.4.2 回放镜头与导出](docs/replay-1.4.2.md)** · 新增移轴和倾斜关键帧，修复窗口恢复时的 Log 尺寸变化。与 Clair 5.1.1 配套使用时，灯光先完成合成，再进入回放镜头和 Log 输出。
 
@@ -26,7 +28,7 @@ Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录
 
 [功能总览](docs/features14.md) · [综合验收报告](docs/acceptance14.md) · [1.1.x 开发手记](docs/blog113.md) · [论坛项目介绍](docs/forum14.md)
 
-1. 安装 Fabric Loader 0.19.3、Fabric API 和 [HiOre 2.0](https://github.com/McooServers/HiOre/releases/tag/v26.70.90%2B26.2)（26.70.90 起，MC 26.2 版本，OpenGL）。升级时移出旧版 HiOre。需要光影或 RAW 时另装 Sodium 0.9.1 与 Iris 1.11.2。
+1. 安装 Fabric Loader 0.19.3、Fabric API 和 [HiOre 2.0](https://github.com/McooServers/HiOre/releases/tag/v26.70.98%2B26.2)（26.70.90 起，MC 26.2 版本，OpenGL）。升级时移出旧版 HiOre。需要光影或 RAW 时另装 Sodium 0.9.1 与 Iris 1.11.2。
 2. 在世界中按 **F8** 直接打开电子取景器，可在按键设置中重新绑定。未装 Iris 或未启用光影时可用 PNG、JPEG 和 MP4；DNG、EXR 和 S-Log3 需匹配 HDR 配置。
 3. 按空格拍照。默认保存到当前游戏实例的 `OneMcooInTime/`。按 Tab 打开 MENU，按 X 调出当前预设的快捷菜单。
 4. **B → 输出** 可以修改照片格式、录像模式、帧率、录像长边、录像长宽比和焦外质感。点选条目循环切换，完成后保存。恢复默认只重置输出页，保留机身、镜头和胶卷余量。
