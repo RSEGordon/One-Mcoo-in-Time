@@ -24,8 +24,9 @@ abstract class ExportJobMixin {
     private void omt$run(Operation<Void> original){
         LensSampler.startExport();
         boolean log=LogExport.begin(settings),done=false;
-        try{original.call();done=true;}
+        try{dev.mcoo.time.flashback.ExportScope.running=true;original.call();done=true;}
         finally{
+            dev.mcoo.time.flashback.ExportScope.running=false;
             if(log)ReplayLog.finish(done && writtenFrames==progressOutOf,writtenFrames,
                     settings.recordAudio() && !settings.container().isImageSequence()?settings.output():null);
         }

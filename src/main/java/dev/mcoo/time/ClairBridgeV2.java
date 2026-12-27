@@ -35,6 +35,10 @@ final class ClairBridgeV2 implements Listener {
             var filter=McooReplayState.filter();
             float power=s==null?0:filter.diffraction(McooReplayState.aperture(),s.minAperture());
             var glass=power>0?new Lens(filter.spikes(),power,Math.min(2f,.55f+.7f*power)):null;
+            if(s==null && dev.mcoo.irisaddon.IrisAddonConfig.starburstEnabled()){
+                requested=new Request(SCENE|BLOOM|STARS,null);
+                return requested;
+            }
             requested=new Request(SCENE|BLOOM|(glass!=null?STARS|(sources?SOURCES:0):0),glass);
             return requested;
         }
@@ -72,7 +76,7 @@ final class ClairBridgeV2 implements Listener {
             points[i*4]=s.u(); points[i*4+1]=s.v();
             points[i*4+2]=s.depthBlocks(); points[i*4+3]=s.radiusPixels();
         }
-        boolean diffraction=req.lens()!=null && req.lens().intensity()>0;
+        boolean diffraction=req.wants(STARS) && (req.lens()==null || req.lens().intensity()>0);
         layers.consume(w,h,compose?base:0,frame.scene(),frame.bloom(),frame.stars(),frame.visibility(),count,replay!=null?replay.optics:owner.session.optics,diffraction);
     }
 }
