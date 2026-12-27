@@ -186,8 +186,8 @@ final class FinderDisplay {
                     side=(int)Math.round(w*(double)frame.x()/(2*frame.x()+frame.width()));
                     top=(int)Math.round(h*(double)frame.y()/(2*frame.y()+frame.height()));
                 }else{
-                    side=Math.max(0,(int)((w-h*v.cropRatio())/2));
-                    top=Math.max(0,(int)((h-w/v.cropRatio())/2));
+                    side=cropSide(v);
+                    top=cropTop(v);
                 }
                 g.setColor(new Color(0,0,0,v.rf()?72:212));
                 g.fillRect(0,0,side,h);g.fillRect(w-side,0,side,h);
@@ -318,16 +318,13 @@ final class FinderDisplay {
             g.drawLine(w/2+d,h/2-12,w/2+d,h/2+12);
         }
     }
+    private int cropSide(Viewfinder v){return Math.max(0,(int)((w-h*v.cropRatio())/2));}
+    private int cropTop(Viewfinder v){return Math.max(0,(int)((h-w/v.cropRatio())/2));}
     private void brightLines(Viewfinder v){
-        // A finder window 36 mm left and 18 mm above the taking lens.
-        double span=v.horizontalSpan()*Math.max(.1,v.session.af.plane);
-        int dx=(int)Math.round(Math.min(w*.06,w*.036/span));
-        int dy=(int)Math.round(Math.min(h*.06,w*.018/span));
-        int fw=(int)Math.min(w,h*v.cropRatio()),fh=(int)Math.min(h,w/v.cropRatio());
-        // Only existing overscan is visible. Keep the marks on screen on narrow crops.
+        // The finder looks through the taking lens. Only the second image in
+        // the rangefinder patch has parallax (assist.frag). Match the crop mask.
+        int left=cropSide(v),top=cropTop(v),fw=w-2*left,fh=h-2*top;
         int inset=Math.max(3,Math.min(fw,fh)/50);
-        int left=(w-fw)/2+Math.min(dx,(w-fw)/2+inset-2);
-        int top=(h-fh)/2+Math.min(dy,(h-fh)/2+inset-2);
         int len=Math.min(fw,fh)/8;
         for(int sign:new int[]{-1,1})for(int vertical:new int[]{-1,1}){
             int x=left+(sign<0?inset:fw-inset),y=top+(vertical<0?inset:fh-inset);

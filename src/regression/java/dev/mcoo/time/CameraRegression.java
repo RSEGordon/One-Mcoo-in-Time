@@ -274,6 +274,26 @@ public final class CameraRegression {
         check(custom.kelvin()==12000 && custom.tint()==15,"WB bounds");
         check(key.withWhiteBalance(custom).focused(4).whiteBalance().equals(custom),"WB preserved while focusing");
     }
+    private static void replayPicking(){
+        var optics=new Optics();
+        for(var lens:LensSpec.values()){
+            optics.profile(lens,false);
+            var camera=McooCameraState.defaults().withLens(lens.name()).focused(.1);
+            var projection=ReplayProjection.of(camera,optics,1706,900);
+            var point=projection.pick(new org.joml.Vector4f(.5f,.5f,0,1),0);
+            if(lens==LensSpec.FISH)check(Math.abs(point.x-2f/7)<1e-6,"diagonal fisheye radius");
+            if(lens==LensSpec.MACRO)check(Math.abs(point.x-.5f/1.12f)<1e-6,"macro focus extension");
+            if(!projection.warped())check(point.x==.5f && point.y==.5f,"perspective unchanged "+lens);
+            // A positive shift in the matrix should not reverse the vertical
+            // movement of the ray when Flashback flips Y after unprojection.
+            var p=new org.joml.Matrix4f().perspective((float)Math.toRadians(camera.verticalFov(1706./900)),
+                    1706f/900,.05f,1000f).translateLocal(-.17f,.21f,0);
+            var ray=projection.pick(new org.joml.Vector4f(.5f,.5f,0,1),p.m21()).mul(new org.joml.Matrix4f(p).invert());
+            ray.y=-ray.y;
+            ray.mul(p);
+            check(Math.abs(ray.x/ray.w-point.x)<1e-5 && Math.abs(ray.y/ray.w+point.y)<1e-5,"shifted ray "+lens);
+        }
+    }
     private static void replayLens(){
         var standard=McooCameraState.defaults();
         var cropped=standard.withGate(McooCameraState.Gate.APS_C);
@@ -393,7 +413,7 @@ public final class CameraRegression {
         RangeRegression.run();
         GalleryDirectRegression.run();
         MountRegression.run();
-        replayLens();replayExposure();
+        replayLens();replayPicking();replayExposure();
         selection();
         for(var curve:CameraCurve.ALL){
             for(int n=-48;n<=20;n++){

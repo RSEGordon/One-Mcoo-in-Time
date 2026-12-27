@@ -15,16 +15,17 @@ final class ReplayOptics implements AutoCloseable {
     private int probe,focusTarget;
     private int nirTexture;
     private final ReplayMeter meter=new ReplayMeter();
-    record Result(ReplayExposure.Reading exposure,double focus,int kelvin){}
+    record Result(ReplayExposure.Reading exposure,double focus,int kelvin,ReplayProjection projection){}
     private final Optics model=new Optics();
     private LensSpec last;
+    private ReplayProjection projection;
     private boolean logged;
     private static int uniform(int program,String name){return glGetUniformLocation(program,name);}
     private void parameters(int program,McooCameraState s,FrameInput input){
         glUseProgram(program);
         var p=input.projection();var lens=s.lens();
-        if(last!=lens){model.profile(lens,false);last=lens;}
-        glUniform1i(uniform(program,"scene"),0);glUniform1i(uniform(program,"depthMap"),1);
+        projection.bind(program);
+        glUniform1i(uniform(program,"depthMap"),1);
         glUniform1i(uniform(program,"nirScene"),14);
         glUniform1i(uniform(program,"nirMaskAvailable"),nirTexture!=0?1:0);
         glUniform1i(uniform(program,"foliageMaterial"),15);
@@ -32,12 +33,9 @@ final class ReplayOptics implements AutoCloseable {
         // active pack has passed the NIR material contract check.
         glUniform1i(uniform(program,"foliageMaterialAvailable"),input.material()!=0 && IrisReplay.nirProxyAvailable()?1:0);
         glUniform1i(uniform(program,"grade"),3);
-        glUniform4f(uniform(program,"tile"),1,1,0,0);
         if(p!=null)glUniform2f(uniform(program,"projection"),p.m22(),p.m32());
         glUniform1i(uniform(program,"reverseDepth"),input.vanilla() && p!=null && p.m32()>0?1:0);
         glUniform1f(uniform(program,"sensorWidth"),s.sensorWidth((double)w/h));
-        glUniform1f(uniform(program,"lens"),(float)s.focalLength());
-        glUniform1f(uniform(program,"manualFocus"),(float)s.focusDistance());
         var m=s.movements();
         double r=Math.toRadians(m.rotation()),tx=Math.tan(Math.toRadians(m.tiltX())),ty=Math.tan(Math.toRadians(m.tiltY()));
         glUniform2f(uniform(program,"tiltSlope"),(float)(tx*Math.cos(r)-ty*Math.sin(r)),(float)(tx*Math.sin(r)+ty*Math.cos(r)));
@@ -50,7 +48,6 @@ final class ReplayOptics implements AutoCloseable {
         glUniform1i(uniform(program,"blades"),s.blades());
         glUniform1f(uniform(program,"irisCurve"),model.curve());
         glUniform1f(uniform(program,"catEye"),model.cat*.1f);
-        glUniform1f(uniform(program,"breathing"),model.breath*.1f);
         float pupil=s.minAperture()/(float)s.aperture();
         glUniform1f(uniform(program,"swirl"),lens.swirl()*pupil);
         glUniform1f(uniform(program,"fieldCurve"),lens.curvature()*pupil);
@@ -59,7 +56,6 @@ final class ReplayOptics implements AutoCloseable {
         boolean vintage=McooReplayState.film().enabled() || lens.curvature()>0 || lens==LensSpec.MFOPAL;
         glUniform1f(uniform(program,"veiling"),vintage?lens.veiling()*pupil*pupil:0);
         glUniform1f(uniform(program,"glassWarmth"),!vintage?0:lens==LensSpec.TAK50?.09f:lens==LensSpec.FD35?.05f:0);
-        glUniform1i(uniform(program,"fisheye"),lens==LensSpec.FISH?1:0);
         glUniform1i(uniform(program,"ninja"),lens.ninja()?1:0);
         glUniform1i(uniform(program,"pipeLens"),lens==LensSpec.PIPE?1:0);
         glUniform1i(uniform(program,"neutralStreak"),lens==LensSpec.SATURN35?1:0);
@@ -78,7 +74,7 @@ final class ReplayOptics implements AutoCloseable {
     }
     Result draw(McooCameraState s,FrameInput input,double fps,ReplayFocus pick,ReplayExposure.Reading beforeTone,ReplayFilter filter,double autoK,ReplayFilm film,ReplayLight light){
         var target=Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        if(!(target.getColorTexture() instanceof GlTexture color) || target.width<1 || target.height<1)return new Result(null,Double.NaN,5600);
+        if(!(target.getColorTexture() instanceof GlTexture color) || target.width<1 || target.height<1)return new Result(null,Double.NaN,5600,null);
         try(var ignored=new RenderState()){
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
             if(image==0){
@@ -94,6 +90,8 @@ final class ReplayOptics implements AutoCloseable {
             glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,w,h);glGenerateMipmap(GL_TEXTURE_2D);
             glActiveTexture(GL_TEXTURE1);glBindSampler(1,0);glBindTexture(GL_TEXTURE_2D,input.depth());
             glViewport(0,0,w,h);glBindVertexArray(vao);glDisablei(GL_BLEND,0);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glDisable(GL_SCISSOR_TEST);
+            if(last!=s.lens()){last=s.lens();model.profile(last,false);}
+            projection=ReplayProjection.of(s,model,w,h);
             var af=pick!=null?pick:s.af().continuous()?s.af():null;
             double correction=0,distance=Double.NaN;
             boolean meterDisplay=beforeTone==null && s.exposure().metered();
@@ -105,7 +103,10 @@ final class ReplayOptics implements AutoCloseable {
                 attach(color.glId());glViewport(0,0,w,h);
             }
             var exposure=beforeTone!=null?beforeTone:s.exposure().solve(s,fps,correction);
-            if(s.af().continuous() && Double.isFinite(distance) && distance>0)s=s.focused(distance);
+            if(s.af().continuous() && Double.isFinite(distance) && distance>0){
+                s=s.focused(distance);
+                projection=ReplayProjection.of(s,model,w,h);
+            }
             var wb=s.whiteBalance().resolve(awb?meter.awbKelvin():autoK);
             s=new McooCameraState(s.lensId(),s.focalLength(),exposure.aperture(),s.focusDistance(),exposure.seconds(),beforeTone!=null?0:exposure.gainEv(),s.exposure(),s.af(),new ReplayWhiteBalance(ReplayWhiteBalance.Mode.CUSTOM,wb.kelvin(),wb.tint()),s.gate(),s.movements());
             filter.apply(model);
@@ -132,7 +133,7 @@ final class ReplayOptics implements AutoCloseable {
                 logged=true;
                 org.slf4j.LoggerFactory.getLogger("OneMcooInTime").info("Replay lens: {}x{}, depth={}, Iris HDR profile={}",w,h,input.depth()!=0,IrisReplay.supportsHdr());
             }
-            return new Result(exposure,distance,wb.kelvin());
+            return new Result(exposure,distance,wb.kelvin(),projection);
         }
     }
     private void bindLinear(int source){
@@ -209,6 +210,7 @@ final class ReplayOptics implements AutoCloseable {
             for(int i=0;i<keys.length;i++)glPixelStorei(keys[i],saved[i]);
         }
     }
+    void finishOverlay(ReplayProjection projection){ReplayOverlay.finish(projection,fbo,vao);}
     public void close(){
         mist.close();glDeleteTextures(glow);if(stars!=0)glDeleteProgram(stars);
         glDeleteTextures(focusTarget);if(probe!=0)glDeleteProgram(probe);

@@ -210,7 +210,6 @@ final class Optics {
             default -> throw new AssertionError(control);
         }
     }
-    private final Path directory = FabricLoader.getInstance().getConfigDir().resolve("one_mcoo_in_time/luts");
     private List<Path> files = List.of();
     private Path file;
     CubeLut lut;
@@ -249,6 +248,7 @@ final class Optics {
     }
 
     void scan() throws IOException {
+        Path directory=FabricLoader.getInstance().getConfigDir().resolve("one_mcoo_in_time/luts");
         Files.createDirectories(directory);
         try (var paths = Files.list(directory)) {
             files = paths.filter(Files::isRegularFile).filter(p -> p.toString().toLowerCase(Locale.ROOT).endsWith(".cube"))

@@ -10,6 +10,7 @@ public final class McooReplayState {
     private static ReplayLight light;
     private static int frameNumber;
     private static ReplayOptics optics;
+    private static ReplayProjection projection;
     private static java.util.function.BooleanSupplier lateLights=()->false;
     private static FrameInput afterLights;
     public static void lateLights(java.util.function.BooleanSupplier active){lateLights=active;}
@@ -28,6 +29,15 @@ public final class McooReplayState {
         var frame=afterLights;
         afterLights=null;
         if(frame!=null)render(frame);
+        if(projection!=null)optics.finishOverlay(projection);
+    }
+    static boolean needsOverlay(){
+        // A pending HDR/film pass may replace the display image entirely.
+        // Hold that layer aside too, then composite once with the resolved focus.
+        return !failed && current!=null && (afterLights!=null || projection!=null && projection.warped());
+    }
+    public static org.joml.Vector4f pickRay(org.joml.Vector4f ndc,float shiftY){
+        return projection==null?ndc:projection.pick(ndc,current.canShift()?shiftY:0);
     }
     private static double fps=60;
     private static ReplayExposure.Reading reading;
@@ -45,7 +55,10 @@ public final class McooReplayState {
     public static ReplayFilm film(){return film;}
     static int frameNumber(){return frameNumber;}
     static void releaseLight(){if(light!=null)light.close();light=null;}
-    public static void apply(McooCameraState value){current=value;beforeTone=null;afterLights=null;filter=ReplayFilter.NONE;film=ReplayFilm.OFF;}
+    public static void apply(McooCameraState value){
+        current=value;beforeTone=null;afterLights=null;filter=ReplayFilter.NONE;film=ReplayFilm.OFF;
+        projection=null;ReplayOverlay.discard();
+    }
     public static void apply(McooCameraState value,double rate){apply(value);fps=ReplayExposure.fps(rate);}
     public static void apply(McooCameraState value,double rate,ReplayFilter glass){apply(value,rate);filter=glass;}
     public static void apply(McooCameraState value,double rate,ReplayFilter glass,ReplayFilm stock,int frame){
@@ -60,6 +73,7 @@ public final class McooReplayState {
     public static void cancelFocus(){pick=null;}
     public static void reset(){
         apply(null);pick=null;reading=null;distance=Double.NaN;failed=linearApplied=linearFailed=false;
+        ReplayOverlay.reset();
         if(optics!=null)optics.close();optics=null;
         if(linear!=null)linear.close();linear=null;
         releaseLight();
@@ -124,7 +138,7 @@ public final class McooReplayState {
             double autoK=beforeTone!=null && current.whiteBalance().automatic()?linear.awbKelvin():Double.NaN;
             var result=optics.draw(current,frame,fps,p==null?null:p.focus,beforeTone,filter,autoK,film,light);
             beforeTone=null;
-            reading=result.exposure();distance=result.focus();kelvin=result.kelvin();
+            reading=result.exposure();distance=result.focus();kelvin=result.kelvin();projection=result.projection();
             if(p!=null)p.result.accept(distance);
         }catch(RuntimeException ex){
             failed=true;

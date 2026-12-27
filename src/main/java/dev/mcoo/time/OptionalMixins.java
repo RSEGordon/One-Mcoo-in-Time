@@ -16,6 +16,10 @@ public final class OptionalMixins implements IMixinConfigPlugin {
                 .map(m->m.getMetadata().getVersion().getFriendlyString().split("[+]")[0].equals("0.43.6")).orElse(false);
         if(mixin.endsWith(".ReplayVoxyStorageMixin"))return loader.isModLoaded("flashback") && loader.isModLoaded("voxy");
         if(mixin.endsWith(".StandalonePhotoTrackMixin"))return loader.isModLoaded("flashback") && !loader.isModLoaded("vector3");
+        if(mixin.endsWith(".ReplayRayMixin"))return loader.isModLoaded("flashback")
+                && (target.startsWith("com.moulberry.") || loader.isModLoaded("vector3"));
+        if(mixin.endsWith(".Vector3OverlayMixin") || mixin.endsWith(".Vector3OverlayAlphaMixin"))
+            return loader.isModLoaded("flashback") && loader.isModLoaded("vector3") && loader.isModLoaded("emergency_exit");
         if(mixin.endsWith(".Vector3LightingMixin") || mixin.endsWith(".Vector3LensMenuMixin") || mixin.endsWith(".Vector3AlbedoMixin")
                 || mixin.endsWith(".Vector3DispatcherAccessor") || mixin.endsWith(".Vector3FrameAccessor"))
             return loader.isModLoaded("flashback") && loader.isModLoaded("vector3");

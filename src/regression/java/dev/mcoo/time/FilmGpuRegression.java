@@ -57,6 +57,7 @@ public final class FilmGpuRegression {
                 glColorMask(true,true,true,true);
             }
             BeamSpeedRegression.run();
+            ReplayProjectionRegression.run();
             FilmHeatRegression.run();
             glDeleteProgram(GpuPrograms.link(PEAKS,SPRITES,LIGHTS));
             short[] data=new short[96*64*4];
