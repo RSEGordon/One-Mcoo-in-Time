@@ -362,7 +362,29 @@ public final class CameraRegression {
         check(CineControls.speed(24,180)==48 && CineControls.speed(60,90)==240,"cinema angle");
         check(Math.abs(CineControls.interpolate(1,3,.5)-1.5)<1e-6,"focus pull");
     }
+    private static void nativeReplayMetadata() throws Exception {
+        var dir=Files.createTempDirectory("omt-log-mixed");
+        var movie=dir.resolve("sample.mov");
+        var csv=ReplayMetadata.sidecar(movie);
+        try(var metadata=new ReplayMetadata()){
+            var camera=McooCameraState.defaults();
+            metadata.append(movie,0,60,null,null);
+            metadata.append(movie,1,60,camera,camera.exposure().solve(camera,60,0));
+            metadata.append(movie,2,60,null,null);
+            metadata.publish(movie);
+            var lines=Files.readAllLines(csv);
+            check(lines.size()==4 && lines.stream().allMatch(line->line.split(",",-1).length==17),"mixed Log CSV columns");
+            check(lines.get(1).endsWith(",Flashback"+",".repeat(14))
+                    && lines.get(2).split(",")[2].equals(camera.lensId())
+                    && lines.get(3).endsWith(",Flashback"+",".repeat(14)),"native frames must not inherit lens data");
+        }finally{
+            Files.deleteIfExists(csv);
+            Files.deleteIfExists(dir);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        nativeReplayMetadata();
         mediaPhysics();
         FilmRegression.run();
         BayerRegression.run();

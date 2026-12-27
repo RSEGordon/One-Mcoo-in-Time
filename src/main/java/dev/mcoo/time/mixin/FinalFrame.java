@@ -28,7 +28,7 @@ abstract class FinalFrame {
     private void time$finish(CallbackInfo ci) {
         var view = Viewfinder.active();
         try {
-            if(view==null && dev.mcoo.time.McooReplayState.current()==null)return;
+            if(view==null && !dev.mcoo.time.McooReplayState.needsFrame())return;
             int material=0;
             if(renderTargets.getRenderTargetCount()>6 && renderTargets.get(6)!=null) {
                 var target=renderTargets.get(6);

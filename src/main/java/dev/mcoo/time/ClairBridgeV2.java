@@ -31,9 +31,9 @@ final class ClairBridgeV2 implements Listener {
         requested=null;
         if(replay!=null){
             var s=McooReplayState.current();
-            if(owner!=null || s==null || replay.base(width,height)==0)return null;
+            if(owner!=null || !McooReplayState.needsFrame() || replay.base(width,height)==0)return null;
             var filter=McooReplayState.filter();
-            float power=filter.diffraction(McooReplayState.aperture(),s.minAperture());
+            float power=s==null?0:filter.diffraction(McooReplayState.aperture(),s.minAperture());
             var glass=power>0?new Lens(filter.spikes(),power,Math.min(2f,.55f+.7f*power)):null;
             requested=new Request(SCENE|BLOOM|(glass!=null?STARS|(sources?SOURCES:0):0),glass);
             return requested;

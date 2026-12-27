@@ -53,14 +53,37 @@ public final class ReplayLog {
         }
         return sensor;
     }
+    // With no lens track, read the lit scene directly. Never attach the
+    // integer packing target to Minecraft's display framebuffer.
+    private int nativeFbo,nativeVao;
+    void packNative(int source,int w,int h){
+        if(source==0)throw new IllegalStateException("未收到本帧 Iris 线性画面");
+        try(var ignored=new dev.mcoo.time.render.RenderState()){
+            if(nativeFbo==0){nativeFbo=glGenFramebuffers();nativeVao=glGenVertexArrays();}
+            glBindFramebuffer(GL_FRAMEBUFFER,nativeFbo);
+            glBindVertexArray(nativeVao);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+            glDisablei(GL_BLEND,0);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glDisable(GL_SCISSOR_TEST);
+            glActiveTexture(GL_TEXTURE0);glBindSampler(0,0);glBindTexture(GL_TEXTURE_2D,source);
+            int min=glGetTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER);
+            try{pack(null,null,source,w,h);}
+            finally{
+                glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,source);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,min);
+            }
+        }
+    }
     private McooCameraState camera;
     private ReplayExposure.Reading exposure;
     void pack(McooCameraState camera,ReplayExposure.Reading exposure){
+        pack(camera,exposure,sensor,width,height);
+    }
+    private void pack(McooCameraState camera,ReplayExposure.Reading exposure,int source,int width,int height){
         this.camera=camera;
         this.exposure=exposure;
         boolean ssaa=width==frame.width()*2 && height==frame.height()*2;
         if(!ssaa && (width!=frame.width() || height!=frame.height()))throw new IllegalStateException("输出尺寸与线性画面不符");
-        pass.draw(curve,sensor,width,height,frame,ssaa);
+        pass.draw(curve,source,width,height,frame,ssaa);
         int pack=glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
         int[] keys={GL_PACK_SKIP_PIXELS,GL_PACK_SKIP_ROWS,GL_PACK_ROW_LENGTH,GL_PACK_SWAP_BYTES,GL_PACK_ALIGNMENT};
         int[] saved=java.util.Arrays.stream(keys).map(k->glGetInteger(k)).toArray();
@@ -78,7 +101,7 @@ public final class ReplayLog {
         var j=active();if(j==null)return;
         j.armed=false;
         try{
-            if(!j.received)throw new IOException("缺少线性画面，请确认全段镜头轨道生效且光影兼容");
+            if(!j.received)throw new IOException("缺少线性画面，请检查 Iris 光影是否支持线性采集");
             j.movie.write(j.bytes,j.camera,j.exposure);
         }catch(IOException e){j.failure=e;}
     }
@@ -90,7 +113,7 @@ public final class ReplayLog {
             var path=movie.finish(expected,audio);
             status="Log 已保存："+path.getFileName()+LogVideo.exportHint(j.frame.evenHeight());LOG.info("Replay Log: {} frames -> {}",expected,path);
         }catch(Exception e){report(e);}finally{
-            j.pass.close();j.transfer.close();glDeleteTextures(j.sensor);
+            j.pass.close();j.transfer.close();glDeleteTextures(j.sensor);glDeleteFramebuffers(j.nativeFbo);glDeleteVertexArrays(j.nativeVao);
             if(!McooReplayState.film().enabled())McooReplayState.releaseLight();
         }
     }

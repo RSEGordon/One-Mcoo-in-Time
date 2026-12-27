@@ -17,7 +17,8 @@ public final class McooReplayState {
     // Iris keeps the opaque depth texture alive through Vector3's lighting pass.
     // The HDR bridge also requests delivery here so the editor does not have
     // to replay geometry and capture depth from inside Iris's final draw.
-    static boolean afterEditorLights(){return current!=null && lateLights.getAsBoolean();}
+    public static boolean needsFrame(){return current!=null || ReplayLog.active()!=null;}
+    static boolean afterEditorLights(){return needsFrame() && lateLights.getAsBoolean();}
     public static void finishIris(FrameInput frame){
         if(afterEditorLights()){
             afterLights=frame;
@@ -72,8 +73,8 @@ public final class McooReplayState {
         glUniform3f(gain,0,0,0);
         beforeTone=null;
         var log=ReplayLog.active();
-        if(current==null || failed || !film.enabled() && log==null)releaseLight();
-        if(current==null || failed)return;
+        if(log==null && (current==null || failed || !film.enabled()))releaseLight();
+        if(current==null ? log==null : failed)return;
         if(film.enabled() || log!=null){
             try{
                 if(light==null)light=new ReplayLight();
@@ -83,7 +84,7 @@ public final class McooReplayState {
                 org.slf4j.LoggerFactory.getLogger("OneMcooInTime").warn("Linear replay input unavailable",e);
             }
         }
-        if(linearFailed || current.exposure().mode()==ReplayExposure.Mode.LEGACY)return;
+        if(current==null || linearFailed || current.exposure().mode()==ReplayExposure.Mode.LEGACY)return;
         try{
             double correction=0;
             if(current.exposure().metered() || current.whiteBalance().automatic()){
@@ -104,7 +105,18 @@ public final class McooReplayState {
         }
     }
     public static void render(FrameInput frame){
-        if(current==null || failed)return;
+        if(current==null){
+            var log=ReplayLog.active();
+            if(log==null)return;
+            try{
+                var target=net.minecraft.client.Minecraft.getInstance().gameRenderer.mainRenderTarget();
+                int source=light==null?0:light.input(target.width,target.height);
+                log.packNative(source,target.width,target.height);
+            }catch(RuntimeException ex){log.fail(ex);}
+            finally{if(light!=null)light.clear();}
+            return;
+        }
+        if(failed)return;
         try{
             if(optics==null)optics=new ReplayOptics();
             var p=pick;pick=null;

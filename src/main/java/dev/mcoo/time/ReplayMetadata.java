@@ -17,6 +17,10 @@ final class ReplayMetadata implements AutoCloseable {
                 out.write("frame,time_s,lens,gate,focal_mm,f_number,focus_m,shutter_s,iso,gain_ev,wb_kelvin,tint,shift_x_mm,shift_y_mm,tilt_x_deg,tilt_y_deg,tilt_rotation_deg\n");
             }
             if(out==null)return;
+            if(s==null){
+                out.write(frame+","+frame/rate+",Flashback"+",".repeat(14)+"\n");
+                return;
+            }
             var wb=s.whiteBalance();var m=s.movements();
             out.write(frame+","+frame/rate+","+s.lensId()+","+s.gate()+","+s.focalLength()+","+
                     exposure.aperture()+","+s.focusDistance()+","+exposure.seconds()+","+exposure.iso()+","+

@@ -94,7 +94,7 @@ OMT 保存摄影关键帧的属性标记、分组标识和速度曲线。仅含 
 
 ## 另存 S-Log3 等 Log 视频
 
-1. 启用支持线性采集的 Iris 光影，确保整个导出区间都有生效的 One Mcoo 镜头。使用透视投影和不透明背景。另存功能需要系统 PATH 中的 `ffmpeg`，并需要 `prores_aw` 编码器。
+1. 启用支持线性采集的 Iris 光影，1.4.3 起可以直接使用 Flashback 原生相机。未启用 One Mcoo 镜头的帧保留原生视角，直接记录线性画面和可用的 Clair 灯光，不附加镜头效果。相机 CSV 中这些帧标记为 Flashback，镜头参数留空。使用透视投影和不透明背景。另存功能需要系统 PATH 中的 `ffmpeg`，并需要 `prores_aw` 编码器。
 2. 打开 Flashback 导出窗口，在**视频选项 → 另存 Log MOV** 选择曲线和色域。默认关闭。共用摄影主模组的 35 种组合，包括 S-Log3 / S-Gamut3.Cine、S-Log3 / S-Gamut3、LogC3、LogC4、C-Log3、V-Log、F-Log2 和 Apple Log。
 3. 正常导出。Flashback 保留原先选定的成片或序列，One Mcoo 在同一目录另存 **ProRes 422 HQ、10-bit、视频电平** 的 `.mov`。例如 `shot.mp4` 旁会有 `shot_SLog3_SGamut3Cine.mov`。图片序列目录内使用 `OneMcoo_曲线名.mov`。重名时增加序号。导出后在镜头窗口查看状态。
 4. Log 取自 Iris 色调映射前的浮点画面，按线性 Rec.709 / D65 输入转换到所选工作色域。曝光、景深、镜前滤镜参与成像。摄影配方、界面和字幕不烘焙到 Log。没有完整线性输入时跳过 Log 文件，保留 Flashback 原导出。序列另存的 MOV 无声；视频开启录音时从 Flashback 成片取音轨。
