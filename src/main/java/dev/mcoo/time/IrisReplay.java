@@ -46,6 +46,16 @@ final class IrisReplay implements AutoCloseable {
                 +(p.automatic()==null?" / inputEV="+p.level()/1000.:" / chartV1 RGBmEV="+p.automatic().encode())+" / trimEV="+trimThirds+"/3";
     }
     static boolean compatiblePack() {return !profileId().isEmpty();}
+    // This is deliberately separate from PROFILES. A point-star pass does not
+    // imply that we can capture calibrated linear colour from the same pack.
+    static StarTrailShader.Mode starMode(){
+        if(shaders() && Iris.getPipelineManager().getPipelineNullable() instanceof StarTrailShader.SkyPipeline sky)
+            return sky.omt$starMode();
+        return StarTrailShader.Mode.NONE;
+    }
+    static boolean supportsStarTrails(){
+        return starMode()!=StarTrailShader.Mode.NONE;
+    }
     /** The private replay texture alpha carries a material-derived NIR proxy when true. */
     static boolean nirProxyAvailable() {return nirProxy && compatiblePack();}
     private static final org.slf4j.Logger LOG = LoggerFactory.getLogger("OneMcooInTime");

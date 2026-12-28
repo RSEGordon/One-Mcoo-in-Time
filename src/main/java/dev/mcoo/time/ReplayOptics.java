@@ -202,6 +202,8 @@ final class ReplayOptics implements AutoCloseable {
             boolean spot=focus!=null && focus.area()==ReplayFocus.Area.SPOT;
             glUniform1i(uniform(probe,"validDepth"),focus!=null && frame.depth()!=0 && frame.projection()!=null?1:0);
             glUniform1i(uniform(probe,"spot"),spot?1:0);
+            boolean center=focus!=null && focus.continuous() && focus.area()==ReplayFocus.Area.CENTER;
+            glUniform1i(uniform(probe,"centerContinuous"),center?1:0);
             if(spot)glUniform2f(uniform(probe,"focus"),(float)focus.x(),1-(float)focus.y());
             glDrawArrays(GL_TRIANGLES,0,3);
             glReadPixels(0,0,ReplayMeter.W,ReplayMeter.H,GL_RGBA,GL_FLOAT,meter.pixels());

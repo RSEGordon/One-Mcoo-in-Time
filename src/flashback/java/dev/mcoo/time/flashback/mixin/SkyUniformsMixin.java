@@ -20,6 +20,8 @@ abstract class SkyUniformsMixin {
             var state=CapturedRenderingState.INSTANCE;
             return ReplayStarTrails.orbit(state.getGbufferProjection(),state.getGbufferModelView());
         });
+        uniforms.uniform1f(PER_FRAME,"omtStarMesh",(FloatSupplier)()->ReplayStarTrails.drawMesh()?1:0);
+        uniforms.uniform1f(PER_FRAME,"omtStarWorld",(FloatSupplier)ReplayStarTrails::worldMode);
         uniforms.uniform1f(PER_FRAME,"omtStarSoftness",(FloatSupplier)ReplayStarTrails::softness);
     }
 }

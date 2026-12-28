@@ -12,9 +12,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value=ProgramSource.class,remap=false)
 abstract class SkySourceMixin {
     @Shadow public abstract String getName();
+    @Shadow public abstract net.irisshaders.iris.shaderpack.programs.ProgramSet getParent();
     @Inject(method="getFragmentSource",at=@At("RETURN"),cancellable=true)
     private void omt$stars(CallbackInfoReturnable<Optional<String>> result){
-        if("gbuffers_skybasic".equals(getName()))
-            result.setReturnValue(result.getReturnValue().map(StarTrailShader::prepare));
+        String program=getName();
+        if(!StarTrailShader.skyProgram(program))return;
+        String source=result.getReturnValue().orElse(null);
+        if(source==null)return;
+        String adapted=StarTrailShader.prepare(getParent(),program,source);
+        if(adapted!=source)result.setReturnValue(Optional.of(adapted));
     }
 }
