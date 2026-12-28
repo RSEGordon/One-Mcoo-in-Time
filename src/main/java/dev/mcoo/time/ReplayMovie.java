@@ -76,7 +76,7 @@ final class ReplayMovie implements AutoCloseable {
             publish(source,dest);
             retained=null;
             metadata.publish(dest);
-            try{curve.writeLut(output.getParent().resolve("LUTs"));}
+            try{curve.writeLut(output.getParent().resolve("LUTs"),false);}
             catch(IOException e){org.slf4j.LoggerFactory.getLogger("OneMcooInTime").warn("Cannot write monitoring LUT",e);}
             return dest;
         }finally{if(!source.equals(temporary) && !source.equals(retained))Files.deleteIfExists(source);}

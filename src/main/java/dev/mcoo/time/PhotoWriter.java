@@ -1,5 +1,7 @@
 package dev.mcoo.time;
 
+import java.io.IOException;
+
 import org.slf4j.LoggerFactory;
 import java.awt.image.BufferedImage;
 import java.nio.file.*;
@@ -79,13 +81,18 @@ final class PhotoWriter {
                     if(stock!=null && stock.medium==Medium.PAPER){InstantPrint.present(print,stock.name,process);Mechanism.eject();}
                 }
                 kit.expose(stock,gate);
+                String warning="";
                 if (data != null) {
                     var frame=StillFrame.of(exrW,exrH,ratio,scale);
                     float[] rgb=frame.resolve(data);
                     if(output==Format.LOG_TIFF){
                         var logDir=dir.resolve("Log");Files.createDirectories(logDir);
                         LogTiff.write(logDir.resolve(name+"_"+curve.id+".tif"),frame.width(),frame.height(),rgb,curve,warmth,tint,metadata.hdrInput());
-                        curve.writeLut(logDir.resolve("LUTs"));
+                        try{curve.writeLut(logDir.resolve("LUTs"),true);}
+                        catch(IOException ex){
+                            LOG.warn("Monitoring LUT unavailable",ex);
+                            warning=" · 监看 LUT 未写入";
+                        }
                     }
                     if (output == Format.EXR || output == Format.EXR_ONLY || output == Format.BOTH)
                         Exr.write(dir.resolve(name + ".exr"),frame.width(),frame.height(),rgb,metadata,tint);
@@ -100,7 +107,7 @@ final class PhotoWriter {
                     for (float v : data) if (Float.isFinite(v)) peak = Math.max(peak, v);
                     LOG.info("{} {} RGB peak: {}, Clair HDR: {}", name, output, peak, clair);
                 }
-                status = "已保存 " + (series?dir.getFileName()+"/":"") + name + (clair ? " · Clair HDR" : "");
+                status = "已保存 " + (series?dir.getFileName()+"/":"") + name + (clair ? " · Clair HDR" : "") + warning;
             } catch (Exception e) {
                 if(stock!=null)recovered=false;
                 status = "写入失败，请查看 latest.log";

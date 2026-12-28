@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Only the worker writes to FFmpeg; the render thread never waits on the pipe. */
 final class LogRecorder {
+    static final String REPORT_HEADER="fps,frames,captured,repeats,longest_gap,width,height,curve";
     final int fps;
     final boolean log;
     final boolean lapse;
@@ -115,7 +116,6 @@ final class LogRecorder {
                 builder.command().addAll(java.util.List.of("-vf","vflip,"+crop+"pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv"));
             }
             if(log) {
-                curve.writeLut(dir.resolve("LUTs"));
                 builder.command().addAll(java.util.List.of("-c:v","prores_aw","-profile:v","3","-pix_fmt","yuv422p10le"));
             } else builder.command().addAll(java.util.List.of("-c:v","libx264","-preset","superfast","-crf","17",
                     "-pix_fmt","yuv420p","-movflags","+faststart"));
@@ -175,12 +175,19 @@ final class LogRecorder {
                 Files.deleteIfExists(video);
             }
             try {
-                String info="fps,frames,captured,repeats,longest_gap,width,height,curve\n"
+                String info=REPORT_HEADER+"\n"
                         +fps+","+count+","+unique+","+(count-unique)+","+longest+","+area.evenWidth()+","+area.evenHeight()+","+(log?curve.id:"display")+"\n";
                 Files.writeString(movie.resolveSibling(movie.getFileName()+".csv"),info,java.nio.file.StandardOpenOption.CREATE_NEW);
             } catch(IOException ex){LoggerFactory.getLogger("OneMcooInTime").warn("Clip report unavailable",ex);}
             lastSaved=movie;
-            Capture.status = "已保存 " + movie.getFileName()+(log?LogVideo.exportHint(area.evenHeight()):"");
+            // Preparing a new look must not hold up the first frames or lose a valid recording.
+            String warning="";
+            if(log)try{curve.writeLut(dir.resolve("LUTs"),false);}
+            catch(IOException ex){
+                LoggerFactory.getLogger("OneMcooInTime").warn("Monitoring LUT unavailable",ex);
+                warning=" · 监看 LUT 未写入";
+            }
+            Capture.status = "已保存 " + movie.getFileName()+(log?LogVideo.exportHint(area.evenHeight()):"")+warning;
             LoggerFactory.getLogger("OneMcooInTime").info("Video: {} frames, {} captured, {} repeated, longest gap {} slots -> {}",count,unique,count-unique,longest,movie);
         } catch (Exception e) {
             Capture.status = process == null ? "无法启动 FFmpeg，请检查 PATH 和写入权限" : "录制中断，请查看日志";

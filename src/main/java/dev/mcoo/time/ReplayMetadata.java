@@ -5,6 +5,7 @@ import java.nio.file.*;
 
 /** Optional, streamed alongside the encoder. Never delay publication of a valid movie on CSV failure. */
 final class ReplayMetadata implements AutoCloseable {
+    static final String HEADER="frame,time_s,lens,gate,focal_mm,f_number,focus_m,shutter_s,iso,gain_ev,wb_kelvin,tint,shift_x_mm,shift_y_mm,tilt_x_deg,tilt_y_deg,tilt_rotation_deg";
     private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger("OneMcooInTime");
     private Path temp;
     private BufferedWriter out;
@@ -14,7 +15,7 @@ final class ReplayMetadata implements AutoCloseable {
             if(frame==0){
                 temp=Files.createTempFile(movie.getParent(),".omt-camera-",".csv");
                 out=Files.newBufferedWriter(temp);
-                out.write("frame,time_s,lens,gate,focal_mm,f_number,focus_m,shutter_s,iso,gain_ev,wb_kelvin,tint,shift_x_mm,shift_y_mm,tilt_x_deg,tilt_y_deg,tilt_rotation_deg\n");
+                out.write(HEADER+"\n");
             }
             if(out==null)return;
             if(s==null){

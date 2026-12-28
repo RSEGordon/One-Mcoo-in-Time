@@ -72,18 +72,33 @@ final class CameraCurve {
     }
     String lut(){return "OMIT_"+(this==SONY?"SLog3_Cine":id)+"_to_709_Neutral_v1.cube";}
     String codeLut(){return "OMIT_"+id+"_Code1023_to_709_Neutral_v2.cube";}
-    void writeLut(Path folder)throws IOException{
-        writeLut(folder,true);
-        writeLut(folder,false);
+    // Keep existing projects' 33^3 v1 and v2 tables byte-for-byte. The
+    // neutral monitor needs a finer grid near the gamut boundary, where
+    // negative linear channels are clamped before the display transfer.
+    synchronized String monitor(Path folder,boolean codes)throws IOException{
+        String name="OMIT_"+id+(codes?"_Code1023":"_Video")+"_to_709_Neutral_v3.cube";
+        writeLut(folder,name,codes,65);
+        return name;
     }
-    private void writeLut(Path folder,boolean codes)throws IOException{
-        if(!codes && this==SONY){SLog3.writePresets(folder);return;}
-        Files.createDirectories(folder);var dest=folder.resolve(codes?codeLut():lut());if(Files.exists(dest))return;
+    synchronized void writeLut(Path folder,boolean codes)throws IOException{
+        monitor(folder,codes);
+        writeLut(folder,codeLut(),true,33);
+        if(this==SONY)SLog3.writePresets(folder);
+        else writeLut(folder,lut(),false,33);
+    }
+    private void writeLut(Path folder,String name,boolean codes,int size)throws IOException{
+        Files.createDirectories(folder);
+        var dest=folder.resolve(name);
+        if(Files.isRegularFile(dest))return;
         var tmp=Files.createTempFile(folder,"curve-",".tmp");
         try{
             try(var w=Files.newBufferedWriter(tmp)){
-                w.write("TITLE \""+label()+" to Rec709\"\nLUT_3D_SIZE 33\n");
-                double[] axis=new double[33];for(int i=0;i<=32;i++)axis[i]=decode(codes?(1023*i/32f-64)/876:i/32f);
+                w.write("TITLE \""+label()+" to Rec709\"\nLUT_3D_SIZE "+size+"\n");
+                double[] axis=new double[size];
+                for(int i=0;i<size;i++){
+                    float input=(float)i/(size-1);
+                    axis[i]=decode(codes?(1023*input-64)/876:input);
+                }
                 for(double b:axis)for(double g:axis)for(double r:axis)for(int i=0;i<9;i+=3){
                     double x=Math.max(0,inverse[i]*r+inverse[i+1]*g+inverse[i+2]*b);
                     w.write(Float.toString((float)Math.pow(x/(1+x),1/2.4)));w.write(i==6?'\n':' ');

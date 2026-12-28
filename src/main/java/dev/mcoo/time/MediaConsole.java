@@ -84,7 +84,7 @@ final class MediaConsole extends Screen {
         });
     }
     private static boolean video(Path p){return p.toString().matches("(?i).*\\.(mov|mp4)$");}
-    private MediaEdit edit(){return new MediaEdit(file,start,end,values[0],values[1],values[2],values[3],draft==null?crop:null);}
+    private MediaEdit edit(){return new MediaEdit(file,start,end,values[0],values[1],values[2],values[3],draft==null?crop:null,info);}
     void select(Path next){
         cancel();file=next;videoList=false;confirm=0;time=start=end=duration=0;Arrays.fill(values,0);
         info=null;crop=null;draft=null;
@@ -104,7 +104,7 @@ final class MediaConsole extends Screen {
     private void refresh(boolean play){
         if(file==null || info==null)return;
         cancel();confirm=0;
-        playing=play && duration>0;if(playing && (time>=end-.02 || time<start))time=start;
+        playing=play && duration>0;if(playing && (time>=end || time<start))time=start;
         var item=edit();double pos=time;int ticket=revision;boolean loop=playing;
         note="";
         if(item.simpleStill() && item.crop()==null && Arrays.stream(values).allMatch(n->n==0)){previewStill(item.source(),ticket);return;}
@@ -118,7 +118,8 @@ final class MediaConsole extends Screen {
                     while(ticket==revision){
                         byte[] pixels=in.readNBytes(MediaEdit.W*MediaEdit.H*4);
                         if(pixels.length!=MediaEdit.W*MediaEdit.H*4){if(frame==0)throw new java.io.IOException();break;}
-                        double stamp=pos+frame++/12.;
+                        double stamp=loop?item.info().previewTime(pos,frame):pos;
+                        frame++;
                         var done=new CompletableFuture<Void>();
                         mc.execute(()->{
                             try{if(ticket!=revision)return;
@@ -164,7 +165,7 @@ final class MediaConsole extends Screen {
         if(busy || file==null || info==null || edit().video() && end<=start)return;
         if(publish && !GalleryClient.sharing()){note="本服未启用共享 · /omt 查看";return;}
         if(publish && confirm!=1){confirm=1;note="再次按 S 确认：向本服所有玩家发布当前剪辑（含音轨）";return;}
-        confirm=0;cancel();busy=true;note=publish?"生成共享副本…":"导出中 · 原件保留";
+        confirm=0;if(playing)cancel();busy=true;note=publish?"生成共享副本…":"导出中 · 原件保留";
         var item=edit();var root=MediaFolders.root();var connection=mc.getConnection();
         Thread.startVirtualThread(()->{
             try{
@@ -198,7 +199,7 @@ final class MediaConsole extends Screen {
         if(confirm!=3){if(playing)cancel();confirm=3;return;}
         confirm=0;
         try{
-            undo=MediaTrash.move(target.getParent(),List.of(target));deleted=target;
+            undo=video(target)?MediaTrash.video(target):MediaTrash.move(target.getParent(),List.of(target));deleted=target;
             files.remove(target);videos.remove(target);videoIndex=Math.max(0,Math.min(videoIndex,videos.size()-1));
             if(!videoList)select(null);else if(target.equals(file))file=null;
             note="已移至回收站 · Y 撤销";
@@ -215,7 +216,7 @@ final class MediaConsole extends Screen {
         if(busy || file==null || info==null || texture==null)return;
         draft=new CropSelection(info.width(),info.height(),crop);
         if(crop!=null){mc.getTextureManager().release(PREVIEW);texture=null;refresh(false);}
-        else cancel();
+        else if(playing)cancel();
         confirm=0;
     }
     private void finishCrop(boolean accept){
@@ -252,7 +253,7 @@ final class MediaConsole extends Screen {
         if(row==4){openCrop();return;}
         values[row]=Math.clamp(values[row]+d,-10,10);refresh(false);note=TIPS[row];
     }
-    private void seek(double pos){if(duration>0){time=Math.clamp(pos,0,Math.max(0,duration-.05));refresh(false);}}
+    private void seek(double pos){if(duration>0 && info!=null){time=info.position(pos);refresh(false);}}
     private void action(int key){
         if(draft!=null){
             switch(key){
@@ -298,8 +299,13 @@ final class MediaConsole extends Screen {
             case GLFW_KEY_UP,GLFW_KEY_DOWN -> {int d=key==GLFW_KEY_UP?-1:1;row=Math.floorMod(row+d,7);note=TIPS[row];}
             case GLFW_KEY_LEFT,GLFW_KEY_RIGHT -> change(key==GLFW_KEY_LEFT?-1:1);
             case GLFW_KEY_SPACE -> {if(playing)cancel();else refresh(true);}
-            case GLFW_KEY_I -> {if(time<end-.05){cancel();start=time;note="已设置入点 · 定位后按 O 设置出点";}}
-            case GLFW_KEY_O -> {if(time>start+.05){cancel();end=time;note="已设置出点 · 空格预览选段，Enter 另存";}}
+            case GLFW_KEY_COMMA,GLFW_KEY_PERIOD -> {
+                if(info!=null && info.fps()>0)seek(time+(key==GLFW_KEY_COMMA?-1:1)/info.fps());
+            }
+            // A seek may still be decoding the target still. Cancelling it here
+            // leaves the previous image under the new timecode until the next seek.
+            case GLFW_KEY_I -> {if(time<end){if(playing)cancel();start=time;note="已设置入点 · 定位后按 O 设置出点";}}
+            case GLFW_KEY_O -> {if(time>start){if(playing)cancel();end=time;note="已设置出点（不含当前帧） · 空格预览选段，Enter 另存";}}
             case GLFW_KEY_R -> select(file);
             case GLFW_KEY_S -> export(true);
             case GLFW_KEY_ENTER -> export(false);
@@ -390,7 +396,9 @@ final class MediaConsole extends Screen {
             if(duration>0){
                 g.fill(14,206,298,211,MediaTheme.PANEL);g.fill(14+(int)(284*start/duration),206,14+(int)(284*end/duration),211,GOLD);
                 int pos=14+(int)(284*time/duration);g.fill(pos,203,pos+2,214,WHITE);
-                g.text(font,String.format(Locale.ROOT,"%.1f / %.1fs   [ %.1f – %.1f ]",time,duration,start,end),14,215,DIM);
+                String timing=String.format(Locale.ROOT,"%.3f / %.3fs   [ %.3f – %.3f ]",time,duration,start,end);
+                if(font.width(timing)>284)timing=String.format(Locale.ROOT,"%.3fs   [ %.3f – %.3f ]",time,start,end);
+                g.text(font,timing,14,215,DIM);
             }
             for(int i=0;i<7;i++){
                 int top=42+i*24;g.fill(313,top,466,top+21,i==row?MediaTheme.SELECTED:MediaTheme.PANEL);
@@ -402,21 +410,23 @@ final class MediaConsole extends Screen {
                 centered(g,i==2 && file!=null && !video(file)?"裁切":i==2 && playing?"暂停":LABELS[i],x+27,233,i==6?MediaTheme.BACKGROUND:WHITE);
             }
             String message=busy?"处理中 · 请等待导出完成":note.startsWith("正在上传")?GalleryClient.status:note;
-            String tips=file!=null && !video(file)?"PgUp / PgDn 换片 · 点击画面或按 C 裁切 · 空格 / Enter 另存":"PgUp / PgDn 换片 · 空格预览 · 点击时间轴定位 · 滚轮微调 · Enter 另存";
+            String tips=file!=null && !video(file)?"PgUp / PgDn 换片 · 点击画面或按 C 裁切 · 空格 / Enter 另存":
+                    info!=null && info.fps()>0?"空格预览 · 点击时间轴定位 · 逗号 / 句号逐帧 · I / O 定起止 · Enter 另存":
+                    "PgUp / PgDn 换片 · 空格预览 · 点击时间轴定位 · 滚轮微调 · Enter 另存";
             g.text(font,font.plainSubstrByWidth(message.isEmpty()?tips:message,450),14,254,GOLD,false);
             g.text(font,undo!=null?"Y 撤销上次删除    V 视频列表    Esc 返回":"↑↓ 选项   ←→ 调节   Esc 退出    上车后 "+RideRecorder.recordKey()+" 录像 / 停止    P 换机位",14,271,DIM);
         }
         if(confirm==3){
-            g.fill(64,94,416,188,0xff101721);g.centeredText(font,"将本地文件移到回收站？",240,106,GOLD);
+            g.fill(64,94,416,188,0xff101721);g.centeredText(font,video(selected())?"将视频及配套的 OMT 参数表移到回收站？":"将本地文件移到回收站？",240,106,GOLD);
             g.centeredText(font,font.plainSubstrByWidth(selected().getFileName().toString(),330),240,126,WHITE);
             g.fill(140,147,234,172,0xff293a4c);g.fill(246,147,340,172,GOLD);
             centered(g,"Esc 取消",187,155,WHITE);centered(g,"空格 / Enter 删除",293,155,MediaTheme.BACKGROUND);
         }
         if(help){
-            g.fill(12,12,468,276,0xfc131e2b);g.text(font,"操作指南   /   点击或按任意键返回",32,29,GOLD);
+            g.fill(2,2,478,286,0xff131e2b);g.text(font,"操作指南   /   点击或按任意键返回",32,29,GOLD);
             String[] lines={"01   上车前选好机位","在右侧选载具或飞机机位。Esc 退出，上车按 "+RideRecorder.recordKey()+" 开录。",
                     "录制中按 P 切换，重按录制键或下车停止。只能剪辑已录下的角度。",
-                    "02   预览与裁切","PgUp / PgDn 换素材。视频：空格播放，点击时间轴定位，I / O 定起止。",
+                    "02   预览与裁切","PgUp / PgDn 换素材，空格播放，逗号 / 句号逐帧。I 设入点，O 设出点（不含出点）。",
                     "C 打开裁切，拖动选框，空格确认。点击「另存」或按 Enter 保存副本。",
                     "03   与本服玩家分享","S 两次发布当前选段或照片。Tab 看本服相册，双击下载，最大 16 MiB。",
                     "回放：V 视频，U 分享，X 放大。/omt 查看挂画和印图权限。"};

@@ -6,6 +6,21 @@ import java.util.*;
 
 /** Same-volume moves, reversible as a group. A conflicting destination never gets replaced. */
 record MediaTrash(Map<Path,Path> files) {
+    static MediaTrash video(Path movie)throws IOException{
+        var sources=new ArrayList<Path>();
+        sources.add(movie);
+        companion(sources,ReplayMetadata.sidecar(movie),ReplayMetadata.HEADER);
+        companion(sources,movie.resolveSibling(movie.getFileName()+".csv"),LogRecorder.REPORT_HEADER);
+        return move(movie.getParent(),sources);
+    }
+    // A matching filename alone does not identify an OMT report. Read only the known ASCII header.
+    private static void companion(List<Path> files,Path csv,String header)throws IOException{
+        if(!Files.isRegularFile(csv,LinkOption.NOFOLLOW_LINKS))return;
+        try(var in=Files.newInputStream(csv,LinkOption.NOFOLLOW_LINKS)){
+            String prefix=new String(in.readNBytes(header.length()+2),java.nio.charset.StandardCharsets.US_ASCII);
+            if(prefix.startsWith(header+"\n") || prefix.equals(header+"\r\n"))files.add(csv);
+        }
+    }
     static MediaTrash move(Path root,List<Path> sources)throws IOException{
         if(sources.isEmpty())throw new IOException("No media");
         var trash=root.resolve(".trash");

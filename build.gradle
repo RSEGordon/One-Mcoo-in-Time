@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'dev.mcoo'
-version = '1.4.7+mc26.2'
+version = '1.4.8+mc26.2'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 def mods = file(findProperty('modsDir') ?: 'libs')
@@ -55,6 +55,14 @@ tasks.register('cameraRegression', JavaExec) {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
 }
 test.dependsOn cameraRegression
+
+// Exercise the actual trim, monitoring LUT, audio mux and colour tags when FFmpeg is installed.
+tasks.register('mediaRegression', JavaExec) {
+    dependsOn regressionClasses
+    classpath = sourceSets.regression.runtimeClasspath
+    mainClass = 'dev.mcoo.time.MediaRegression'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+}
 
 tasks.register('filmGpuRegression', JavaExec) {
     dependsOn regressionClasses

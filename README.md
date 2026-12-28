@@ -1,5 +1,7 @@
 # One Mcoo in Time
 
+**[1.4.8 更新公告](docs/release-1.4.8.md)** · F7 支持逐帧定位和单帧剪辑，修复打点后画面滞留、片头偏移和视频末帧选不到的问题。新增 65³ 中性监看 LUT，改进 Log 转 SDR 的彩色还原。
+
 **[1.4.7 更新公告](docs/release-1.4.7.md)** · 在 Flashback 里用鱼眼镜头时，Vector3 的[相机路径和拖动手柄](docs/flashback.md#编辑相机路径)会跟随画面弯曲。用旁轴黄斑对焦时，四角亮框和焦距标注保持固定。
 
 **[1.4.6 更新公告](docs/release-1.4.6.md)** · 在 HiOre 模组中心搜「快拍」或「摄影」，点击白色光圈图标就能进入[快速拍摄](#hiore-快速拍摄)。推荐使用 [HiOre 26.70.98](https://github.com/McooServers/HiOre/releases/tag/v26.70.98%2B26.2)，仍兼容 26.70.90。
@@ -19,6 +21,8 @@ Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录
 **[Flashback 镜头轨道（实验版）](docs/flashback.md)**：适配 Flashback 0.43.6。暂停回放，在「窗口 → One Mcoo 镜头」中添加镜头轨道，选择 MF、AF-S、AF-C 或 DMF。支持中心、广域和单点，Ctrl + 左键选点。新镜头默认 M + Auto ISO、180° 快门角度。独立滤镜轨道可切换黑柔、白柔、星光镜和摄影配方。请先备份编辑工程。
 
 使用兼容的 Complementary 光影时，在 Flashback 导出窗口的「视频选项」里开启[星轨延时](docs/flashback.md#星轨延时)，可调旋转角度、中心位置和柔和度。原生相机和 One Mcoo 镜头都支持。
+
+**F7 剪视频**　打开恒定帧率视频，点击时间轴定位，按逗号或句号逐帧前后移动。用 I 标记第一帧，用 O 标记第一帧不想保留的画面。想保留片尾就沿用默认出点。空格预览，Enter 另存到 `Edits/`。预览按 12 fps 取样，检查切点时请逐帧看。帧率信息不一致的素材按时间定位。删除视频时会一并移走表头匹配的 OMT 参数表和录制报告，按 Y 一起恢复。
 
 **F7 裁切**：照片和视频都可以点「裁切」或按 C。选比例，拖动边角调整范围，拖框内移动，点「确认」或按空格应用。按 Esc 放弃本次调整。回到监控台后点「另存」生成副本。
 
@@ -364,7 +368,7 @@ EXR 使用无压缩 32 位浮点 RGB。Linear DNG 使用三通道 LinearRaw，�
 
 Premiere / Resolve 中选择一条路径，避免重复套用显示转换：
 
-1. S-Gamut3.Cine / S-Log3 的视频电平已展开时，可选 `Videos/LUTs/` 下的 Neutral、Cinema 或 Chrome v1 监看 LUT。新 Log TIFF 使用标有 Code1023 的 v2 LUT。这些 33³ LUT 都包含 SDR 显示转换。
+1. 使用素材同目录 `LUTs/` 中与曲线匹配的中性监看 LUT。1.4.8 新增 65³ v3。MOV 按视频电平解码并展开为 RGB 后用 `_Video_to_709_Neutral_v3.cube`，新版 Log TIFF 用 `_Code1023_to_709_Neutral_v3.cube`。F7 内部保留码值再转换，另存的 SDR 副本已完成显示转换。旧工程可继续用原有 33³ v1/v2 和 S-Log3 风格预设。
 2. 手动指定输入为 **S-Gamut3.Cine / S-Log3**，使用剪辑软件的色彩管理或输入匹配的厂商 LUT，注意 LUT 的视频/全范围约定。不要再叠加旧版 M-Log 转换。旧片仍使用当时生成的同名 M-Log LUT。
 
 照片和视频都需同步回读显存。编码和写盘在后台执行，录制负载过高时会重复上一帧以保持时长。建议先用较小窗口试拍。
@@ -393,7 +397,7 @@ v1 包含主光束、镜面、折射与反射光束及光斑。亮度为相对�
 .\gradlew.bat build
 ```
 
-构建含回放联动的发行包时，另传 `-PflashbackJar=路径`（Flashback 0.43.6）和 `-Pvector3Jar=路径`（Vector3 1.5.0 r1）。1.4.1 发行构建使用 Clair 5.0.0 编译。运行 `build` 会校验客户端 Mixin 并执行相机回归，有 OpenGL 环境时可追加 `filmGpuRegression`。
+运行 `build` 会校验客户端 Mixin 并执行相机回归。已安装 FFmpeg 与 ffprobe 时，追加 `mediaRegression` 检查视频剪辑、音轨位置、色卡和 LUT 生成。有 OpenGL 环境时可追加 `filmGpuRegression` 检查胶片着色器。1.4.8 与 Clair 6.0.2、Flashback 0.43.6 联测。
 
 沙箱运行时将上述全部依赖放到 `run/mods/`，光影放到 `run/shaderpacks/`。可选传入 `-Pworld=存档文件夹名` 快速进入 `run/saves/` 下的测试世界。
 

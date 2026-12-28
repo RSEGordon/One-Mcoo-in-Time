@@ -114,6 +114,20 @@ public final class CameraRegression {
             check(!Files.exists(raw) && !Files.exists(log) && Files.readString(print).equals("another photo"),"undo rollback");
             Files.delete(print);trash.restore();
             check(Files.readString(raw).equals("linear") && Files.readString(log).equals("log"),"recover companions");
+            var movie=Files.writeString(current.resolve("shot.mov"),"video");
+            var camera=Files.writeString(ReplayMetadata.sidecar(movie),ReplayMetadata.HEADER+"\n0,0,Flashback\n");
+            var report=Files.writeString(current.resolve("shot.mov.csv"),LogRecorder.REPORT_HEADER+"\r\n24,48\n");
+            var grouped=MediaTrash.video(movie);
+            check(!Files.exists(movie) && !Files.exists(camera) && !Files.exists(report),"move clip reports");
+            Files.writeString(camera,"new take");
+            try{grouped.restore();throw new AssertionError("restore overwrote CSV");}catch(java.nio.file.FileAlreadyExistsException expected){}
+            check(!Files.exists(movie) && !Files.exists(report) && Files.readString(camera).equals("new take"),"movie rollback");
+            Files.delete(camera);grouped.restore();
+            check(Files.readString(camera).endsWith("Flashback\n") && Files.readString(report).endsWith("24,48\n"),"recover reports");
+            Files.writeString(report,"time,comment\n1,focus here\n");
+            var again=MediaTrash.video(movie);
+            check(Files.exists(report) && !Files.exists(movie) && !Files.exists(camera),"preserve third-party CSV");
+            again.restore();
             var jpeg=AlbumShare.jpeg(new java.awt.image.BufferedImage(2000,1000,java.awt.image.BufferedImage.TYPE_INT_RGB));
             var copy=javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
             check(copy.getWidth()==1280 && copy.getHeight()==640,"share dimensions");
