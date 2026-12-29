@@ -48,7 +48,7 @@ final class CameraPanel {
     private final EnumMap<Viewfinder.Setting,OreLabel> readings = new EnumMap<>(Viewfinder.Setting.class);
     private OreBox preview;
     private OreLabel focal, modeName, note, status, source;
-    private CameraButton shutter;
+    private CameraButton shutter, switchMod, modHub;
     private ComponentContext ctx;
     private String previous = Capture.status;
 
@@ -64,10 +64,15 @@ final class CameraPanel {
     OreSurface header(ComponentContext context) {
         ctx = context;
         var bar = surface(SurfaceVariant.PANEL, width, BAR, 12, ROW);
-        bar.style().alignItems(CENTER).gap(6);
+        bar.style().alignItems(CENTER).gap(5);
         bar.addChild(new OreIcon(ctx, CameraHub.MARK, 23));
         bar.addChild(label("One Mcoo in Time", TITLE, 128));
+        switchMod = nav(CameraButton.SWITCH, "切换模组", 70, screen::switchMod);
+        modHub = nav(CameraButton.HUB, "模组中心", 70, screen::modHub);
+        bar.addChild(switchMod);
+        bar.addChild(modHub);
         bar.addChild(spacer());
+        bar.addChild(rule(1, 16));
         bar.addChild(nav(CameraButton.BAG, "器材库", 68, screen::equipment));
         bar.addChild(nav(CameraButton.ALBUM, "相册", 58, screen::album));
         bar.addChild(nav(CameraButton.MONITOR, "影像监控台", 87, screen::monitor));
@@ -235,6 +240,8 @@ final class CameraPanel {
             default -> "同时保存 " + screen.output.label.replace("+", " + ");
         });
         boolean busy = screen.busy(), developing = screen.developing();
+        switchMod.setEnabled(!busy);
+        modHub.setEnabled(!busy);
         shutter.setEnabled(!busy && !developing);
         shutter.label(view.mechanism.winding(System.nanoTime()) ? "过片中…" : busy ? "处理中…"
                 : developing ? "请稍候…" : kit.remaining() == 0 ? "打开器材库"

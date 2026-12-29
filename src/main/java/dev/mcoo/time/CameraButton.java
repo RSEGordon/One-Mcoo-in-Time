@@ -18,6 +18,8 @@ import static dev.hiore.theme.ColorRole.*;
 final class CameraButton extends OreInteractive {
     enum Style { NAV, OPTION, SHUTTER }
 
+    static final IconKey SWITCH = svg("switch", "<path d='M3 7h18l-4-4M21 17H3l4 4'/>");
+    static final IconKey HUB = svg("hub", "<path d='M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z'/>");
     static final IconKey BAG = svg("bag", "<rect x='3' y='7' width='18' height='13' rx='3'/>"
             + "<path d='M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M12 11v3'/>");
     static final IconKey ALBUM = svg("album", "<rect x='3' y='3' width='18' height='18' rx='3'/>"

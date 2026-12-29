@@ -2,9 +2,11 @@ package dev.mcoo.time;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.hiore.adapter262.HiOreHost;
+import dev.hiore.adapter262.HiOreModHubScreen;
 import dev.hiore.adapter262.OreFonts;
 import dev.hiore.api.FitPolicy;
 import dev.hiore.components.OreInteractive;
+import dev.hiore.components.OreModSwitcherDrawer;
 import dev.hiore.components.scene.SceneModel;
 import dev.hiore.theme.SizeToken;
 import dev.hiore.theme.Space;
@@ -112,6 +114,16 @@ public final class CameraScreen extends Screen {
         panel.refresh();
     }
 
+    void switchMod() {
+        if (busy()) return;
+        rotating = false;
+        host.openModSwitcher(CameraHub.ID);
+    }
+
+    void modHub() {
+        if (!busy()) HiOreModHubScreen.open(null);
+    }
+
     void enter() { if (!finder.capture.busy()) minecraft.gui.setScreen(finder); }
     void equipment() { if (!busy()) { finder.bag(); enter(); } }
     void album() { if (!busy()) { finder.playback(); enter(); } }
@@ -119,6 +131,12 @@ public final class CameraScreen extends Screen {
     void monitor() { if (!busy()) minecraft.gui.setScreen(new MediaConsole(null)); }
 
     @Override public boolean keyPressed(KeyEvent key) {
+        // The camera's Keyboard mixin asks us first, before HiOre can consume modal keys.
+        var overlays = host.scene().tree().overlayManager();
+        if (overlays.top() instanceof OreModSwitcherDrawer drawer && drawer.isOpen()) {
+            if (key.key() == GLFW_KEY_ESCAPE) overlays.closeTop();
+            return true;
+        }
         if (key.key() == GLFW_KEY_ESCAPE) return super.keyPressed(key);
         if (OPEN.matches(key)) enter();
         else if (MONITOR.matches(key)) monitor();
