@@ -30,6 +30,22 @@ final class LensControls {
         if(ImGui.isItemHovered())ImGui.setTooltip("在当前时间添加"+field.title+"关键帧");
         return add;
     }
+    static boolean dial(String label,float[] value,double[] marks,String format){
+        int[] step={ReplayDials.nearest(marks,value[0])};
+        String display=String.format(Locale.ROOT,format,value[0]).replace(".00 "," ").replace(".00","").replace(".0 s"," s");
+        boolean changed=ImGui.dragInt(label,step,.12f,0,marks.length-1,display,imgui.moulberry90.flag.ImGuiSliderFlags.NoInput);
+        if(changed)value[0]=(float)marks[Math.clamp(step[0],0,marks.length-1)];
+        if(ImGui.isItemHovered())ImGui.setTooltip("拖动按 1/3 档调节 · 右键输入精确值");
+        if(ImGui.beginPopupContextItem("exact##"+label)){
+            var n=new imgui.moulberry90.type.ImFloat(value[0]);
+            if(ImGui.inputFloat(label+"##value",n,0,0,"%.3f") && Float.isFinite(n.get())){
+                value[0]=(float)Math.clamp(n.get(),marks[0],marks[marks.length-1]);
+                changed=true;
+            }
+            ImGui.endPopup();
+        }
+        return changed;
+    }
     private static int amount(String label,int current){
         if(ImGui.beginCombo(label,current==0?"关闭":current+"%")){
             for(int i=0;i<=200;i+=25)if(ImGui.selectable(i==0?"关闭":i+"%",i==current))current=i;
@@ -179,7 +195,7 @@ final class LensControls {
             if(auto){ImGui.sameLine();ImGui.textDisabled("100 - 6400");}
         }
         if(exp.manualIris() && s.minAperture()!=s.maxAperture()){
-            if(ImGui.dragFloat("光圈",iris,.05f,s.minAperture(),s.maxAperture(),"F%.2f") | key(window,Field.IRIS))field=Field.IRIS;
+            if(dial("光圈",iris,ReplayDials.iris(s.minAperture(),s.maxAperture()),"F%.2f") | key(window,Field.IRIS))field=Field.IRIS;
             PhotoKey.mark("iris");
         }
         double fps=LensSampler.frameRate();
@@ -194,13 +210,13 @@ final class LensControls {
             }
             boolean degrees=!legacy && angle>0;
             float[] shutter={(float)(degrees?angle:1/time)};
-            if(ImGui.dragFloat("快门",shutter,1,1,degrees?360:16000,degrees?"%.1f°":"1/%.1f s") | key(window,Field.TIME)){
+            if((degrees?ImGui.dragFloat("快门",shutter,1,1,360,"%.1f°"):dial("快门",shutter,ReplayDials.SPEED,"1/%.1f s")) | key(window,Field.TIME)){
                 if(degrees)angle=Math.clamp(shutter[0],1,360);else time=1./Math.max(1,shutter[0]);
                 field=Field.TIME;
             }
             PhotoKey.mark("time");
         }
-        if(!legacy && exp!=Mode.AUTO && !auto && (ImGui.dragFloat("ISO",iso,10,50,204800,"%.0f") | key(window,Field.ISO)))field=Field.ISO;
+        if(!legacy && exp!=Mode.AUTO && !auto && (dial("ISO",iso,ReplayDials.ISO,"%.0f") | key(window,Field.ISO)))field=Field.ISO;
         if(!legacy && exp!=Mode.AUTO && !auto)PhotoKey.mark("iso");
         if(ImGui.dragFloat("曝光",ev,.02f,-12,12,"%+.2f EV") | key(window,Field.EV))field=Field.EV;
         PhotoKey.mark("ev");

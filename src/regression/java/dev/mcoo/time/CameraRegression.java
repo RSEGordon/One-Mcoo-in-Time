@@ -265,6 +265,17 @@ public final class CameraRegression {
         check(meter.distance(ReplayFocus.Area.CENTER)==50 && meter.distance(ReplayFocus.Area.WIDE)==3,"wide catches foreground");
         check(ReplayFocus.MANUAL.point(-1,2).x()==0 && ReplayFocus.MANUAL.point(-1,2).y()==1,"spot bounds");
         var spot=new ReplayFocus(ReplayFocus.Mode.CONTINUOUS,ReplayFocus.Area.SPOT,.25,.5);
+        var dim=key.withExposure(4,1./100,0,new ReplayExposure(ReplayExposure.Mode.M,false,100,0,0));
+        var bright=key.withExposure(8,1./400,2,new ReplayExposure(ReplayExposure.Mode.M,false,400,2,0));
+        var halfway=dim.lerp(bright,.5);
+        check(Math.abs(halfway.aperture()-Math.sqrt(32))<1e-6 && halfway.shutterSpeed()==1./200 &&
+                halfway.exposure().iso()==200 && halfway.exposureCompensation()==1 && halfway.exposure().nd()==1,"exposure stops");
+        for(var dial:new double[][]{ReplayDials.SPEED,ReplayDials.ISO,ReplayDials.iris(2.8,22)}){
+            for(int i=0;i<dial.length;i++)check(ReplayDials.nearest(dial,dial[i])==i,"dial round trip");
+        }
+        check(ReplayDials.SPEED[ReplayDials.nearest(ReplayDials.SPEED,125)+3]==250 &&
+                ReplayDials.ISO[ReplayDials.nearest(ReplayDials.ISO,100)+3]==200 &&
+                ReplayDials.iris(4,16)[3]==5.6,"nominal one-stop changes");
         var middle=key.withAf(spot).lerp(key.withAf(spot.point(.75,1)),.5);
         check(middle.af().equals(spot.point(.5,.75)) && middle.focusDistance()==key.focusDistance(),"spot interpolation");
         check(key.lerp(middle,.999).af().equals(ReplayFocus.MANUAL) && key.lerp(middle,1).af().continuous(),"discrete AF mode");

@@ -90,7 +90,13 @@ public final class ExposureKeyframe extends PhotoKey {
         float[] n={(float)(speed?1/number:number)};
         String format=switch(field){case IRIS->"F%.2f";case TIME->angle?"%.1f°":"1/%.1f s";case EV->"%+.2f EV";
             case ISO->"%.0f";case ND->"%.2f stops";};
-        if(ImGui.dragFloat(field.title,n,field==Field.ISO?10:field==Field.TIME?1:.02f,(float)(angle||speed?1:field.min),(float)(angle?360:speed?16000:field.max),format))
+        boolean edited=switch(field){
+            case IRIS -> LensControls.dial(field.title,n,ReplayDials.iris(field.min,field.max),format);
+            case ISO -> LensControls.dial(field.title,n,ReplayDials.ISO,format);
+            case TIME -> angle?ImGui.dragFloat(field.title,n,1,1,360,format):LensControls.dial(field.title,n,ReplayDials.SPEED,format);
+            default -> ImGui.dragFloat(field.title,n,.02f,(float)field.min,(float)field.max,format);
+        };
+        if(edited)
             update.accept(key->((ExposureKeyframe)key).number=limit(speed?1./Math.max(1,n[0]):n[0]));
     }
     abstract static class Change implements KeyframeChange {

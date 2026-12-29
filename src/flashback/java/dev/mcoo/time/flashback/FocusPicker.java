@@ -42,7 +42,7 @@ public final class FocusPicker {
             else{
                 var lens=armed.lens;
                 double metres=lens.focused(result).focusDistance();
-                boolean saved=lens.af().mode()==ReplayFocus.Mode.SINGLE?LensPanel.lockFocus(state,tick,metres):LensPanel.focus(state,tick,metres);
+                boolean saved=LensPanel.saveFocus(state,tick,metres,lens.af().mode()==ReplayFocus.Mode.SINGLE);
                 if(saved)ReplayUI.setInfoOverlayShort(metres>=9999?"已对焦至无限远":
                         String.format(Locale.ROOT,"对焦 %.2f m%s",metres,result<lens.minimumFocus()?" · 最近对焦距离":""));
                 else ReplayUI.setInfoOverlayShort("请先启用对焦轨道");

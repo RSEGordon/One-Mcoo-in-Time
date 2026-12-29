@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /** Only installed without Vector3. Preserve its track flag through Flashback's reflective Gson. */
 @Mixin(value=KeyframeTrack.class,remap=false)
 abstract class StandalonePhotoTrackMixin implements PhotoKey.PortableTrack {
+    public void omt$perChannel(boolean enabled){omt$channels=enabled;}
     public boolean omt$perChannel(){return Boolean.TRUE.equals(omt$channels);}
     @Unique @SerializedName("vector3$perChannel") private Boolean omt$channels;
     @Unique @SerializedName("vector3$prefabGroup") private String omt$group;

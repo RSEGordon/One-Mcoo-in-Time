@@ -13,6 +13,7 @@ import java.util.function.Consumer;
 public abstract class PhotoKey extends Keyframe {
     public interface PortableTrack {
         boolean omt$perChannel();
+        void omt$perChannel(boolean enabled);
     }
     interface Editor {
         void write(PhotoKey key,JsonObject json);
@@ -36,6 +37,13 @@ public abstract class PhotoKey extends Keyframe {
         }catch(ReflectiveOperationException | LinkageError e){
             org.slf4j.LoggerFactory.getLogger("OneMcooInTime").warn("Vector3 channel API unavailable, using Flashback controls",e);
         }
+    }
+    public static void defaultChannels(KeyframeTrack track){
+        if(track.keyframeType==McooFlashbackKeyframeType.INSTANCE)channels(track,true);
+    }
+    static void channels(KeyframeTrack track,boolean enabled){
+        if(editor!=null)editor.enable(track,enabled);
+        else if(track instanceof PortableTrack p)p.omt$perChannel(enabled);
     }
     static boolean channels(KeyframeTrack track){
         return editor!=null?editor.enabled(track):track instanceof PortableTrack p && p.omt$perChannel();
@@ -126,12 +134,14 @@ public abstract class PhotoKey extends Keyframe {
         if(spec==null || keys.isEmpty() || at<keys.firstKey() ||
                 keys.values().stream().noneMatch(k->k instanceof PhotoKey p && p.fields!=null))return null;
         var full=new KeyframeTrack(track.keyframeType);
+        ((PortableTrack)full).omt$perChannel(false);
         full.keyframesByTick=keys;
         var base=full.createKeyframeChange(Math.min(at,keys.lastKey()),mapping);
         if(base==null)return null;
         var samples=new HashMap<String,KeyframeChange>();
         for(String id:spec.fields){
             var sub=new KeyframeTrack(track.keyframeType);
+            ((PortableTrack)sub).omt$perChannel(false);
             keys.forEach((tick,key)->{
                 var mask=((PhotoKey)key).fields;
                 if(mask==null || mask.contains(id))sub.keyframesByTick.put(tick,key);

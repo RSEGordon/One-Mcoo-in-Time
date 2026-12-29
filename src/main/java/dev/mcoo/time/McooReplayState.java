@@ -8,6 +8,9 @@ public final class McooReplayState {
     private static ReplayFilter filter=ReplayFilter.NONE;
     private static ReplayFilm film=ReplayFilm.OFF;
     private static ReplayLight light;
+    private static ReplayMonitor monitor=ReplayMonitor.OFF;
+    public static void monitor(ReplayMonitor preview){monitor=preview;}
+    static ReplayMonitor monitor(){return monitor;}
     private static int frameNumber;
     private static ReplayOptics optics;
     private static ReplayProjection projection;
@@ -56,7 +59,7 @@ public final class McooReplayState {
     static int frameNumber(){return frameNumber;}
     static void releaseLight(){if(light!=null)light.close();light=null;}
     public static void apply(McooCameraState value){
-        current=value;beforeTone=null;afterLights=null;filter=ReplayFilter.NONE;film=ReplayFilm.OFF;
+        current=value;monitor=ReplayMonitor.OFF;beforeTone=null;afterLights=null;filter=ReplayFilter.NONE;film=ReplayFilm.OFF;
         projection=null;ReplayOverlay.discard();
     }
     public static void apply(McooCameraState value,double rate){apply(value);fps=ReplayExposure.fps(rate);}

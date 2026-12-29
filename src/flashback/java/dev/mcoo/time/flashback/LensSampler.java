@@ -21,8 +21,8 @@ public final class LensSampler implements KeyframeHandler {
     McooCameraState value;
     boolean enabled=true;
     double focus=Double.NaN;
-    ReplayFilter filter=ReplayFilter.NONE;
-    ReplayFilm film=ReplayFilm.OFF;
+    ReplayFilter filter,lensFilter=ReplayFilter.NONE;
+    ReplayFilm film,lensFilm=ReplayFilm.OFF;
     private static int exportFrame;
     public static void startExport(){exportFrame=0;}
     public static void nextFrame(){exportFrame++;}
@@ -34,7 +34,11 @@ public final class LensSampler implements KeyframeHandler {
     }
     @Override public boolean alwaysApplyLastKeyframe(){return true;}
     static LensSampler sample(EditorState state,float tick){
-        var sample=new LensSampler();state.applyKeyframes(sample,tick);return sample;
+        var sample=new LensSampler();state.applyKeyframes(sample,tick);
+        // Legacy overrides can be applied before or after the lens, depending on track order.
+        if(sample.filter==null)sample.filter=sample.lensFilter;
+        if(sample.film==null)sample.film=sample.lensFilm;
+        return sample;
     }
     public static McooCameraState at(EditorState state,float tick){
         return sample(state,tick).composed();
@@ -77,6 +81,8 @@ public final class LensSampler implements KeyframeHandler {
         if(value==null)return original;
         double fps=frameRate();
         int frame=Flashback.isExporting()?ReplayFilm.previewFrame(Flashback.EXPORT_JOB.getSettings().startTick(),fps)+exportFrame:ReplayFilm.previewFrame(tick,fps);
-        McooReplayState.apply(value,fps,sample.filter,sample.film,frame);return value.verticalFov(aspect);
+        McooReplayState.apply(value,fps,sample.filter,sample.film,frame);
+        if(!Flashback.isExporting())McooReplayState.monitor(LensPanel.monitor);
+        return value.verticalFov(aspect);
     }
 }

@@ -103,16 +103,18 @@ public record McooCameraState(String lensId,double focalLength,double aperture,d
     }
     public McooCameraState lerp(McooCameraState to,double amount){
         var a=this;var b=to;double t=bounded(amount,0,1,0);
+        if(t<=0)return a;
         if(t>=1)return b;
         if(!a.lensId.equals(b.lensId))return a;
         var e=a.exposure;var next=b.exposure;
         boolean angle=e.angle()>0 && next.angle()>0;
-        var settings=new ReplayExposure(e.mode(),e.autoIso(),mix(e.iso(),next.iso(),t),mix(e.nd(),next.nd(),t),
-                angle?mix(e.angle(),next.angle(),t):e.angle());
+        var settings=new ReplayExposure(e.mode(),e.autoIso(),geometric(e.iso(),next.iso(),t),mix(e.nd(),next.nd(),t),
+                angle?geometric(e.angle(),next.angle(),t):e.angle());
         return new McooCameraState(a.lensId,mix(a.focalLength,b.focalLength,t),
-                mix(a.aperture,b.aperture,t),mix(a.focusDistance,b.focusDistance,t),
-                mix(a.shutterSpeed,b.shutterSpeed,t),mix(a.exposureCompensation,b.exposureCompensation,t),settings,af.interpolate(b.af,t),a.whiteBalance,a.gate,a.movements.lerp(b.movements,t)).sanitized();
+                geometric(a.aperture,b.aperture,t),a.af.mode()==ReplayFocus.Mode.SINGLE?a.focusDistance:mix(a.focusDistance,b.focusDistance,t),
+                e.angle()==0 && next.angle()==0?geometric(a.shutterSpeed,b.shutterSpeed,t):a.shutterSpeed,mix(a.exposureCompensation,b.exposureCompensation,t),settings,af.interpolate(b.af,t),a.whiteBalance,a.gate,a.movements.lerp(b.movements,t)).sanitized();
     }
+    private static double geometric(double a,double b,double t){return a*Math.pow(b/a,t);}
     private static double mix(double a,double b,double t){return a+(b-a)*t;}
     public String shutterLabel(){return shutterSpeed>=1?String.format(Locale.ROOT,"%.2fs",shutterSpeed):"1/"+Math.round(1/shutterSpeed);}
 }

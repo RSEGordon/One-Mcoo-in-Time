@@ -11,7 +11,8 @@ final class PhotoChannels {
     static final PhotoChannels LENS=new PhotoChannels(McooFlashbackKeyframeType.INSTANCE,
         "enabled","启用","lens","镜头型号","gate","传感器","mm","焦距","af","对焦模式与区域","focus","对焦距离",
         "mode","曝光模式","auto","自动 ISO","iris","光圈","time","快门","iso","ISO","ev","曝光偏移","nd","ND",
-        "shiftX","水平移轴","shiftY","垂直移轴","tiltX","水平倾斜","tiltY","垂直倾斜","tiltRotation","倾斜轴旋转");
+        "shiftX","水平移轴","shiftY","垂直移轴","tiltX","水平倾斜","tiltY","垂直倾斜","tiltRotation","倾斜轴旋转",
+        "stock","胶片模拟","grain","颗粒","halo","光晕","kind","镜前滤镜","grade","规格","strength","星芒强度","preset","摄影配方");
     static final PhotoChannels FILTER=new PhotoChannels(FilterKeyframe.TYPE,
         "kind","镜前滤镜","grade","规格","strength","星芒强度","preset","摄影配方");
     static final PhotoChannels FILM=new PhotoChannels(FilmKeyframe.TYPE,"stock","胶片模拟","grain","颗粒","halo","光晕");
@@ -36,6 +37,8 @@ final class PhotoChannels {
         if(change instanceof McooFlashbackChange c){
             var s=c.value;var e=s.exposure();
             return switch(id){
+                case "stock","grain","halo" -> property(new FilmKeyframe.Change(c.film),id);
+                case "kind","grade","strength","preset" -> property(new FilterKeyframe.Change(c.filter),id);
                 case "enabled" -> c.enabled;
                 case "lens" -> s.lensId();
                 case "gate" -> s.gate();
@@ -77,7 +80,7 @@ final class PhotoChannels {
     }
     static PhotoKey key(KeyframeChange change){
         if(change instanceof McooFlashbackChange c)
-            return new McooFlashbackKeyframe(c.value,com.moulberry.flashback.keyframe.interpolation.InterpolationType.getDefault(),c.enabled);
+            return new McooFlashbackKeyframe(c.value,com.moulberry.flashback.keyframe.interpolation.InterpolationType.getDefault(),c.enabled,c.film,c.filter);
         if(change instanceof FilmKeyframe.Change c)return new FilmKeyframe(c.value());
         if(change instanceof FilterKeyframe.Change c)return new FilterKeyframe(c.value());
         return new WhiteBalanceKeyframe(((WhiteBalanceKeyframe.Change)change).wb());
@@ -85,7 +88,8 @@ final class PhotoChannels {
 
     static KeyframeChange compose(KeyframeChange base,Map<String,KeyframeChange> by){
         if(base instanceof McooFlashbackChange c){
-            Function<String,McooCameraState> s=id->((McooFlashbackChange)by.getOrDefault(id,c)).value;
+            Function<String,McooFlashbackChange> field=id->(McooFlashbackChange)by.getOrDefault(id,c);
+            Function<String,McooCameraState> s=id->field.apply(id).value;
             var shutter=s.apply("time");
             var exp=new ReplayExposure(s.apply("mode").exposure().mode(),s.apply("auto").exposure().autoIso(),
                     s.apply("iso").exposure().iso(),s.apply("nd").exposure().nd(),shutter.exposure().angle());
@@ -97,7 +101,10 @@ final class PhotoChannels {
                             s.apply("tiltX").movements().tiltX(),
                             s.apply("tiltY").movements().tiltY(),
                             s.apply("tiltRotation").movements().rotation())),
-                    ((McooFlashbackChange)by.getOrDefault("enabled",c)).enabled);
+                    field.apply("enabled").enabled,
+                    new ReplayFilm(field.apply("stock").film.stockId(),field.apply("grain").film.grain(),field.apply("halo").film.halo()),
+                    new ReplayFilter(field.apply("kind").filter.kind(),field.apply("grade").filter.grade(),
+                            field.apply("strength").filter.strength(),field.apply("preset").filter.preset()));
         }
         if(base instanceof FilmKeyframe.Change){
             Function<String,ReplayFilm> v=id->((FilmKeyframe.Change)by.getOrDefault(id,base)).value();

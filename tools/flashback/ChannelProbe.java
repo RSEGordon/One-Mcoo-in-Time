@@ -43,7 +43,7 @@ final class ChannelProbe {
             && at.gate()==McooCameraState.Gate.AUTO && at.exposureCompensation()==1,"sparse iris "+at);
         check(LensSampler.at(state,20).gate()==McooCameraState.Gate.APS_C,"sensor cut");
         var sample=LensSampler.at(state,15);
-        check(sample.aperture()>9.9 && sample.aperture()<10.2 && Math.abs(sample.focalLength()-58.5)<.001,"curve "+sample);
+        check(Math.abs(sample.aperture()-9.895)<.005 && Math.abs(sample.focalLength()-58.5)<.001,"curve "+sample);
         var file=dir.resolve(vector?"omt-vector-copy.json":"omt-native-copy.json");state.save(file);
         String json=Files.readString(file);
         for(String field:List.of("vector3_channels","vector3_group","vector3_curve","vector3$perChannel"))

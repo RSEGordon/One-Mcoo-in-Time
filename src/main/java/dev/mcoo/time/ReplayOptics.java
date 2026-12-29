@@ -10,7 +10,7 @@ final class ReplayOptics implements AutoCloseable {
     private int image,separate,fbo,vao,copy,w,h;
     private final DepthLayers depthLayers=new DepthLayers();
     private final MistPass mist=new MistPass();
-    private int stars,glow;
+    private int stars,glow,assist;
     private static final boolean CLAIR=net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("clair_de_mcoo");
     private int probe,focusTarget;
     private int nirTexture;
@@ -129,12 +129,31 @@ final class ReplayOptics implements AutoCloseable {
                 }catch(RuntimeException error){log.fail(error);}
                 finally{attach(color.glId());}
             }
+            var monitor=McooReplayState.monitor();
+            if(log==null && monitor.active())monitor(s,input,monitor,color.glId());
             if(!logged){
                 logged=true;
                 org.slf4j.LoggerFactory.getLogger("OneMcooInTime").info("Replay lens: {}x{}, depth={}, Iris HDR profile={}",w,h,input.depth()!=0,IrisReplay.supportsHdr());
             }
             return new Result(exposure,distance,wb.kelvin(),projection);
         }
+    }
+    // Sample the finished display image, including the film response, with the resolved AF and AE.
+    private void monitor(McooCameraState s,FrameInput input,ReplayMonitor aids,int output){
+        boolean depth=input.depth()!=0 && input.projection()!=null;
+        if(!depth && aids.zebra()==0)return;
+        if(assist==0)assist=GpuPrograms.screenProgram(ShaderSource.ASSIST);
+        attach(output);
+        glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,copy);
+        glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,w,h);
+        glActiveTexture(GL_TEXTURE1);glBindTexture(GL_TEXTURE_2D,input.depth());
+        parameters(assist,s,input);
+        glUniform1i(uniform(assist,"peaking"),depth && aids.peaking()?1:0);
+        glUniform1i(uniform(assist,"focusBand"),depth && aids.focusBand()?1:0);
+        glUniform2f(uniform(assist,"cropExtent"),.5f,.5f);
+        glUniform1f(uniform(assist,"zoom"),1);
+        glUniform1f(uniform(assist,"zebra"),aids.threshold());
+        glDrawArrays(GL_TRIANGLES,0,3);
     }
     private void bindLinear(int source){
         glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,source);
@@ -214,6 +233,7 @@ final class ReplayOptics implements AutoCloseable {
     }
     void finishOverlay(ReplayProjection projection){ReplayOverlay.finish(projection,fbo,vao);}
     public void close(){
+        if(assist!=0)glDeleteProgram(assist);
         mist.close();glDeleteTextures(glow);if(stars!=0)glDeleteProgram(stars);
         glDeleteTextures(focusTarget);if(probe!=0)glDeleteProgram(probe);
         glDeleteTextures(copy);depthLayers.close();glDeleteVertexArrays(vao);glDeleteFramebuffers(fbo);

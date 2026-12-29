@@ -14,6 +14,7 @@ import dev.mcoo.time.ReplayExposure;
 import dev.mcoo.time.ReplayFilter;
 import dev.mcoo.time.ReplayFilm;
 import dev.mcoo.time.ReplayLog;
+import dev.mcoo.time.ReplayMonitor;
 import imgui.moulberry90.ImGui;
 import java.util.List;
 import java.util.Set;
@@ -28,8 +29,26 @@ public final class LensPanel {
     private static McooCameraState candidate=McooCameraState.defaults();
     private static boolean focusEdit;
     private static ExposureKeyframe.Field field;
+    static ReplayMonitor monitor=ReplayMonitor.OFF;
     private LensPanel(){}
-    static void reset(){clear();candidate=McooCameraState.defaults();}
+    private static void monitoring(){
+        ImGui.separatorText("监看辅助 · 仅预览");
+        boolean peak=monitor.peaking(),band=monitor.focusBand();
+        if(ImGui.checkbox("峰值显示",peak)){peak=!peak;if(peak)band=false;}
+        ImGui.sameLine();
+        if(ImGui.checkbox("焦平面显示",band)){band=!band;if(band)peak=false;}
+        if(ImGui.isItemHovered())ImGui.setTooltip("绿色标出可接受景深，与游戏内 Shift + K 一致");
+        int zebra=monitor.zebra();
+        if(ImGui.beginCombo("斑马线",ReplayMonitor.label(zebra))){
+            for(int i=0;i<ReplayMonitor.levels();i++)
+                if(ImGui.selectable(ReplayMonitor.label(i),zebra==i))zebra=i;
+            ImGui.endCombo();
+        }
+        if(peak!=monitor.peaking() || band!=monitor.focusBand() || zebra!=monitor.zebra())
+            monitor=new ReplayMonitor(peak,band,zebra);
+        ImGui.separator();
+    }
+    static void reset(){clear();monitor=ReplayMonitor.OFF;candidate=McooCameraState.defaults();}
     static void clear(){draft=null;owner=null;FocusPicker.cancel();}
     static void collapse(){draft=null;owner=null;FocusPicker.collapse();}
     static McooCameraState preview(EditorState state,double tick,McooCameraState original){
@@ -40,10 +59,41 @@ public final class LensPanel {
         return -1;
     }
     public static void put(EditorState state,int tick,McooCameraState value){
-        putKey(state,tick,new McooFlashbackKeyframe(value));
+        var sample=LensSampler.sample(state,tick);
+        putKey(state,tick,new McooFlashbackKeyframe(value,InterpolationType.getDefault(),true,sample.lensFilm,sample.lensFilter));
     }
     static void enable(EditorState state,int tick,McooCameraState value,boolean enabled){
-        putKey(state,tick,new McooFlashbackKeyframe(value,InterpolationType.getDefault(),enabled));
+        var sample=LensSampler.sample(state,tick);
+        putKey(state,tick,new McooFlashbackKeyframe(value,InterpolationType.getDefault(),enabled,sample.lensFilm,sample.lensFilter),Set.of("enabled"));
+    }
+    private static boolean hasTrack(EditorState state,KeyframeType<?> type){
+        long stamp=state.acquireRead();
+        try{return find(state.getCurrentScene(stamp),type)>=0;}
+        finally{state.release(stamp);}
+    }
+    static boolean saveFocus(EditorState state,int tick,double metres,boolean lock){
+        if(hasTrack(state,FocusKeyframe.TYPE))return lock?lockFocus(state,tick,metres):focus(state,tick,metres);
+        var base=LensSampler.sample(state,tick).value;
+        return base!=null && editLens(state,tick,base,base.focused(metres),"focus");
+    }
+    static boolean saveExposure(EditorState state,int tick,ExposureKeyframe.Field field,McooCameraState next){
+        if(hasTrack(state,field.type))return exposure(state,tick,field,next);
+        var sample=LensSampler.sample(state,tick);
+        String id=switch(field){case TIME->"time";case EV->"ev";case ISO->"iso";case IRIS->"iris";case ND->"nd";};
+        return editLens(state,tick,sample.value,baseEdit(sample,next),id);
+    }
+    static boolean saveLook(EditorState state,int tick,ReplayFilm film,ReplayFilter filter){
+        if(film!=null && hasTrack(state,FilmKeyframe.TYPE))return film(state,tick,film);
+        if(filter!=null && hasTrack(state,FilterKeyframe.TYPE))return filter(state,tick,filter);
+        var sample=LensSampler.sample(state,tick);
+        var key=new McooFlashbackKeyframe(sample.value,InterpolationType.getDefault(),sample.enabled,
+                film!=null?film:sample.lensFilm,filter!=null?filter:sample.lensFilter);
+        var before=new McooFlashbackChange(sample.value,sample.enabled,sample.lensFilm,sample.lensFilter);
+        var change=key.createChange();
+        var changed=new LinkedHashSet<String>();
+        for(String id:(film!=null?PhotoChannels.FILM:PhotoChannels.FILTER).fields)
+            if(!PhotoChannels.same(before,change,id))changed.add(id);
+        return putKey(state,tick,key,changed);
     }
     static boolean focus(EditorState state,int tick,double metres){
         return putKey(state,tick,new FocusKeyframe(metres,InterpolationType.getDefault()));
@@ -109,8 +159,9 @@ public final class LensPanel {
         }finally{state.release(stamp);}
     }
     static boolean editLens(EditorState state,int tick,McooCameraState base,McooCameraState next,String explicit){
-        var before=new McooFlashbackChange(base);
-        var after=new McooFlashbackKeyframe(next);
+        var sample=LensSampler.sample(state,tick);
+        var before=new McooFlashbackChange(base,sample.enabled,sample.lensFilm,sample.lensFilter);
+        var after=new McooFlashbackKeyframe(next,InterpolationType.getDefault(),sample.enabled,sample.lensFilm,sample.lensFilter);
         var change=after.createChange();
         var changed=new LinkedHashSet<String>();
         if(explicit!=null)changed.add(explicit);
@@ -140,6 +191,7 @@ public final class LensPanel {
             ImGui.textUnformatted(ReplayLog.status());
             if(ImGui.smallButton("知道了##omtExport"))ReplayLog.clearStatus();
         }
+        if(hasTrack)monitoring();
         if(!enabled || !replay.replayPaused){
             clear();var applied=McooReplayState.current();
             if(enabled && applied!=null){ImGui.textWrapped(McooCameraState.label(applied.lensId()));LensGuide.draw(applied,true);}
@@ -168,12 +220,12 @@ public final class LensPanel {
                 return;
             }
             if(channels){
-                ImGui.textDisabled("单独记录改动项 · 独立轨道优先");
+                ImGui.textDisabled("仅记录改动的属性 · 已有独立轨道优先");
                 if(PhotoKey.editor!=null && ImGui.isItemHovered())ImGui.setTooltip("选中镜头关键帧，在 Vector3 属性面板点菱形添加或移除该属性。");
             }
             if(LensControls.toggle(sample.enabled)){
                 clear();
-                putKey(state,tick,new McooFlashbackKeyframe(base,InterpolationType.getDefault(),!sample.enabled),Set.of("enabled"));
+                enable(state,tick,base,!sample.enabled);
                 return;
             }
             if(!sample.enabled){clear();ImGui.textWrapped(McooCameraState.label(base.lensId()));LensGuide.draw(base,false);return;}
@@ -190,15 +242,11 @@ public final class LensPanel {
             if(draft!=null && !ImGui.isAnyItemActive()){
                 boolean refocus=false;
                 if(focusEdit){
-                    if(channels && !Double.isFinite(sample.focus))editLens(state,tick,base,base.focused(draft.focusDistance()),"focus");
-                    else if(!focus(state,tick,draft.focusDistance()))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用对焦轨道");
+                    if(!saveFocus(state,tick,draft.focusDistance(),false))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用对焦轨道");
                 }else if(!draft.whiteBalance().equals(sample.composed().whiteBalance())){
                     if(!balance(state,tick,draft.whiteBalance()))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用白平衡轨道");
                 }else if(field!=null){
-                    if(channels && !sample.overrides.containsKey(field)){
-                        var id=switch(field){case TIME->"time";case EV->"ev";case ISO->"iso";case IRIS->"iris";case ND->"nd";};
-                        editLens(state,tick,base,baseEdit(sample,draft),id);
-                    }else if(!exposure(state,tick,field,draft))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用并解锁对应的曝光轨道");
+                    if(!saveExposure(state,tick,field,draft))com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用并解锁对应的曝光轨道");
                 }else{
                     refocus=focusEnabled && draft.af().single() && !draft.af().equals(base.af());
                     editLens(state,tick,base,baseEdit(sample,draft),null);
@@ -209,10 +257,10 @@ public final class LensPanel {
             }
             ImGui.separator();
             var film=LensControls.film(sample.film);
-            if(!film.equals(sample.film) && !film(state,tick,film))
+            if(!film.equals(sample.film) && !saveLook(state,tick,film,null))
                 com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用胶片轨道");
             var glass=LensControls.filter(sample.filter,film.enabled());
-            if(!glass.equals(sample.filter) && !filter(state,tick,glass))
+            if(!glass.equals(sample.filter) && !saveLook(state,tick,null,glass))
                 com.moulberry.flashback.editor.ui.ReplayUI.setInfoOverlayShort("请先启用滤镜轨道");
             if(keyed)ImGui.textDisabled((focusKey && focusEnabled?"镜头 + 对焦":"镜头关键帧")+" · "+tick);
             else if(ImGui.button("添加镜头关键帧  ·  "+tick))put(state,tick,base);

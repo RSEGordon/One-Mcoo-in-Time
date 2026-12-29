@@ -12,7 +12,8 @@ public final class McooFlashbackKeyframeType implements KeyframeType<McooFlashba
     @Override public String id(){return McooFlashbackKeyframe.ID;}
     @Override public String name(){return "One Mcoo 镜头";}
     @Override public McooFlashbackKeyframe createDirect(){
-        var s=McooReplayState.current();return new McooFlashbackKeyframe(s==null?McooCameraState.defaults():s);
+        var s=McooReplayState.current();return new McooFlashbackKeyframe(s==null?McooCameraState.defaults():s,
+                com.moulberry.flashback.keyframe.interpolation.InterpolationType.getDefault(),true,McooReplayState.film(),McooReplayState.filter());
     }
     @Override public KeyframeCreatePopup<McooFlashbackKeyframe> createPopup(){return null;}
     @Override public boolean supportsHandler(KeyframeHandler handler){return handler instanceof LensSampler;}

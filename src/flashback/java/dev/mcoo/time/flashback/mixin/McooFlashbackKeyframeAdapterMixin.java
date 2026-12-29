@@ -39,6 +39,8 @@ public final class McooFlashbackKeyframeAdapterMixin {
         else {
             var lens=(McooFlashbackKeyframe)keyframe;
             json.addProperty("enabled",lens.enabled());
+            json.add("film",context.serialize(lens.film(),ReplayFilm.class));
+            json.add("filter",context.serialize(lens.filter(),ReplayFilter.class));
             json.add("value",context.serialize(lens.value(),McooCameraState.class));
         }
         ((PhotoKey)keyframe).writeMetadata(json);
@@ -75,6 +77,7 @@ public final class McooFlashbackKeyframeAdapterMixin {
         }
         McooCameraState value=context.deserialize(json.get("value"),McooCameraState.class);
         if(value==null)throw new JsonParseException("Missing One Mcoo lens state");
-        cir.setReturnValue(PhotoKey.readMetadata(new McooFlashbackKeyframe(value,interpolation,!json.has("enabled") || json.get("enabled").getAsBoolean()),json));
+        cir.setReturnValue(PhotoKey.readMetadata(new McooFlashbackKeyframe(value,interpolation,!json.has("enabled") || json.get("enabled").getAsBoolean(),
+                context.deserialize(json.get("film"),ReplayFilm.class),context.deserialize(json.get("filter"),ReplayFilter.class)),json));
     }
 }

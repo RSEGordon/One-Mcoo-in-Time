@@ -70,7 +70,8 @@ public final class ReplayProbe {
         try{state.getCurrentScene(stamp).keyframeTracks.getFirst().keyframesByTick.values().forEach(k->k.interpolationType(InterpolationType.LINEAR));}
         finally{state.release(stamp);}
     }
-    private static void test(Path dir){
+    private static void test(Path dir) throws Exception {
+        MonitorProbe.test(dir);
         var legacy=new com.google.gson.Gson().fromJson("""
             {"lensId":"STANDARD","focalLength":35,"aperture":4,"focusDistance":9,"shutterSpeed":0.008,"exposureCompensation":0.5}
             """,McooCameraState.class);
@@ -96,6 +97,9 @@ public final class ReplayProbe {
         }
         check(LensSampler.at(copy,25).equals(end),"last");
         var switches=new EditorState();keys(switches);
+        var legacyWrite=switches.acquireWrite();
+        try{PhotoKey.channels(switches.getCurrentScene(legacyWrite).keyframeTracks.getFirst(),false);}
+        finally{switches.release(legacyWrite);}
         LensPanel.enable(switches,10,end,false);
         var switchPath=dir.resolve("omt-switch.json");switches.save(switchPath);
         var toggle=EditorState.load(switchPath).copy();
