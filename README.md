@@ -1,5 +1,7 @@
 # One Mcoo in Time
 
+[摄影与成像参考文献](REFERENCE.md) · 镜头、胶片、RAW、Log、色彩管理与录音来源
+
 **[1.4.12 更新公告](docs/release-1.4.12.md)** · 修复启用光影时 8K 分块拍摄可能崩溃的问题。Flashback 导出透视截图时会保留当前的 Mcoo 镜头设置。
 
 **[1.4.11 更新公告](docs/release-1.4.11.md)** · 快拍顶栏新增「切换模组」和「模组中心」，可以直接切换到 Jagger 等已接入 HiOre 的模组。
