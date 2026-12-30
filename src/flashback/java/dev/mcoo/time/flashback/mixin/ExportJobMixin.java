@@ -17,7 +17,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(value=ExportJob.class,remap=false)
-abstract class ExportJobMixin {
+abstract class ExportJobMixin implements LensSampler.ScreenshotJob {
+    @Unique private LensSampler.Still omt$still;
+    @Override public void omt$setLens(LensSampler.Still lens){omt$still=lens;}
+    @Override public LensSampler.Still omt$lens(){return omt$still;}
     @Shadow @Final private ExportSettings settings;
     @Shadow private int writtenFrames;
     @Shadow public int progressOutOf;

@@ -303,9 +303,14 @@ public final class ReplayProbe {
                 check(Viewfinder.active()==null,"camera UI opened");
                 System.out.println("STABLE replay camera "+mc.gameRenderer.mainCamera().position());
                 net.minecraft.client.Screenshot.grab(mc.gameDirectory,"replay114.png",mc.gameRenderer.mainRenderTarget(),1,c->{});
-                var state=EditorStateManager.getCurrent();long stamp=state.acquireWrite();
+                var state=EditorStateManager.getCurrent();
+                var still=LensSampler.screenshot(state);
+                check(still!=null && still.camera().equals(s) && still.film().equals(McooReplayState.film())
+                        && still.filter().equals(McooReplayState.filter()) && still.fps()==r.fps(),"screenshot preview snapshot");
+                long stamp=state.acquireWrite();
                 try{check(state.getCurrentScene(stamp).keyframeTracks.getFirst().enabled,"track active");}finally{state.release(stamp);}
                 LensPanel.enable(state,10,LensSampler.sample(state,10).value,false);
+                check(LensSampler.screenshot(state)==null && still.camera().equals(s),"disabled lens or mutable screenshot");
             }
             case 222 -> {
                 check(McooReplayState.current()==null && Math.abs(mc.gameRenderer.mainCamera().getFov()-24.34)>1,"FOV restored");

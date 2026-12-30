@@ -54,6 +54,23 @@ public final class LensSampler implements KeyframeHandler {
         float[] rate=Flashback.getConfig().internalExport.framerate;
         return rate!=null && rate.length>0?ReplayExposure.fps(rate[0]):60;
     }
+    public interface ScreenshotJob {
+        void omt$setLens(Still lens);
+        Still omt$lens();
+    }
+    // Screenshot jobs discard all tracks and use a nominal 1 fps. Freeze the
+    // composed preview (including shutter angle timing) before the job starts.
+    public record Still(McooCameraState camera,ReplayFilter filter,ReplayFilm film,double fps,int frame){}
+    public static Still screenshot(EditorState state){
+        var server=Flashback.getReplayServer();
+        if(server==null || state==null)return null;
+        double tick=server.getPartialReplayTick();
+        var sample=sample(state,(float)tick);
+        var value=sample.composed();
+        if(value==null)return null;
+        double fps=frameRate();
+        return new Still(LensPanel.preview(state,tick,value),sample.filter,sample.film,fps,ReplayFilm.previewFrame(tick,fps));
+    }
     public static float fov(float original){
         McooReplayState.apply(null);
         if(!Flashback.isInReplay() || Viewfinder.active()!=null){FocusPicker.cancel();return original;}
@@ -65,6 +82,11 @@ public final class LensSampler implements KeyframeHandler {
             var job=Flashback.EXPORT_JOB;var settings=job.getSettings();
             if(settings.projection()!=ExportProjection.PERSPECTIVE)return original;
             tick=settings.startTick()+job.getCurrentTickDouble();aspect=(double)settings.resolutionX()/settings.resolutionY();
+            var still=((ScreenshotJob)(Object)job).omt$lens();
+            if(still!=null && Double.isFinite(aspect) && aspect>0){
+                McooReplayState.apply(still.camera,still.fps,still.filter,still.film,still.frame);
+                return still.camera.verticalFov(aspect);
+            }
         }else{
             tick=server.getPartialReplayTick();
             var window=Minecraft.getInstance().getWindow();

@@ -28,6 +28,7 @@ public final class OptionalMixins implements IMixinConfigPlugin {
         if(mixin.startsWith("dev.mcoo.time.flashback.mixin."))return loader.isModLoaded("flashback");
         if(target.startsWith("me.cortex.voxy."))return loader.isModLoaded("voxy");
         if(target.startsWith("ml.mypals.litematicapass."))return loader.isModLoaded("litematicapass");
+        if(target.startsWith("ml.mypals.exit."))return loader.isModLoaded("emergency_exit");
         if(target.startsWith("dev.flymetothemcoo."))return loader.isModLoaded("flymetothemcoo");
         return !target.startsWith("net.irisshaders.") || loader.isModLoaded("iris");
     }
