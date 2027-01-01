@@ -46,6 +46,89 @@ public final class CameraRegression {
         check(ae.customK==3200 && movie.get("customK",0,2000,12000)==6500,"independent banks");
     }
 
+    private static void phoneCamera() {
+        check(Arrays.equals(PhoneLayout.stops(14,600),new int[]{14,24,48,84,240}),"phone focal lengths");
+        for (var lens : LensSpec.values()) {
+            int previous=0;
+            for (int mm : PhoneLayout.stops(lens.min,lens.max)) {
+                check(mm>previous && mm>=lens.min && mm<=lens.max,"unreachable phone zoom stop");
+                previous=mm;
+            }
+        }
+        for (int[] size : new int[][]{{1920,851},{1280,720},{854,480},{720,1280},{1024,768},{2400,1080},
+                {640,641},{640,640},{851,1920},{480,854},{768,1024},{3440,1440}}) {
+            int w=size[0],h=size[1];
+            var window=new java.awt.Rectangle(w,h);
+            for (double r : new double[]{1,4./3,16./9,Math.max(w,h)/(double)Math.min(w,h)}) {
+                var l=new PhoneLayout(w,h,w>=h?r:1/r);
+                var frame=l.frame();
+                check(window.contains(frame) && Math.abs(frame.width-l.ratio*frame.height)<2,"undistorted phone preview");
+                check(!l.preview(l.shutter()) && l.shutterHit(l.shutter()),"shutter inside focus area");
+                check(l.landscape ? l.shutter().x>w/2 : l.shutter().y>h/2,"shutter orientation");
+                if(Math.abs(l.ratio-(double)w/h)<1e-6)check(frame.equals(window),"fullscreen preview must fill the window");
+                var center=l.center();
+                check(center.equals(new java.awt.Point(w/2,h/2)),"phone dialogs centred on window");
+                for(boolean confirm : new boolean[]{false,true}) {
+                    var p=l.proButton(confirm);
+                    check(window.contains(p) && p.y>center.y && (p.x>center.x)==confirm,"professional prompt order");
+                    check(l.proHit(p,confirm) && !l.proHit(p,!confirm) && !l.proHit(center,confirm)
+                            && !l.shutterHit(p),"professional prompt targets");
+                }
+                for(int i=0;i<4;i++) {
+                    var p=l.ratioButton(i);
+                    check(window.contains(p) && p.y>center.y && !l.shutterHit(p)
+                            && (i==0 || p.x>l.ratioButton(i-1).x),"ratio picker order");
+                    for(int j=0;j<4;j++)check(l.ratioHit(p,j)==(i==j),"ambiguous ratio picker");
+                }
+                phoneFilters(l,window);
+                for(var point : new java.awt.Point[]{l.flip(),l.album(),l.more(),l.mode(0),l.mode(3),l.mode(-3),l.tool(2)}) {
+                    check(window.contains(point) && !l.shutterHit(point),"phone actions overlap shutter");
+                }
+                var arrow=l.at(0,l.along(l.more())-7);
+                check(l.moreHit(arrow) && !l.shutterHit(arrow),"arrow tip released shutter");
+                for(int i=0;i<5;i++) {
+                    var zoom=l.zoom(i,5);
+                    check(frame.contains(zoom) && l.zoomHit(zoom,5)==i,"zoom hit outside preview");
+                }
+                for(double u : new double[]{.01,.25,.5,.93}) {
+                    var p=new java.awt.Point(frame.x+(int)(frame.width*u),frame.y+(int)(frame.height*(1-u)));
+                    var uv=l.sensor(p);
+                    check(l.screen(uv.x,uv.y).equals(p),"phone focus round trip");
+                    check(Math.abs(uv.x-(.5+(u-.5)*Math.min(1,l.ratio*h/w)))<.005,"full-frame focus x");
+                    check(Math.abs(uv.y-(.5+(u-.5)*Math.min(1,w/(h*l.ratio))))<.005,"full-frame focus y");
+                }
+            }
+        }
+    }
+
+    private static void phoneFilters(PhoneLayout l,java.awt.Rectangle window) {
+        var tool=l.tool(2);
+        check(window.contains(tool) && !l.shutterHit(tool) && !l.inFilter(tool)
+                && !l.near(tool,l.tool(1),54) && l.zoomHit(tool,5)<0,"phone filter tool");
+        var first=l.filterPoint(-366,-90);
+        var last=l.filterPoint(366,90);
+        check(window.contains(first) && window.contains(last),"phone filter panel clipped");
+        // The shutter stays live while the filter panel is open. Check its nearest panel edge as well as its centre.
+        var shutter=l.shutter();
+        var closest=new java.awt.Point(Math.clamp(shutter.x,first.x,last.x),Math.clamp(shutter.y,first.y,last.y));
+        check(!l.inFilter(shutter) && !l.shutterHit(closest),"filter panel blocks shutter");
+        for(int dir:new int[]{-1,1}) {
+            var next=l.filterNext(dir);
+            var detail=l.filterDetail(dir);
+            var action=l.filterAction(dir>0);
+            check(l.inFilter(action) && l.inFilter(next) && l.inFilter(detail),"filter action outside panel");
+            check((next.x-l.filterPoint(0,0).x)*dir>0 && !l.near(detail,next,44)
+                    && !l.near(detail,action,50) && !l.near(next,action,50),"filter adjustments overlap");
+        }
+        // Film, digital, and digital with a fifth LUT tab.
+        for(int count:new int[]{2,4,5})for(int i=0;i<count;i++) {
+            var p=l.filterTab(i,count);
+            check(l.inFilter(p) && !l.shutterHit(p)
+                    && !l.near(p,l.filterAction(false),50) && !l.near(p,l.filterAction(true),50),"filter tab blocked");
+            if(i>0)check(p.x-l.filterTab(i-1,count).x>247.*l.scale/count,"ambiguous filter tab");
+        }
+    }
+
     private static void crop() {
         check(VideoFrame.of(2560,1352,1).equals(new VideoFrame(80,1,2400,1350)),"16:9 center crop");
         check(VideoFrame.of(2560,1352,13).equals(new VideoFrame(902,4,756,1344)),"9:16 center crop");
@@ -470,7 +553,7 @@ public final class CameraRegression {
             }
         }
         flash();fieldOfView();
-        exposure(); memory(); crop(); gallery(); assets();
+        exposure(); memory(); crop(); phoneCamera(); gallery(); assets();
         System.out.println("Camera regression passed");
     }
 }

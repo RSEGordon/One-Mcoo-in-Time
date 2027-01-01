@@ -267,17 +267,23 @@ public final class Viewfinder extends Screen {
             var frame=videoBounds();
             ratio=frame.ratio();visible=(double)frame.width()/(frame.width()+2*frame.x());
         }else{
-            ratio=session.timing.aspect==0?aspect*kit.lens.squeeze:TimedDrive.RATIOS[session.timing.aspect];
+            ratio=session.timing.aspect==0?aspect*nativeSqueeze():TimedDrive.RATIOS[session.timing.aspect];
             visible=Math.min(1,ratio/aspect);
         }
         return LensGeometry.renderWidth(width,height,kit.lens.squeeze,ratio,visible);
     }
+    // The phone's "full screen" follows the window even with an anamorphic lens.
+    // The professional finder's native format still includes the lens squeeze.
+    private double nativeSqueeze() {
+        return minecraft.gui.screen() instanceof PhoneCameraScreen ? 1 : kit.lens.squeeze;
+    }
     double photoRatio(int w,int h) {
         if(session.timing.aspect!=0)return TimedDrive.RATIOS[session.timing.aspect];
-        return kit.lens.squeeze>1?(double)w/h*kit.lens.squeeze:0;
+        double squeeze=nativeSqueeze();
+        return squeeze>1?(double)w/h*squeeze:0;
     }
     boolean videoFraming(){return kit.digital() && (session.dial!=CameraMenu.Dial.PHOTO || capture.filming());}
-    boolean masked(){return videoFraming()?capture.videoAspect()!=0:kit.stock()!=null || session.timing.aspect!=0 || kit.lens.squeeze>1;}
+    boolean masked(){return videoFraming()?capture.videoAspect()!=0:kit.stock()!=null || session.timing.aspect!=0 || nativeSqueeze()>1;}
     void videoAspect(int index){
         if(capture.filming()){notify("录制中画幅已锁定");return;}
         kit.videoAspect(index);
@@ -354,6 +360,10 @@ public final class Viewfinder extends Screen {
         pass.focusPending=kit.body==CameraKit.Body.DIGITAL;
     }
     public void assist(FrameInput targets) {
+        if(minecraft.gui.screen() instanceof PhoneCameraScreen phone){
+            pass.phonePreview(this,phone.layout().frame());
+            return;
+        }
         if(minecraft.gui.screen()==this && !album.open && !settings.open && !equipment.open && !help &&
                 (waist() || rf() || !menu && display!=3 && (focusScreen()!=0 || focusBand || session.af.peaking || session.af.zoom!=0 || session.ae.zebra!=0 || session.ae.monitor==1 || session.ae.monitor==3)))
             pass.assist(this,targets);

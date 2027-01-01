@@ -15,7 +15,7 @@ final class CameraRig {
         rig=new Pose(rig.pan,rig.tilt,rig.roll+delta,rig.x,rig.y,rig.z);
     }
     float bank;
-    private record Pose(float pan, float tilt, float roll, float x, float y, float z) {}
+    record Pose(float pan, float tilt, float roll, float x, float y, float z) {}
     private static final Pose ZERO = new Pose(0,0,0,0,0,0);
     private Pose rig = ZERO, start, end;
     long playing;
@@ -26,6 +26,13 @@ final class CameraRig {
         playing=0;rolling=0;rig=ZERO;start=end=null;steadyPan=steadyTilt=0;
     }
     void resetPosition(){rig=ZERO;playing=0;rolling=0;}
+    Pose swapPose(Pose next) {
+        Pose previous=rig;
+        rig=next;
+        steadyPan=next.pan;steadyTilt=next.tilt;
+        playing=0;rolling=0;
+        return previous;
+    }
     void zeroRoll(){rolling=0;roll(-rig.roll);}
     void saveStart(){start=rig;}
     void saveEnd(){end=rig;}

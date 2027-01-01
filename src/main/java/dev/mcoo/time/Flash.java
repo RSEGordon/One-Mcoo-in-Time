@@ -38,6 +38,8 @@ final class Flash {
         beam=memory.get("beam",1,0,3);gel=memory.option("gel",Gel.CLEAR);open=false;
     }
     private void save(){memory.put("unit",unit);memory.put("on",enabled);memory.put("thirds",steps);memory.put("beam",beam);memory.put("gel",gel);}
+    /** Toggle used by the compact phone-camera overlay. */
+    void quickToggle(){enabled=!enabled;save();}
     void equip(CameraKit kit,FlashUnit next){
         if(!FlashUnit.options(kit.body).contains(next))return;
         unit=next;enabled=true;save();kit.save();

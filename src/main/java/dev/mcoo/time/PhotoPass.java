@@ -15,6 +15,7 @@ final class PhotoPass {
     private final CapturePipeline capture;
     PhotoPass(CapturePipeline capture){this.capture=capture;}
     private int program, scatter, vao, fbo, copy, glow, lutTexture, width, height;
+    private int phoneFbo, copyWidth, copyHeight;
     private int merge, sensor, linear, separate;
     private final DepthLayers depthLayers=new DepthLayers();
     private CubeLut uploaded;
@@ -39,15 +40,30 @@ final class PhotoPass {
         program=screenProgram(FRAGMENT);
         scatter=link(PEAKS,SPRITES,LIGHTS);
         vao = glGenVertexArrays();
-        fbo = glGenFramebuffers();
-        copy = glGenTextures();
         glow = glGenTextures();
         lutTexture = glGenTextures();
-        glBindTexture(GL_TEXTURE_2D, copy);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+
+    // An optical finder can skip the lens pass. Its phone preview still needs the scratch image.
+    private void ensureCopy(int w,int h) {
+        if(copy!=0 && copyWidth==w && copyHeight==h)return;
+        int texture=glGetInteger(GL_TEXTURE_BINDING_2D), unpack=glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
+        try {
+            if(fbo==0)fbo=glGenFramebuffers();
+            if(copy==0)copy=glGenTextures();
+            glBindTexture(GL_TEXTURE_2D,copy);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,0L);
+            copyWidth=w;
+            copyHeight=h;
+        } finally {
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER,unpack);
+            glBindTexture(GL_TEXTURE_2D,texture);
+        }
     }
 
     private int uniform(String name) { return glGetUniformLocation(program, name); }
@@ -212,6 +228,50 @@ final class PhotoPass {
     }
     void assist(Viewfinder v, FrameInput targets) { render(v,targets,null,true); }
 
+    /** Reframe the display only, after photo/video readback. The main target can be smaller than the window. */
+    void phonePreview(Viewfinder v,java.awt.Rectangle frame) {
+        var mc=Minecraft.getInstance();
+        var main=mc.gameRenderer.mainRenderTarget();
+        var window=mc.getWindow();
+        int w=main.width,h=main.height,ww=window.getWidth(),wh=window.getHeight();
+        if(w<=0 || h<=0 || ww<=0 || wh<=0 || frame.isEmpty() || !(main.getColorTexture() instanceof GlTexture color))return;
+        int left=(int)Math.round(frame.x*(double)w/ww), right=(int)Math.round((frame.x+frame.width)*(double)w/ww);
+        int top=h-(int)Math.round(frame.y*(double)h/wh), bottom=h-(int)Math.round((frame.y+frame.height)*(double)h/wh);
+        int dw=right-left,dh=top-bottom;
+        if(dw<=0 || dh<=0 || dw>w || dh>h)return;
+        int x,y,cw,ch;
+        if(capture.filming()){
+            var video=capture.videoFrame(w,h);
+            x=video.x(); y=h-video.y()-video.height(); cw=video.width(); ch=video.height();
+        } else {
+            var crop=StillFrame.of(w,h,v.cropRatio(),1);
+            cw=crop.width(); ch=crop.height(); x=(w-cw)/2; y=(h-ch)/2;
+        }
+        if(x==left && y==bottom && cw==dw && ch==dh)return;
+        ensureCopy(w,h);
+        if(phoneFbo==0)phoneFbo=glGenFramebuffers();
+        int read=glGetInteger(GL_READ_FRAMEBUFFER_BINDING),draw=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+        boolean scissor=glIsEnabled(GL_SCISSOR_TEST),srgb=glIsEnabled(GL_FRAMEBUFFER_SRGB);
+        try {
+            glDisable(GL_SCISSOR_TEST);
+            glDisable(GL_FRAMEBUFFER_SRGB);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,fbo);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color.glId(),0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,phoneFbo);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,copy,0);
+            // The source and destination usually overlap. Scale into scratch first, then copy back 1:1.
+            glBlitFramebuffer(x,y,x+cw,y+ch,0,0,dw,dh,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,phoneFbo);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fbo);
+            glBlitFramebuffer(0,0,dw,dh,left,bottom,right,top,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        } finally {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
+            if(scissor)glEnable(GL_SCISSOR_TEST);
+            if(srgb)glEnable(GL_FRAMEBUFFER_SRGB);
+        }
+    }
+
     private void measure(Viewfinder v,int depth,org.joml.Matrix4fc projection,int restore) {
         int pack=glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
         int[] keys={GL_PACK_SKIP_PIXELS,GL_PACK_SKIP_ROWS,GL_PACK_ROW_LENGTH,GL_PACK_SWAP_BYTES,GL_PACK_ALIGNMENT};
@@ -279,6 +339,7 @@ final class PhotoPass {
         try(var state=new RenderState()) {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
             if (program == 0) init();
+            ensureCopy(main.width,main.height);
             glBindFramebuffer(GL_FRAMEBUFFER, fbo);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color.glId(), 0);
             if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
@@ -293,7 +354,6 @@ final class PhotoPass {
                 depthLayers.close();
                 width = main.width;
                 height = main.height;
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
                 glBindTexture(GL_TEXTURE_2D,glow);
                 glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA16F,width,height,0,GL_RGBA,GL_FLOAT,0L);
                 glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
@@ -716,6 +776,8 @@ final class PhotoPass {
         scatter = glow = lutTexture = 0;
         uploaded = null;
         if (vao != 0) glDeleteVertexArrays(vao);
+        if (phoneFbo != 0) glDeleteFramebuffers(phoneFbo);
+        phoneFbo = copyWidth = copyHeight = 0;
         if (copy != 0) glDeleteTextures(copy);
         if (fbo != 0) glDeleteFramebuffers(fbo);
         program = vao = copy = fbo = width = height = 0;

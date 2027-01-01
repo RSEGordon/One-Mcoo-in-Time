@@ -25,7 +25,7 @@ public final class CameraHub implements ClientModInitializer {
         }
         HiOreScreenRegistry.register(new HiOreScreenRegistry.Entry(ID, new LiteralText("One Mcoo in Time"),
                 MARK, ID + ":icon.png", 100, CameraHub::available, () -> {
-                    if (available()) Minecraft.getInstance().gui.setScreen(new CameraScreen(new Viewfinder()));
+                    if (available()) Minecraft.getInstance().gui.setScreen(new PhoneCameraScreen(new Viewfinder()));
                 }));
     }
 

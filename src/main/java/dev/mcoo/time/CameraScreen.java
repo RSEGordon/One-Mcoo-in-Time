@@ -22,7 +22,7 @@ import java.util.List;
 
 import static org.lwjgl.glfw.GLFW.*;
 
-public final class CameraScreen extends Screen {
+public class CameraScreen extends Screen {
     public static final KeyMapping OPEN = new KeyMapping("key.one_mcoo_in_time.camera",
             InputConstants.Type.KEYSYM, GLFW_KEY_F8,
             KeyMapping.Category.register(Identifier.fromNamespaceAndPath("one_mcoo_in_time", "camera")));
@@ -59,12 +59,17 @@ public final class CameraScreen extends Screen {
         hdr = finder.kit.digital() && Capture.supportsHdr();
         if (!hdr && output.hdr) output = Capture.Format.PNG;
         var canvas = width >= height * 2.05 ? SizeToken.HUB_ULTRAWIDE_WIDTH : SizeToken.HUB_DRAWER_WIDTH;
-        panel = new CameraPanel(this, canvas.value(), hdr);
-        host = HiOreHost.mount(this, new SceneModel(canvas, SizeToken.HUB_DRAWER_HEIGHT,
-                CameraPanel.THEME, Space.MD, Space.SM, List.of(panel::header, panel::workspace))
-                .withTransparentRoot().withFit(FitPolicy.CONTAIN, Space.NONE));
-        panel.refresh();
+        host = HiOreHost.mount(this, scene(canvas, hdr).withTransparentRoot().withFit(FitPolicy.CONTAIN, Space.NONE));
+        refresh();
     }
+
+    SceneModel scene(SizeToken canvas, boolean hdr) {
+        panel = new CameraPanel(this, canvas.value(), hdr);
+        return new SceneModel(canvas, SizeToken.HUB_DRAWER_HEIGHT,
+                CameraPanel.THEME, Space.MD, Space.SM, List.of(panel::header, panel::workspace));
+    }
+
+    private void refresh() { if (panel != null) panel.refresh(); }
 
     @Override public boolean isPauseScreen() { return false; }
 
@@ -88,7 +93,7 @@ public final class CameraScreen extends Screen {
         finder.mechanism.tick();
         finder.capture.expire();
         if (hdr != (finder.kit.digital() && Capture.supportsHdr())) mount();
-        panel.refresh();
+        refresh();
     }
 
     boolean busy() {
@@ -111,7 +116,7 @@ public final class CameraScreen extends Screen {
         } else if (finder.capture.request(output) && finder.film()) {
             finder.mechanism.release(finder.kit, finder.shutter());
         }
-        panel.refresh();
+        refresh();
     }
 
     void switchMod() {
@@ -130,11 +135,14 @@ public final class CameraScreen extends Screen {
     void folders() { if (!busy()) { finder.folders.show(finder); enter(); } }
     void monitor() { if (!busy()) minecraft.gui.setScreen(new MediaConsole(null)); }
 
+    boolean switching() {
+        return host.scene().tree().overlayManager().top() instanceof OreModSwitcherDrawer drawer && drawer.isOpen();
+    }
+
     @Override public boolean keyPressed(KeyEvent key) {
         // The camera's Keyboard mixin asks us first, before HiOre can consume modal keys.
-        var overlays = host.scene().tree().overlayManager();
-        if (overlays.top() instanceof OreModSwitcherDrawer drawer && drawer.isOpen()) {
-            if (key.key() == GLFW_KEY_ESCAPE) overlays.closeTop();
+        if (switching()) {
+            if (key.key() == GLFW_KEY_ESCAPE) host.scene().tree().overlayManager().closeTop();
             return true;
         }
         if (key.key() == GLFW_KEY_ESCAPE) return super.keyPressed(key);
