@@ -44,7 +44,7 @@ final class VideoCapture {
         edge=!lapse && limit<Math.max(window.getWidth(),window.getHeight())?limit:0;
         warmup=edge==0?0:3;
         recorder=new LogRecorder(kit.log?kit.curve:null,kit.fps,lapse,!lapse && (!kit.log || gpuBase),
-                kit.log?IrisReplay.inputNote(view.calibration()):"");
+                kit.log?IrisReplay.inputNote(view.calibration()):"",kit.recordAudio);
         lastFrame=System.nanoTime();
         if(!lapse)Capture.status=(kit.log?kit.curve.name+" / ":"MP4 / ")+kit.fps+" fps";
     }

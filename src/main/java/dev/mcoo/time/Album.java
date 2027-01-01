@@ -39,6 +39,8 @@ final class Album {
     private Path root;
     private Library library;
     private List<Path> all=List.of();
+    private final CameraKit kit;
+    Album(CameraKit kit){this.kit=kit;}
     private CameraKit.Body body;
     private List<Path> legacy=List.of();
     private Set<Path> raws=Set.of();
@@ -94,7 +96,7 @@ final class Album {
     void show(Path folder,Recipe current,CameraKit.Body camera) {
         labQueue.clear();stripTicket++;shared.close();share.reset();photos=all=legacy=List.of();cells=null;raws=Set.of();
         choice=null;body=camera;category=0;closeMount();loading=true;filmOnly=camera==CameraKit.Body.FILM;roll=-1;rolls=List.of();
-        compact=CameraKit.INSTANCE.ui.flag("compact");
+        compact=kit.ui.flag("compact");
         shelf=filmOnly;strip=positive=false;loadedRoll=-1;stripCells=null;
         custom=current;
         root=folder;open=true;index=0;reset();
@@ -338,7 +340,7 @@ final class Album {
         var target=switch(tab){
             case FILM -> CameraKit.Body.FILM;
             case INSTANT -> CameraKit.Body.INSTANT;
-            default -> CameraKit.INSTANCE.action()?CameraKit.Body.ACTION:CameraKit.Body.DIGITAL;
+            default -> kit.action()?CameraKit.Body.ACTION:CameraKit.Body.DIGITAL;
         };
         if(target==body){shared.close();return;}
         show(MediaFolders.media(target),custom,target);
@@ -550,7 +552,7 @@ final class Album {
             if(roll>=0)openStrip(true);else{grid=true;index=0;favorites=false;filter();}return;
         }
         if(grid && !saving){
-            if(k==GLFW_KEY_Z){compact=!compact;CameraKit.INSTANCE.ui.put("compact",compact);load();return;}
+            if(k==GLFW_KEY_Z){compact=!compact;kit.ui.put("compact",compact);load();return;}
             if(k==GLFW_KEY_C){var choices=categories();chooseCategory(choices[(Arrays.binarySearch(choices,category)+1)%choices.length]);return;}
             if(!photos.isEmpty() && (k==GLFW_KEY_PAGE_UP || k==GLFW_KEY_PAGE_DOWN)){
                 select(Math.clamp(index+(k==GLFW_KEY_PAGE_UP?-pageSize():pageSize()),0,photos.size()-1));return;

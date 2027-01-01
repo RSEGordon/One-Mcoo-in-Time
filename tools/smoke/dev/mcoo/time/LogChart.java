@@ -55,7 +55,7 @@ public final class LogChart {
             }
         }
         // Cover both the packet-repeat mux used for recording and the audio remux used for replays.
-        var recorder=new LogRecorder(CameraCurve.SONY,24,true,false,"synthetic");
+        var recorder=new LogRecorder(CameraCurve.SONY,24,true,false,"synthetic",false);
         var frame=VideoFrame.of(w,h,0);
         var cpu=new byte[w*h*4];
         var audio=dir.resolve("silence.wav");

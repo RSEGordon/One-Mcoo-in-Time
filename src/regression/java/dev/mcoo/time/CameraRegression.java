@@ -68,6 +68,8 @@ public final class CameraRegression {
                 if(Math.abs(l.ratio-(double)w/h)<1e-6)check(frame.equals(window),"fullscreen preview must fill the window");
                 var center=l.center();
                 check(center.equals(new java.awt.Point(w/2,h/2)),"phone dialogs centred on window");
+                check(window.contains(l.aboutBack()) && l.inAbout(l.aboutBack()) && l.aboutBackHit(l.aboutBack())
+                        && !l.aboutBackHit(center) && !l.inAbout(l.shutter()),"phone about and back targets");
                 for(boolean confirm : new boolean[]{false,true}) {
                     var p=l.proButton(confirm);
                     check(window.contains(p) && p.y>center.y && (p.x>center.x)==confirm,"professional prompt order");

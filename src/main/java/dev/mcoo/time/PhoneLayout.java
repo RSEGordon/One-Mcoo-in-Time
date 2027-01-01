@@ -72,6 +72,14 @@ final class PhoneLayout {
         return i >= 0 && i < count ? i : -1;
     }
     Point center() { return new Point(width / 2, height / 2); }
+    Point aboutBack() { return new Point(width / 2, height / 2 + (int)Math.round(166 * scale)); }
+    boolean aboutBackHit(Point p) {
+        Point b = aboutBack();
+        return Math.abs(p.x - b.x) <= 133 * scale && Math.abs(p.y - b.y) <= 39 * scale;
+    }
+    boolean inAbout(Point p) {
+        return Math.abs(p.x - width / 2) <= 286 * scale && Math.abs(p.y - height / 2) <= 228 * scale;
+    }
     Point proButton(boolean confirm) {
         return new Point((int)Math.round(width / 2. + (confirm ? 146 : -146) * scale),
                 (int)Math.round(height / 2. + 76 * scale));

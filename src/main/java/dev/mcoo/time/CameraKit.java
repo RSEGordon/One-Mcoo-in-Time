@@ -37,8 +37,10 @@ final class CameraKit {
         return videoAspect()<p?output().get("videoTall",last,p,last):output().get("videoWide",0,0,p-1);
     }
     static String videoSizeName(int index){return index==0?"窗口原生":"上限 "+VIDEO_EDGES[index]+" px";}
-    static final CameraKit INSTANCE = new CameraKit();
-    private final Path path = FabricLoader.getInstance().getConfigDir().resolve("one_mcoo_in_time/camera.properties");
+    static final CameraKit INSTANCE = new CameraKit(false);
+    static CameraKit phone(){return new CameraKit(true);}
+    final boolean phone;
+    private final Path path;
     private final int[][] used = new int[2][Stock.values().length];
     final Properties memory=new Properties();
     final CameraMemory ui=new CameraMemory(memory,"interface");
@@ -225,7 +227,21 @@ final class CameraKit {
             save();
         }
     }
-    private CameraKit() {
+    private CameraKit(boolean phone) {
+        this.phone=phone;
+        path=FabricLoader.getInstance().getConfigDir().resolve("one_mcoo_in_time")
+                .resolve(phone?"phone.properties":"camera.properties");
+        if(phone) {
+            // Migrate only the phone UI preferences from 1.4.13. No professional
+            // exposure bank, lens, film state or output pipeline belongs to this session.
+            var prefs=new Properties();
+            if(Files.isRegularFile(path))try(var in=Files.newInputStream(path)){prefs.load(in);}
+            catch(IOException | IllegalArgumentException e){LoggerFactory.getLogger("OneMcooInTime").warn("Phone settings",e);}
+            var saved=new CameraMemory(prefs,"interface");
+            ui.put("phoneRatio",saved.get("phoneRatio",INSTANCE.ui.get("phoneRatio",0,0,3),0,3));
+            ui.put("phoneGridOff",(saved.has("phoneGridOff")?saved:INSTANCE.ui).flag("phoneGridOff"));
+            return;
+        }
         if (!Files.isRegularFile(path)) return;
         Properties p = new Properties();
         try (var in = Files.newInputStream(path)) {
@@ -294,6 +310,13 @@ final class CameraKit {
     }
     void save(){saveChecked();}
     synchronized boolean saveChecked() {
+        if(phone){
+            var prefs=new Properties();
+            var saved=new CameraMemory(prefs,"interface");
+            saved.put("phoneRatio",ui.get("phoneRatio",0,0,3));
+            saved.put("phoneGridOff",ui.flag("phoneGridOff"));
+            return write(prefs);
+        }
         remember();
         Properties p = new Properties();
         p.putAll(memory);
@@ -329,6 +352,9 @@ final class CameraKit {
                 p.setProperty("roll.120."+s.name(),Integer.toString(used[1][s.ordinal()]));
             }
         }
+        return write(p);
+    }
+    private boolean write(Properties p) {
         try {
             Files.createDirectories(path.getParent());
             Path tmp=Files.createTempFile(path.getParent(),"kit-", ".tmp");

@@ -18,7 +18,11 @@ final class LogRecorder {
     final CameraCurve curve;
     private final boolean gpu;
     private final String input;
-    LogRecorder(CameraCurve curve,int fps,boolean lapse,boolean gpu,String input) { this.input=input;this.gpu=gpu;this.curve=curve;this.log=curve!=null; this.fps=fps; this.lapse=lapse; }
+    private final boolean recordAudio;
+    LogRecorder(CameraCurve curve,int fps,boolean lapse,boolean gpu,String input,boolean recordAudio) {
+        this.input=input;this.gpu=gpu;this.curve=curve;this.log=curve!=null;this.fps=fps;this.lapse=lapse;
+        this.recordAudio=recordAudio;
+    }
     private record Frame(long index, float[] rgb, int[] display,byte[] packed) {}
     byte[] packedBuffer(int size){var f=recycled.poll();return f==null?new byte[size]:f.packed;}
     private final ArrayBlockingQueue<Frame> queue = new ArrayBlockingQueue<>(10);
@@ -65,7 +69,7 @@ final class LogRecorder {
             capacity=lapse?2:Math.clamp((128L<<20)/bytes,2,10);
             if(renderTime==0)beginFrame();
             start=rateStart=renderTime;
-            if(!lapse && CameraKit.INSTANCE.recordAudio)audio=new GameAudio(start);
+            if(!lapse && recordAudio)audio=new GameAudio(start);
             Thread.ofPlatform().name("One Mcoo video").start(this::encode);
         } else if (width != w || height != h) {
             stop(System.nanoTime());

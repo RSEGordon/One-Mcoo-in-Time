@@ -35,7 +35,16 @@ final class CameraSession {
     Exposure ae=new Exposure();
     Recipe recipe=Recipe.PRESETS[0];
     Optics optics = new Optics();
-    final CameraKit kit = CameraKit.INSTANCE;
+    final CameraKit kit;
+    CameraSession(CameraKit kit){
+        this.kit=kit;
+        if(kit.phone){
+            focal=zoomTarget=PhoneLayout.NORMAL;
+            ae.mode=Exposure.Mode.AUTO;
+            ae.autoIso=true;
+            white=6; // Auto white balance also in portrait, fast shutter and night modes.
+        }
+    }
     final ActionRig actionRig=new ActionRig();
     TimedDrive timing=new TimedDrive();
     int thirds,look,drive;

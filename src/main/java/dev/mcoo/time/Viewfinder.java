@@ -19,14 +19,14 @@ public final class Viewfinder extends Screen {
         final String title;
         Setting(String title) { this.title = title; }
     }
-    final CameraSession session=new CameraSession();
+    final CameraSession session;
     final CameraRig mount=new CameraRig();
     private final CameraInput input=new CameraInput(this);
-    final CameraKit kit=session.kit;
-    final ActionRig actionRig=session.actionRig;
+    final CameraKit kit;
+    final ActionRig actionRig;
     boolean menu,help,hub;
     final CameraMenu settings=new CameraMenu();
-    final Album album=new Album();
+    final Album album;
     CameraMenu.Item picker;
     int draft;
     void aspect(int index){
@@ -62,8 +62,8 @@ public final class Viewfinder extends Screen {
         } catch(java.io.IOException|IllegalArgumentException e){notify("无法读写配方 · recipe.properties");}
     }
     int page;
-    final Controls controls=new Controls(kit);
-    final Equipment equipment = new Equipment();
+    final Controls controls;
+    final Equipment equipment;
     final ActionInput action=new ActionInput();
     final Mechanism mechanism=new Mechanism();
     final HandMeter handMeter=new HandMeter();
@@ -118,8 +118,15 @@ public final class Viewfinder extends Screen {
     final PhotoPass pass=new PhotoPass(capture);
     final Histogram histogram = new Histogram();
     final FinderDisplay overlay = new FinderDisplay();
-    public Viewfinder() {
+    public Viewfinder() { this(CameraKit.INSTANCE); }
+    Viewfinder(CameraKit kit) {
         super(Component.literal("One Mcoo in Time"));
+        this.kit=kit;
+        session=new CameraSession(kit);
+        actionRig=session.actionRig;
+        controls=new Controls(kit);
+        equipment=new Equipment(kit);
+        album=new Album(kit);
         flash.load(kit);
         if(kit.digital())restore(session.bank());
         else if(kit.body==CameraKit.Body.FILM && kit.filmManual)session.ae.mode=Exposure.Mode.M;
@@ -687,7 +694,7 @@ public final class Viewfinder extends Screen {
     void playback() {
         if(capture.recordingLabel()!=null)return;
         touching=middle=false;
-        album.show(Capture.albumRoot(),session.recipe,kit.body);
+        album.show(MediaFolders.media(kit.body),session.recipe,kit.body);
     }
     void sharedPlayback(){playback();album.openShared();}
     void cycleDial(int d) {

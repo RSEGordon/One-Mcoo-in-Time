@@ -44,7 +44,7 @@ public class CameraScreen extends Screen {
     }
 
     @Override protected void init() {
-        PhotoWriter.recoverRolls();
+        if (!finder.kit.phone) PhotoWriter.recoverRolls();
         finder.capture.clair.connect(finder.capture);
         // A hub launch can reach this screen before the finder has ever been displayed.
         finder.width = width;
@@ -199,7 +199,7 @@ public class CameraScreen extends Screen {
             OreFonts.restore(previousFont);
             previousFont = null;
         }
-        if (finder.kit.digital()) finder.session.store(finder.session.bank());
+        if (!finder.kit.phone && finder.kit.digital()) finder.session.store(finder.session.bank());
         finder.kit.save();
         finder.layers.close();
         finder.histogram.close();

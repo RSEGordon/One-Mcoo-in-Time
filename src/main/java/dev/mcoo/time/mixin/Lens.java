@@ -1,6 +1,7 @@
 package dev.mcoo.time.mixin;
 
 import dev.mcoo.time.Viewfinder;
+import dev.mcoo.time.CameraRig;
 import net.minecraft.client.Camera;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -21,6 +22,16 @@ abstract class Lens {
     @Shadow @Final private Vector3f forwards, up, left;
     @Shadow private int matrixPropertiesDirty;
     @Shadow protected abstract void setPosition(double x, double y, double z);
+    @Shadow protected abstract void setRotation(float yaw, float pitch);
+
+    // Vanilla is still at the interpolated eye here. Let getMaxZoom run its
+    // eight collision rays along the new direction before it moves the camera.
+    @Inject(method = "alignWithEntity", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/Camera;getMaxZoom(F)F"))
+    private void time$selfieOrbit(float partial, CallbackInfo ci) {
+        var orbit = CameraRig.selfieOrbit((Camera) (Object) this);
+        if (orbit != null) setRotation(orbit.yaw(), orbit.pitch());
+    }
 
     // Apply local adjustments after Fly/Jagger alignment, before the culling matrix is built.
     @Inject(method = "update", at = @At(value = "INVOKE", shift = At.Shift.AFTER,

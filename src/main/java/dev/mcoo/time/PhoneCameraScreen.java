@@ -6,6 +6,7 @@ import dev.hiore.theme.Space;
 import dev.mcoo.time.FilterTray.Control;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 
@@ -30,15 +31,10 @@ final class PhoneCameraScreen extends CameraScreen {
     }
     private static final List<Filter> DIGITAL_FILTERS = List.of(Filter.LOOK, Filter.GLASS, Filter.ND, Filter.RECIPE);
     private static final List<Filter> WITH_LUT = List.of(Filter.values());
-    private static final List<Filter> FILM_FILTERS = List.of(Filter.GLASS, Filter.ND);
     private static final int[][] ASPECTS = {{2, 7}, {3, 3}, {4, 8}, {0, 0}};
-    private static final List<Capture.Format> PRINTS = List.of(Capture.Format.PNG, Capture.Format.JPEG, Capture.Format.TIFF);
-    private static final List<Capture.Format> HDR = List.of(Capture.Format.PNG, Capture.Format.JPEG, Capture.Format.TIFF,
-            Capture.Format.DNG, Capture.Format.BAYER, Capture.Format.EXR, Capture.Format.BOTH);
     private static final int[] DELAYS = {0, 3, 10};
     private final PhoneDisplay display = new PhoneDisplay();
     private PhoneLayout layout;
-    private final int originalAspect;
     private CameraType originalCamera;
     private CameraRig.Pose rearPose;
     private float rearZoom;
@@ -53,19 +49,17 @@ final class PhoneCameraScreen extends CameraScreen {
     private long deadline;
     final int[] stops;
     Mode mode = Mode.PHOTO;
-    boolean grid, moreOpen, ratioOpen, confirmPro, filtersOpen;
+    boolean grid, moreOpen, ratioOpen, confirmPro, filtersOpen, aboutOpen;
     int filterTab;
     long focusUntil, releaseUntil, zoomUntil, transition;
     int previousMode;
 
-    PhoneCameraScreen(Viewfinder finder) {
-        super(finder);
-        originalAspect = finder.session.timing.aspect;
+    PhoneCameraScreen() {
+        super(new Viewfinder(CameraKit.phone()));
         ratioChoice = finder.kit.ui.get("phoneRatio", 0, 0, ASPECTS.length - 1);
         grid = !finder.kit.ui.flag("phoneGridOff");
         var lens = finder.kit.lens;
-        stops = finder.kit.body == CameraKit.Body.INSTANT ? new int[]{65} : PhoneLayout.stops(lens.min, lens.max);
-        if (finder.kit.digital()) finder.session.focal = finder.session.zoomTarget = Math.clamp(PhoneLayout.NORMAL, lens.min, lens.max);
+        stops = PhoneLayout.stops(lens.min, lens.max);
     }
 
     @Override SceneModel scene(SizeToken canvas, boolean hdr) {
@@ -86,7 +80,7 @@ final class PhoneCameraScreen extends CameraScreen {
     }
 
     private void applyRatio() {
-        if (!finder.kit.digital() || mode == Mode.MOVIE) return;
+        if (mode == Mode.MOVIE) return;
         var win = minecraft.getWindow();
         boolean wide = win.getWidth() >= win.getHeight();
         finder.session.timing.aspect = ASPECTS[ratioChoice][wide ? 0 : 1];
@@ -106,7 +100,8 @@ final class PhoneCameraScreen extends CameraScreen {
     @Override public void extractBackground(GuiGraphicsExtractor gui, int mx, int my, float dt) {}
 
     @Override public void extractRenderState(GuiGraphicsExtractor gui, int mx, int my, float dt) {
-        display.draw(gui, this, pixel(mx, my));
+        if (panelOpen()) finder.overlay.draw(finder, gui, mx, my);
+        else display.draw(gui, this, pixel(mx, my));
         super.extractRenderState(gui, mx, my, dt);
     }
 
@@ -128,11 +123,31 @@ final class PhoneCameraScreen extends CameraScreen {
 
     int timer() { return DELAYS[timerIndex]; }
     int remaining(long now) { return (int)Math.ceil(Math.max(0, deadline - now) / 1e9); }
-    boolean available(Mode next) {
-        return finder.kit.digital() || next == Mode.PHOTO || next == Mode.PRO || next == Mode.MORE;
-    }
     @Override boolean busy() { return super.busy() || finder.capture.filming() || deadline != 0; }
-    @Override void enter() { if (!busy()) super.enter(); }
+    // The professional finder owns its own kit. Never promote the phone's temporary
+    // camera into an editable F8 body, even when entering via a keyboard shortcut.
+    @Override void enter() { if (!busy()) minecraft.gui.setScreen(new Viewfinder()); }
+    @Override void equipment() { select(Mode.PRO); }
+
+    private boolean panelOpen() { return finder.album.open || finder.folders.open; }
+
+    private void preparePanel() {
+        settings(false);
+        filtersOpen = swipingSettings = false;
+        finder.overlay.invalidate();
+    }
+
+    @Override void album() {
+        if (busy()) return;
+        preparePanel();
+        finder.playback();
+    }
+
+    @Override void folders() {
+        if (busy()) return;
+        preparePanel();
+        finder.folders.show(finder);
+    }
 
     @Override void shoot() {
         if (finder.capture.filming()) { finder.capture.toggleRecording(); return; }
@@ -140,16 +155,14 @@ final class PhoneCameraScreen extends CameraScreen {
         if (busy()) return;
         moreOpen = filtersOpen = false;
         if (mode == Mode.MOVIE) { finder.capture.toggleRecording(); return; }
-        if (developing()) { finder.notify(InstantPrint.waiting() ? "相纸显影中" : "闪光灯充电中"); return; }
-        if (timer() != 0 && !finder.kit.needsWind() && finder.kit.remaining() != 0)
+        if (timer() != 0)
             deadline = System.nanoTime() + timer() * 1_000_000_000L;
         else release();
     }
 
     private void release() {
-        boolean wind = finder.kit.needsWind();
         super.shoot();
-        if (!wind && finder.capture.busy()) releaseUntil = System.nanoTime() + 130_000_000L;
+        if (finder.capture.busy()) releaseUntil = System.nanoTime() + 130_000_000L;
     }
 
     private void restorePhoto() {
@@ -157,11 +170,10 @@ final class PhoneCameraScreen extends CameraScreen {
             restorePreset.run();
             restorePreset = null;
         }
-        finder.session.timing.aspect = originalAspect;
     }
 
     private void select(Mode next) {
-        if (busy() || !available(next)) return;
+        if (busy()) return;
         filtersOpen = false;
         if (next == Mode.PRO) {
             rotating = sliding = swipingSettings = false;
@@ -186,7 +198,8 @@ final class PhoneCameraScreen extends CameraScreen {
         previousMode = mode.ordinal();
         transition = System.nanoTime();
         mode = next;
-        if (finder.kit.digital()) finder.setDial(next == Mode.MOVIE ? CameraMenu.Dial.MOVIE : CameraMenu.Dial.PHOTO);
+        // Preserve the selected phone filters across photo/video switches.
+        finder.session.dial = next == Mode.MOVIE ? CameraMenu.Dial.MOVIE : CameraMenu.Dial.PHOTO;
         applyRatio();
         if (next != Mode.NIGHT && next != Mode.ACTION && next != Mode.PORTRAIT) return;
         var s = finder.session;
@@ -220,26 +233,25 @@ final class PhoneCameraScreen extends CameraScreen {
         }
     }
 
-    String format() { return output == Capture.Format.BOTH ? "DNG + EXR" : output.label.replace("+PNG", ""); }
+    String format() { return output.label; }
     String ratioLabel(int i) {
         return i == 3 ? "全屏" : TimedDrive.ASPECTS[ASPECTS[i][layout().landscape ? 0 : 1]].replace("竖 ", "");
     }
     boolean selectedRatio(int i) { return ratioChoice == i; }
-    boolean canSetRatio() { return finder.kit.digital() && mode != Mode.MOVIE; }
+    boolean canSetRatio() { return mode != Mode.MOVIE; }
     boolean canFlip() {
-        return !finder.kit.action() && minecraft.player != null && !minecraft.player.isSpectator();
+        return minecraft.player != null && !minecraft.player.isSpectator();
     }
     boolean showTool(int i) {
         return switch (i) {
-            case 0 -> finder.flash.available(finder) && !(finder.kit.body == CameraKit.Body.INSTANT && finder.kit.ui.flag("paperAutoFlash"));
+            case 0 -> finder.flash.available(finder);
             case 1 -> mode != Mode.MOVIE;
-            case 2 -> finder.kit.digital() || finder.film();
+            case 2 -> true;
             default -> false;
         };
     }
     boolean flashOn() {
-        return finder.flash.available(finder) && (finder.kit.body == CameraKit.Body.INSTANT &&
-                finder.kit.ui.flag("paperAutoFlash") ? finder.shutter() < 60 : finder.flash.enabled);
+        return finder.flash.available(finder) && finder.flash.enabled;
     }
     private void tool(int i) {
         if (busy() || !showTool(i)) return;
@@ -254,7 +266,6 @@ final class PhoneCameraScreen extends CameraScreen {
     }
 
     List<Filter> filterTabs() {
-        if (finder.film()) return FILM_FILTERS;
         var o = finder.session.optics;
         return o.hasLuts() || o.lut != null ? WITH_LUT : DIGITAL_FILTERS;
     }
@@ -283,16 +294,14 @@ final class PhoneCameraScreen extends CameraScreen {
         settings(false);
         swipingSettings = false;
         finder.noticeUntil = 0;
-        if (finder.kit.digital()) {
-            try { finder.session.optics.scan(); }
-            catch (IOException ex) { finder.notify("无法读取 LUT 目录"); }
-        }
+        try { finder.session.optics.scan(); }
+        catch (IOException ex) { finder.notify("无法读取 LUT 目录"); }
         if (filterTab >= filterTabs().size()) filterTab = 0;
     }
 
     private void resetFilters() {
         finder.filters.reset(finder);
-        if (finder.kit.digital()) finder.session.look = 0;
+        finder.session.look = 0;
         if (filterTab >= filterTabs().size()) filterTab = 0;
     }
 
@@ -326,7 +335,7 @@ final class PhoneCameraScreen extends CameraScreen {
     boolean canAdjust(int dir, boolean detail) {
         var o = finder.session.optics;
         if (filter() == Filter.ND)
-            return dir < 0 ? finder.session.timing.nd > 0 : finder.session.timing.nd < (finder.film() ? 16 : TimedDrive.AUTO_ND);
+            return dir < 0 ? finder.session.timing.nd > 0 : finder.session.timing.nd < TimedDrive.AUTO_ND;
         if (!detail) return true;
         if (filter() == Filter.GLASS) return dir < 0 ? o.grade > 0 : o.grade < (o.diffuser == 3 ? 2 : 3);
         return dir < 0 ? o.mix > 0 : o.mix < 10;
@@ -378,21 +387,20 @@ final class PhoneCameraScreen extends CameraScreen {
 
     private void option(int i) {
         if (busy()) return;
-        moreOpen = i < 3;
+        moreOpen = i <= 3;
         switch (i) {
             case 0 -> { grid = !grid; finder.kit.ui.put("phoneGridOff", !grid); }
             case 1 -> {
                 if (canSetRatio()) {
                     moreOpen = false;
                     ratioOpen = true;
-                } else enter();
+                } else select(Mode.PRO);
             }
             case 2 -> {
                 if (!canSetRatio()) { album(); return; }
-                var choices = Capture.supportsHdr() ? HDR : PRINTS;
-                output = choices.get((choices.indexOf(output) + 1) % choices.size());
+                output = output == Capture.Format.PNG ? Capture.Format.JPEG : Capture.Format.PNG;
             }
-            case 3 -> equipment();
+            case 3 -> aboutOpen = true;
             case 4 -> monitor();
             case 5 -> folders();
             case 6 -> switchMod();
@@ -401,12 +409,10 @@ final class PhoneCameraScreen extends CameraScreen {
         }
     }
     private void beginSelfie() {
-        // The front camera points at eye height. Tilt slightly down to leave room for the shoulders.
         var s = finder.session;
         rearZoom = s.zoomTarget;
-        if (finder.kit.digital()) s.focal = s.zoomTarget = Math.clamp(48, finder.kit.lens.min, finder.kit.lens.max);
-        float tilt = Math.min(5f, 240f / finder.mm());
-        rearPose = finder.mount.swapPose(new CameraRig.Pose(0, tilt, 0, 0, 0, 0));
+        s.focal = s.zoomTarget = 48;
+        rearPose = finder.mount.beginSelfie();
         s.af.center();
     }
 
@@ -434,8 +440,6 @@ final class PhoneCameraScreen extends CameraScreen {
     private void openProfessional() {
         if (busy()) return;
         confirmPro = false;
-        // Restore the photo bank even when the prompt was opened from idle video.
-        if (mode == Mode.MOVIE) select(Mode.PHOTO);
         enter();
     }
 
@@ -446,9 +450,18 @@ final class PhoneCameraScreen extends CameraScreen {
 
     @Override public boolean keyPressed(KeyEvent key) {
         if (switching()) return super.keyPressed(key);
+        if (panelOpen()) {
+            finder.keyPressed(key);
+            return true;
+        }
         if (confirmPro) {
             if (key.key() == GLFW_KEY_ESCAPE) confirmPro = false;
             else if (key.key() == GLFW_KEY_ENTER || key.key() == GLFW_KEY_KP_ENTER) openProfessional();
+            return true;
+        }
+        if (aboutOpen) {
+            if (key.key() == GLFW_KEY_ESCAPE || key.key() == GLFW_KEY_ENTER || key.key() == GLFW_KEY_KP_ENTER)
+                aboutOpen = false;
             return true;
         }
         if (ratioOpen || moreOpen) {
@@ -477,6 +490,14 @@ final class PhoneCameraScreen extends CameraScreen {
         return super.keyPressed(key);
     }
 
+    @Override public boolean keyReleased(KeyEvent key) {
+        return finder.keyReleased(key) || super.keyReleased(key);
+    }
+
+    @Override public boolean charTyped(CharacterEvent e) {
+        return panelOpen() ? finder.charTyped(e) : super.charTyped(e);
+    }
+
     private void settings(boolean open) {
         if (busy()) return;
         rotating = sliding = false;
@@ -486,8 +507,14 @@ final class PhoneCameraScreen extends CameraScreen {
 
     @Override public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
         if (switching()) return false;
+        if (panelOpen()) return finder.mouseClicked(e, twice);
         Point p = pixel(e.x(), e.y());
         var l = layout();
+        if (aboutOpen) {
+            if (e.button() == GLFW_MOUSE_BUTTON_RIGHT || e.button() == GLFW_MOUSE_BUTTON_LEFT &&
+                    (l.aboutBackHit(p) || !l.inAbout(p))) aboutOpen = false;
+            return true;
+        }
         if (confirmPro) {
             if (e.button() == GLFW_MOUSE_BUTTON_RIGHT) confirmPro = false;
             if (e.button() == GLFW_MOUSE_BUTTON_LEFT) {
@@ -511,7 +538,7 @@ final class PhoneCameraScreen extends CameraScreen {
         if (e.button() == GLFW_MOUSE_BUTTON_RIGHT) {
             if (filtersOpen) { filtersOpen = false; return true; }
             if (moreOpen) { moreOpen = false; return true; }
-            rotating = l.preview(p) && !finder.kit.action();
+            rotating = l.preview(p);
             return rotating;
         }
         if (e.button() != GLFW_MOUSE_BUTTON_LEFT) return false;
@@ -559,7 +586,7 @@ final class PhoneCameraScreen extends CameraScreen {
             sliding = false;
             return true;
         }
-        if (l.preview(p) && finder.kit.body == CameraKit.Body.DIGITAL) {
+        if (l.preview(p)) {
             var uv = l.sensor(p);
             var af = finder.session.af;
             af.touch((float)uv.x, (float)uv.y);
@@ -570,6 +597,7 @@ final class PhoneCameraScreen extends CameraScreen {
 
     @Override public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
         if (switching()) return false;
+        if (panelOpen()) return finder.mouseDragged(e, dx, dy);
         if (moreOpen || ratioOpen || confirmPro || filtersOpen || swipingSettings) return true;
         var l = layout();
         if (rotating && e.button() == GLFW_MOUSE_BUTTON_RIGHT) {
@@ -591,6 +619,7 @@ final class PhoneCameraScreen extends CameraScreen {
     }
 
     @Override public boolean mouseReleased(MouseButtonEvent e) {
+        if (panelOpen()) return finder.mouseReleased(e);
         if (swipingSettings && e.button() == GLFW_MOUSE_BUTTON_LEFT) {
             swipingSettings = false;
             double travel = swipeStart - layout().along(pixel(e.x(), e.y()));
@@ -620,6 +649,7 @@ final class PhoneCameraScreen extends CameraScreen {
 
     @Override public boolean mouseScrolled(double x, double y, double dx, double dy) {
         if (switching()) return false;
+        if (panelOpen()) return finder.mouseScrolled(x, y, dx, dy);
         if (dy == 0 || moreOpen || ratioOpen || confirmPro || swipingSettings) return true;
         var l = layout();
         Point p = pixel(x, y);
@@ -642,7 +672,8 @@ final class PhoneCameraScreen extends CameraScreen {
         if (rearPose != null) endSelfie();
         if (originalCamera != null && minecraft.options.getCameraType() != originalCamera)
             minecraft.options.setCameraType(originalCamera);
-        restorePhoto();
+        finder.album.close();
+        finder.overlay.close();
         display.close();
         super.removed();
     }

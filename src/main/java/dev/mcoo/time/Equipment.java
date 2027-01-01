@@ -16,7 +16,8 @@ final class Equipment {
     private static final String[] METERS={"平均测光","中央重点","点测光","光影原生"};
     private static final String[] DETAIL={"取整个画幅的亮度","提高画面中心权重","取对焦框附近的亮度","不做自动亮度补偿"};
     private static final Color INK=new Color(17,20,24), GOLD=new Color(255,187,65), WHITE=new Color(244,246,248), DIM=new Color(165,176,188);
-    private final CameraKit kit=CameraKit.INSTANCE;
+    private final CameraKit kit;
+    Equipment(CameraKit kit){this.kit=kit;}
     boolean open;
     private int tab;
     private int row;

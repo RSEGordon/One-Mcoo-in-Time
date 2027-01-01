@@ -1,5 +1,6 @@
 package dev.mcoo.time;
 
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -14,6 +15,7 @@ import java.io.IOException;
 import java.nio.ByteOrder;
 import java.util.Locale;
 import java.util.Objects;
+import javax.imageio.ImageIO;
 
 import static dev.mcoo.time.PhoneCameraScreen.Mode;
 
@@ -24,6 +26,9 @@ final class PhoneDisplay {
             GOLD = new Color(255, 215, 91), GLASS = new Color(20, 20, 23, 116),
             TOOL = new Color(35, 35, 36, 216), EDGE = new Color(255, 255, 255, 47);
     private static final Font FONT = font();
+    private static final BufferedImage LOGO = logo();
+    private static final String VERSION = FabricLoader.getInstance().getModContainer(CameraHub.ID)
+            .map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("");
     private DynamicTexture texture;
     private BufferedImage pixels;
     private volatile BufferedImage thumb;
@@ -31,6 +36,12 @@ final class PhoneDisplay {
     private Graphics2D g;
     private PhoneLayout l;
     private int hash;
+
+    private static BufferedImage logo() {
+        try (var in = PhoneDisplay.class.getResourceAsStream("/assets/one_mcoo_in_time/icon.png")) {
+            return in == null ? null : ImageIO.read(in);
+        } catch (IOException ignored) { return null; }
+    }
 
     private static Font font() {
         try (var data = PhoneDisplay.class.getResourceAsStream("/assets/hiore/font/harmony_sans.ttf")) {
@@ -79,10 +90,10 @@ final class PhoneDisplay {
         int transition = Math.clamp((int)((now - s.transition) / 10_000_000L), 0, 18);
         var image = thumb;
         int state = Objects.hash(l, image, s.mode, transition, s.confirmPro, s.ratioOpen, s.ratioChoice, s.canFlip(),
-                s.moreOpen, s.output, s.grid, s.flashOn(), s.timer(), timer, v.session.look, rec, notice,
+                s.moreOpen, s.aboutOpen, s.output, s.grid, s.flashOn(), s.timer(), timer, v.session.look, rec, notice,
                 s.filtersOpen, s.filterTab, optics.diffuser, optics.grade, optics.mix, optics.lut,
                 optics.hasLuts(), v.session.timing.nd, v.session.recipe, v.session.ae.monitorLut, filterHint,
-                v.kit.needsWind(), Math.round(v.session.zoomTarget * 10), zoom, focus,
+                Math.round(v.session.zoomTarget * 10), zoom, focus,
                 focus ? l.screen(af.x, af.y) : null, focus ? af.state : null, now < s.releaseUntil);
         if (texture == null || state != hash) {
             if (texture == null || pixels.getWidth() != l.width || pixels.getHeight() != l.height) {
@@ -114,7 +125,8 @@ final class PhoneDisplay {
                 g.setTransform(new AffineTransform());
                 g.setColor(new Color(0, 0, 0, 112));
                 g.fillRect(0, 0, l.width, l.height);
-                if (s.confirmPro) professional();
+                if (s.aboutOpen) about();
+                else if (s.confirmPro) professional();
                 else if (s.ratioOpen) ratios(s);
                 else sheet(s);
             } else feedback(rec, timer, notice);
@@ -219,8 +231,7 @@ final class PhoneDisplay {
 
     private void film(PhoneCameraScreen s) {
         at(l.tool(2));
-        Color film = s.filtersOpen || s.filtered() ? GOLD : WHITE;
-        stroke(3.3, film);
+        stroke(3.3, s.filtersOpen || s.filtered() ? GOLD : WHITE);
         g.drawRoundRect(-19, -15, 38, 30, 6, 6);
         line(-19, -7, 19, -7);
         line(-19, 7, 19, 7);
@@ -263,7 +274,6 @@ final class PhoneDisplay {
     private void modes(PhoneCameraScreen s, int phase) {
         double active = s.mode.ordinal() + (s.previousMode - s.mode.ordinal()) * Math.pow(1 - phase / 18., 3);
         for (Mode mode : Mode.values()) {
-            if (!s.available(mode)) continue;
             double offset = mode.ordinal() - active;
             if (Math.abs(offset) > 3.5) continue;
             boolean selected = mode == s.mode;
@@ -285,7 +295,6 @@ final class PhoneDisplay {
             g.fillRoundRect(-25, -25, 50, 50, 12, 12);
         } else {
             disk(r * (pressed ? .63 : .794), s.mode == Mode.MOVIE ? RED : new Color(239, 239, 239));
-            if (s.finder.kit.needsWind()) text("过片", 0, 0, 25, 74, Color.BLACK, true);
         }
         if (recording) return;
         if (s.timer() != 0 && s.remaining(System.nanoTime()) > 0) {
@@ -420,11 +429,36 @@ final class PhoneDisplay {
         }
     }
 
+    private void brand(int size) {
+        if (LOGO == null) {
+            ring(size * .34, 3, WHITE);
+            text("i", 0, 0, size / 2, size, WHITE, true);
+            return;
+        }
+        Shape clip = g.getClip();
+        g.clip(new RoundRectangle2D.Double(-size/2., -size/2., size, size, size*.46, size*.46));
+        g.drawImage(LOGO, -size/2, -size/2, size, size, null);
+        g.setClip(clip);
+    }
+
+    private void about() {
+        at(l.center());
+        pill(572, 456, 52, new Color(28, 28, 31, 250));
+        g.translate(0, -115);
+        brand(150);
+        text("One Mcoo in Time", 0, 118, 38, 504, WHITE, true);
+        text(VERSION, 0, 166, 25, 470, new Color(196, 196, 203), false);
+        text("RSEGordon", 0, 208, 24, 470, new Color(196, 196, 203), false);
+        at(l.aboutBack());
+        pill(266, 72, 36, new Color(255,255,255,18));
+        text("返回", 0, 0, 28, 206, WHITE, true);
+    }
+
     private void professional() {
         at(l.center());
         pill(608, 266, 48, new Color(34, 34, 37, 252));
         text("进入专业模式？", 0, -73, 36, 540, WHITE, true);
-        text("在 F8 取景器中调节光圈、快门和 ISO。", 0, -12, 26, 536, new Color(204, 204, 210), false);
+        text("打开 F8 取景器，使用上次选择的相机。", 0, -12, 26, 536, new Color(204, 204, 210), false);
         stroke(1.5, EDGE);
         line(0, 56, 0, 96);
         at(l.proButton(false));
@@ -462,7 +496,7 @@ final class PhoneDisplay {
         double unit = spacing / 185;
         g.scale(unit, unit);
         pill(570, 474, 56, new Color(20, 20, 23, 239));
-        String[] labels = {"构图线", "画幅", "格式", "器材库", "监控台", "输出目录", "切换模组", "模组中心", "退出"};
+        String[] labels = {"构图线", "画幅", "格式", "关于模组", "监控台", "输出目录", "切换模组", "模组中心", "退出"};
         if (!s.canSetRatio()) {
             labels[1] = "取景器";
             labels[2] = "相册";
@@ -488,7 +522,7 @@ final class PhoneDisplay {
                         g.fillOval(6,-11,8,8);
                     }
                 }
-                case 3 -> { g.drawRoundRect(-27, -16, 54, 36, 8, 8); line(-11,-16,-11,-23,11,-23,11,-16); ring(10,3,WHITE); }
+                case 3 -> brand(62);
                 case 4 -> { g.drawRoundRect(-27,-22,54,36,7,7); line(0,14,0,22); line(-13,22,13,22); line(-17,-5,-9,-5,-3,-15,5,5,10,-6,17,-6); }
                 case 5 -> line(-26,-18,-5,-18,2,-11,26,-11,26,19,-26,19,-26,-18);
                 case 6 -> { line(-24,-11,24,-11,14,-21); line(24,11,-24,11,-14,21); }
