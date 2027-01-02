@@ -2,31 +2,21 @@
 
 # One Mcoo in Time
 
-[摄影与成像参考文献](REFERENCE.md) · 镜头、胶片、RAW、Log、色彩管理与录音来源
+Minecraft 26.2 客户端摄影模组。用 F8 拍照、用 V 录像，在游戏里调焦距、光圈、曝光、胶片、RAW、Log 和回放镜头。
 
-**[1.4.14 更新公告](docs/release-1.4.14.md)** · 手机快拍独立于 F8 的器材和胶卷。自拍时右键拖动，镜头会绕玩家头部移动。「更多 → 关于模组」可查看标志和当前版本。
+[下载最新版本（1.4.14）](https://github.com/RSEGordon/One-Mcoo-in-Time/releases/latest) · [功能总览](docs/features14.md) · [摄影与成像参考文献](REFERENCE.md) · [更新记录](https://github.com/RSEGordon/One-Mcoo-in-Time/releases)
 
-**[1.4.13 更新公告](docs/release-1.4.13.md)** · 模组中心的快拍换上手机相机界面。支持连续变焦、自拍、实时滤镜和独立画幅，点「专业」并确认就能进入 F8 拍照取景器。
+## 30 秒开始
 
-**[1.4.12 更新公告](docs/release-1.4.12.md)** · 修复启用光影时 8K 分块拍摄可能崩溃的问题。Flashback 导出透视截图时会保留当前的 Mcoo 镜头设置。
+需要 Minecraft Java 26.2、Fabric Loader 0.19.3、Fabric API 和 [HiOre 2.0](https://github.com/McooServers/HiOre/releases/tag/v26.70.98%2B26.2)。模组只装在客户端。需要光影或 RAW 时，再安装匹配 26.2 的 Sodium 0.9.1 和 Iris 1.11.2。
 
-**[1.4.11 更新公告](docs/release-1.4.11.md)** · 快拍顶栏新增「切换模组」和「模组中心」，可以直接切换到 Jagger 等已接入 HiOre 的模组。
+1. 下载 [One Mcoo in Time 1.4.14](https://github.com/RSEGordon/One-Mcoo-in-Time/releases/latest) 中的运行版 JAR，放进当前实例的 `mods/`。
+2. 启动游戏进入世界，按 **F8** 打开取景器，按空格拍照，按 **V** 开始或停止录像。
+3. 默认文件会保存到实例的 `OneMcooInTime/`。按 **F7** 打开影像监控台，查看、裁切和剪辑素材。
 
-**[1.4.10 更新公告](docs/release-1.4.10.md)** · Flashback 新增峰值、斑马线和焦平面监看。对焦、曝光、胶片和滤镜可写入同一条镜头轨，手动曝光参数按摄影档位调节与插值。
+详细的相机、胶片、RAW、Log、Flashback 和共享相册操作继续见下文。
 
-**[1.4.9 更新公告](docs/release-1.4.9.md)** · Flashback 星轨默认绕固定的世界天轴旋转，转动相机或切换机位时天轴保持不变。增加 Photon、iterationT、iterationRP 等光影的星点支持。改善回放中小颗粒掠过画面中心时的连续对焦。
-
-**[1.4.8 更新公告](docs/release-1.4.8.md)** · F7 支持逐帧定位和单帧剪辑，修复打点后画面滞留、片头偏移和视频末帧选不到的问题。新增 65³ 中性监看 LUT，改进 Log 转 SDR 的彩色还原。
-
-**[1.4.7 更新公告](docs/release-1.4.7.md)** · 在 Flashback 里用鱼眼镜头时，Vector3 的[相机路径和拖动手柄](docs/flashback.md#编辑相机路径)会跟随画面弯曲。用旁轴黄斑对焦时，四角亮框和焦距标注保持固定。
-
-**[1.4.6 更新公告](docs/release-1.4.6.md)** · 在 HiOre 模组中心搜「快拍」或「摄影」，点击白色光圈图标就能进入[快速拍摄](#hiore-快速拍摄)。推荐使用 [HiOre 26.70.98](https://github.com/McooServers/HiOre/releases/tag/v26.70.98%2B26.2)，仍兼容 26.70.90。
-
-**[1.4.5 更新公告](docs/release-1.4.5.md)** · 在 HiOre 模组中心打开快速拍摄，或在 Flashback 导出时开启[星轨延时](docs/flashback.md#星轨延时)。
-
-**[1.4.2 回放镜头与导出](docs/replay-1.4.2.md)** · 新增移轴和倾斜关键帧，修复窗口恢复时的 Log 尺寸变化。与 Clair 5.1.1 配套使用时，灯光先完成合成，再进入回放镜头和 Log 输出。
-
-**[1.4.1 更新公告](docs/release-1.4.1.md)** · 修复 Vector3 回放导出崩溃，支持同格再曝光、批量冲洗、16 位扫描、视频监看和回放逐帧参数。见 [操作指南](docs/darkroom-1.4.md) · [测试与限制](docs/1.4-validation.md) · [上一版公告](docs/release-1.3.4.md)。
+## 功能总览
 
 Minecraft 26.2 客户端摄影模组。F8 进入取景器，空格拍照，V 录像。默认拍 PNG 和标准 MP4，专业模式可录制 S-Log3，静态照片可选 [Bayer RAW](docs/bayer-raw.md)、JPEG、Linear DNG、EXR 及同帧组合。**[1.3.3 胶卷、镜头与光影标定](docs/film-and-lens-audit.md)** · **[1.3.2 光影输入标定与动态范围](docs/calibration.md)** · [Log 拍摄与后期检查单](docs/filming-notes.md) · [胶卷与镜头模型复核](docs/film-and-lens-audit.md) · **[1.3.1 的 Log 和 RAW 标定](docs/photometry.md)** · **[1.3.0 更新说明](docs/release-1.3.0.md)** · Flashback 回放支持选择传感器画幅。安装兼容的 Vector3 后，可在属性面板分别给焦距、光圈和曝光等参数打关键帧。
 
@@ -429,3 +419,19 @@ v1 包含主光束、镜面、折射与反射光束及光斑。亮度为相对�
 ## 后续方向
 
 以静态摄影为主线，详见 [开发路线与 Flashback 联动计划](TODO.md)。
+
+## 最近更新
+
+
+**[1.4.14 更新公告](docs/release-1.4.14.md)** · 手机快拍独立于 F8 的器材和胶卷。自拍时右键拖动，镜头会绕玩家头部移动。「更多 → 关于模组」可查看标志和当前版本。
+**[1.4.13 更新公告](docs/release-1.4.13.md)** · 模组中心的快拍换上手机相机界面。支持连续变焦、自拍、实时滤镜和独立画幅，点「专业」并确认就能进入 F8 拍照取景器。
+**[1.4.12 更新公告](docs/release-1.4.12.md)** · 修复启用光影时 8K 分块拍摄可能崩溃的问题。Flashback 导出透视截图时会保留当前的 Mcoo 镜头设置。
+**[1.4.11 更新公告](docs/release-1.4.11.md)** · 快拍顶栏新增「切换模组」和「模组中心」，可以直接切换到 Jagger 等已接入 HiOre 的模组。
+**[1.4.10 更新公告](docs/release-1.4.10.md)** · Flashback 新增峰值、斑马线和焦平面监看。对焦、曝光、胶片和滤镜可写入同一条镜头轨，手动曝光参数按摄影档位调节与插值。
+**[1.4.9 更新公告](docs/release-1.4.9.md)** · Flashback 星轨默认绕固定的世界天轴旋转，转动相机或切换机位时天轴保持不变。增加 Photon、iterationT、iterationRP 等光影的星点支持。改善回放中小颗粒掠过画面中心时的连续对焦。
+**[1.4.8 更新公告](docs/release-1.4.8.md)** · F7 支持逐帧定位和单帧剪辑，修复打点后画面滞留、片头偏移和视频末帧选不到的问题。新增 65³ 中性监看 LUT，改进 Log 转 SDR 的彩色还原。
+**[1.4.7 更新公告](docs/release-1.4.7.md)** · 在 Flashback 里用鱼眼镜头时，Vector3 的[相机路径和拖动手柄](docs/flashback.md#编辑相机路径)会跟随画面弯曲。用旁轴黄斑对焦时，四角亮框和焦距标注保持固定。
+**[1.4.6 更新公告](docs/release-1.4.6.md)** · 在 HiOre 模组中心搜「快拍」或「摄影」，点击白色光圈图标就能进入[快速拍摄](#hiore-快速拍摄)。推荐使用 [HiOre 26.70.98](https://github.com/McooServers/HiOre/releases/tag/v26.70.98%2B26.2)，仍兼容 26.70.90。
+**[1.4.5 更新公告](docs/release-1.4.5.md)** · 在 HiOre 模组中心打开快速拍摄，或在 Flashback 导出时开启[星轨延时](docs/flashback.md#星轨延时)。
+**[1.4.2 回放镜头与导出](docs/replay-1.4.2.md)** · 新增移轴和倾斜关键帧，修复窗口恢复时的 Log 尺寸变化。与 Clair 5.1.1 配套使用时，灯光先完成合成，再进入回放镜头和 Log 输出。
+**[1.4.1 更新公告](docs/release-1.4.1.md)** · 修复 Vector3 回放导出崩溃，支持同格再曝光、批量冲洗、16 位扫描、视频监看和回放逐帧参数。见 [操作指南](docs/darkroom-1.4.md) · [测试与限制](docs/1.4-validation.md) · [上一版公告](docs/release-1.3.4.md)。
